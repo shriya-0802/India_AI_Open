@@ -127,6 +127,26 @@ CREATE TABLE IF NOT EXISTS poller_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL DEFAULT 'Ops Specialist',
+    hub TEXT NOT NULL DEFAULT 'Gurugram NDR Desk',
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);
 """
 
 
@@ -604,3 +624,67 @@ class Database:
                 """,
                 (key, value),
             )
+
+    # --- Users & Sessions ---
+
+    def create_user(self, data: dict[str, Any]) -> dict[str, Any]:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (id, full_name, email, role, hub, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    data["id"],
+                    data["full_name"].strip(),
+                    data["email"].strip().lower(),
+                    data.get("role", "Ops Specialist"),
+                    data.get("hub", "Gurugram NDR Desk"),
+                    data["password_hash"],
+                    now,
+                ),
+            )
+        return self.get_user_by_id(data["id"])  # type: ignore[return-value]
+
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+            return dict(row) if row else None
+
+    def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return dict(row) if row else None
+
+    def create_session(self, *, token: str, user_id: str, expires_at: str) -> None:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_sessions (token, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (token, user_id, now, expires_at),
+            )
+
+    def get_session_user(self, token: str) -> dict[str, Any] | None:
+        if not token:
+            return None
+        now = now_utc_iso()
+        with self.session() as conn:
+            row = conn.execute(
+                """
+                SELECT u.* FROM user_sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token = ? AND s.expires_at > ?
+                """,
+                (token, now),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def delete_session(self, token: str) -> None:
+        if not token:
+            return
+        with self.session() as conn:
+            conn.execute("DELETE FROM user_sessions WHERE token = ?", (token,))

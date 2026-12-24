@@ -165,3 +165,52 @@ def test_ops_takeover_and_voice_gather_workflow():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_auth_signup_login_demo_and_logout():
+    async def _run():
+        settings = Settings(database_path=":memory:", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # Initially unauthenticated
+            me0 = await client.get("/api/auth/me")
+            assert me0.status_code == 200
+            assert me0.json()["authenticated"] is False
+
+            # Sign up a new operator account
+            s = await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Aarav Mehta",
+                    "email": "aarav@dellivery.in",
+                    "password": "StrongPassword!23",
+                    "hub": "Mumbai Bhiwandi Hub",
+                    "role": "Ops Specialist",
+                },
+            )
+            assert s.status_code == 201
+            assert s.json()["user"]["email"] == "aarav@dellivery.in"
+            assert "password_hash" not in s.json()["user"]
+
+            # Cookie persists session
+            me1 = await client.get("/api/auth/me")
+            assert me1.json()["authenticated"] is True
+            assert me1.json()["user"]["full_name"] == "Aarav Mehta"
+
+            # Logout clears session
+            lo = await client.post("/api/auth/logout")
+            assert lo.status_code == 200
+            me2 = await client.get("/api/auth/me")
+            assert me2.json()["authenticated"] is False
+
+            # Invalid password rejected
+            bad = await client.post("/api/auth/login", json={"email": "aarav@dellivery.in", "password": "wrong"})
+            assert bad.status_code == 401
+
+            # Seeded demo login succeeds without leaking password_hash
+            demo = await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})
+            assert demo.status_code == 200
+            assert demo.json()["user"]["full_name"] == "Fatima Khan"
+            assert "password_hash" not in demo.json()["user"]
+
+    asyncio.run(_run())

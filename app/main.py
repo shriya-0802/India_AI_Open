@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+import hashlib
+import hmac
 import json
 import logging
+import os
 from pathlib import Path
+import secrets
 import statistics
 from typing import Any, Callable
+import uuid
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -108,7 +113,95 @@ class VoiceGatherRequest(BaseModel):
     call_id: str | None = None
 
 
-# --- Helpers ---
+class SignupRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=8, max_length=128)
+    hub: str = Field(default="Gurugram NDR Desk", max_length=80)
+    role: str = Field(default="Ops Specialist", max_length=80)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class DemoLoginRequest(BaseModel):
+    email: str = Field(default="fatima@dellivery.in")
+
+
+# --- Auth & Helpers ---
+
+SESSION_COOKIE_NAME = "dellivery_session"
+
+
+def _hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+    return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, salt_hex, hash_hex = stored.split("$", 2)
+        if scheme != "pbkdf2_sha256":
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(hash_hex)
+        computed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+        return hmac.compare_digest(computed, expected)
+    except Exception:
+        return False
+
+
+def _sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
+    out = dict(user)
+    out.pop("password_hash", None)
+    return out
+
+
+def _seed_default_users(db: Database) -> None:
+    defaults = [
+        ("USR-FATIMA", "Fatima Khan", "fatima@dellivery.in", "NDR Desk Lead", "Gurugram NDR Desk"),
+        ("USR-RITU", "Ritu Malhotra", "ritu@dellivery.in", "Head of Last-Mile Ops", "Gurugram HQ"),
+    ]
+    for uid, name, email, role, hub in defaults:
+        if db.get_user_by_email(email) is None:
+            db.create_user(
+                {
+                    "id": uid,
+                    "full_name": name,
+                    "email": email,
+                    "role": role,
+                    "hub": hub,
+                    "password_hash": _hash_password("Dellivery@2026"),
+                }
+            )
+
+
+def _extract_session_token(request: Request) -> str:
+    cookie_tok = request.cookies.get(SESSION_COOKIE_NAME)
+    if cookie_tok:
+        return cookie_tok
+    auth = request.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth.split(" ", 1)[1].strip()
+    return ""
+
+
+def _issue_session_response(db: Database, user: dict[str, Any], *, status_code: int = 200) -> JSONResponse:
+    token = secrets.token_urlsafe(32)
+    expires = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat().replace("+00:00", "Z")
+    db.create_session(token=token, user_id=user["id"], expires_at=expires)
+    resp = JSONResponse({"user": _sanitize_user(user), "token": token}, status_code=status_code)
+    resp.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=7 * 24 * 3600,
+    )
+    return resp
 
 
 def _mask_phone_display(phone: str | None) -> str | None:
@@ -233,6 +326,7 @@ def create_app(
     cfg = settings or get_settings()
     db = Database(cfg.database_path)
     seed_brand_configs(db)
+    _seed_default_users(db)
 
     rate_limiter = PerKeyRateLimiter(max_rpm=29, window_seconds=60.0)
     client = tms_client or TMSClient(
@@ -1015,6 +1109,58 @@ def create_app(
         if state["eval_summary"] is None or refresh:
             state["eval_summary"] = await run_300_eval(db_path=":memory:")
         return state["eval_summary"]
+
+    # --- Workspace Auth (Login / Sign Up / Operator Session) ---
+
+    @api.get("/api/auth/me")
+    async def auth_me(request: Request):
+        token = _extract_session_token(request)
+        user = db.get_session_user(token)
+        if not user:
+            return {"authenticated": False, "user": None}
+        return {"authenticated": True, "user": _sanitize_user(user)}
+
+    @api.post("/api/auth/signup")
+    async def auth_signup(payload: SignupRequest):
+        email = payload.email.strip().lower()
+        if "@" not in email or "." not in email.split("@", 1)[-1]:
+            raise HTTPException(status_code=422, detail="Enter a valid work email address.")
+        if db.get_user_by_email(email) is not None:
+            raise HTTPException(status_code=409, detail="An account with this email already exists. Please sign in.")
+        user = db.create_user(
+            {
+                "id": f"USR-{uuid.uuid4().hex[:10].upper()}",
+                "full_name": payload.full_name,
+                "email": email,
+                "role": payload.role,
+                "hub": payload.hub,
+                "password_hash": _hash_password(payload.password),
+            }
+        )
+        return _issue_session_response(db, user, status_code=201)
+
+    @api.post("/api/auth/login")
+    async def auth_login(payload: LoginRequest):
+        user = db.get_user_by_email(payload.email)
+        if not user or not _verify_password(payload.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+        return _issue_session_response(db, user, status_code=200)
+
+    @api.post("/api/auth/demo")
+    async def auth_demo_login(payload: DemoLoginRequest):
+        user = db.get_user_by_email(payload.email)
+        if not user:
+            raise HTTPException(status_code=404, detail="Operator account not found.")
+        return _issue_session_response(db, user, status_code=200)
+
+    @api.post("/api/auth/logout")
+    async def auth_logout(request: Request):
+        token = _extract_session_token(request)
+        if token:
+            db.delete_session(token)
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE_NAME)
+        return resp
 
     return api
 
