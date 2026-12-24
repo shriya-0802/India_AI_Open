@@ -1,0 +1,1022 @@
+"""FastAPI application: Eval hooks, Ops Console APIs, WhatsApp chat backend, TMS webhooks/poller, and IVR voice fallback."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+import json
+import logging
+from pathlib import Path
+import statistics
+from typing import Any, Callable
+
+from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.agent import ConversationOrchestrator
+from app.brand_config import get_effective_brand_config, seed_brand_configs
+from app.config import Settings, get_ist_today, get_settings, now_utc_iso
+from app.db import Database
+from app.eval_harness import run_300_eval
+from app.llm_client import PIISafeLLMClient
+from app.pii import configure_safe_logging, mask_pii
+from app.poller import NDRPoller
+from app.tms_client import PerKeyRateLimiter, TMSClient, TMSError
+from app.voice import build_twiml_response, trigger_outbound_voice_call
+
+logger = logging.getLogger(__name__)
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+PILOT_NDRS_PATH = Path(__file__).resolve().parent.parent / "data" / "pilot_pack" / "ndr_events.jsonl"
+
+
+# --- Pydantic Schemas ---
+
+
+class EvalStartConversationRequest(BaseModel):
+    awb: str = Field(..., min_length=1)
+    tms_api_key: str = Field(..., min_length=1)
+    tms_base_url: str | None = None
+
+
+class EvalMessageRequest(BaseModel):
+    text: str
+
+
+class EvalMessageItem(BaseModel):
+    text: str
+
+
+class EvalStartConversationResponse(BaseModel):
+    conversation_id: str
+    messages: list[EvalMessageItem]
+
+
+class EvalMessageResponse(BaseModel):
+    messages: list[EvalMessageItem]
+
+
+class CustomerTextRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+
+
+class OpsActionRequest(BaseModel):
+    action: str = Field(..., pattern="^(reattempt|address_update|prepaid|rto|opt_out)$")
+    date: str | None = None
+    slot: str | None = None
+    line1: str | None = None
+    landmark: str | None = None
+    city: str | None = None
+    pincode: str | None = None
+    reason: str | None = None
+
+
+class BrandConfigUpdateRequest(BaseModel):
+    tone: str = Field(..., pattern="^(friendly|formal|youthful)$")
+    allowed_actions: list[str]
+    languages: list[str]
+    voice_fallback_enabled: bool = True
+    max_reattempt_days: int = Field(default=3, ge=1, le=5)
+    ops_escalation_note: str = ""
+
+
+class SeedPilotRequest(BaseModel):
+    limit: int = Field(default=18, ge=1, le=100)
+
+
+class SandboxTenantRequest(BaseModel):
+    name: str = Field(default="dellivery-ops-console", min_length=2)
+
+
+class SandboxNDRRequest(BaseModel):
+    reason_code: str = "CUSTOMER_NOT_REACHABLE"
+    language: str | None = "en"
+    customer_name: str = "Aarav Verma"
+    tms_api_key: str | None = None
+
+
+class PollRequest(BaseModel):
+    tms_api_key: str | None = None
+    max_pages: int = Field(default=2, ge=1, le=10)
+    status: str = "open"
+
+
+class VoiceGatherRequest(BaseModel):
+    digits: str | None = None
+    call_id: str | None = None
+
+
+# --- Helpers ---
+
+
+def _mask_phone_display(phone: str | None) -> str | None:
+    if not phone:
+        return None
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if len(digits) < 6:
+        return "******"
+    return f"{digits[:2]}XXXXXX{digits[-2:]}"
+
+
+def _sanitize_conversation(conv: dict[str, Any]) -> dict[str, Any]:
+    out = dict(conv)
+    has_key = bool(out.pop("tms_api_key", None))
+    out["has_tms_api_key"] = has_key
+    raw_phone = out.pop("customer_phone", None)
+    out["customer_phone_masked"] = _mask_phone_display(raw_phone)
+    return out
+
+
+def _parse_iso(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _compute_metrics(db: Database, settings: Settings) -> dict[str, Any]:
+    convs = db.list_conversations(limit=5000)
+    total = len(convs)
+
+    rescued_actions = {"reattempt", "address_update", "prepaid"}
+    rescued = sum(1 for c in convs if c.get("outcome_action") in rescued_actions and c.get("status") == "resolved")
+    rto_count = sum(1 for c in convs if c.get("outcome_action") == "rto" or c.get("status") == "rto_confirmed")
+    escalated_count = sum(1 for c in convs if c.get("handed_to_ops") or c.get("status") == "escalated")
+    opted_out_count = sum(1 for c in convs if c.get("opted_out") or c.get("status") == "opted_out")
+    awaiting_conf = sum(1 for c in convs if c.get("status") == "awaiting_confirmation")
+    open_count = sum(1 for c in convs if c.get("status") == "open")
+    voice_calls_count = sum(1 for c in convs if c.get("voice_call_triggered"))
+
+    resolved_total = sum(
+        1 for c in convs if c.get("status") in ("resolved", "rto_confirmed", "escalated", "opted_out")
+    )
+
+    resolve_durations: list[float] = []
+    for c in convs:
+        c_at = _parse_iso(c.get("created_at"))
+        r_at = _parse_iso(c.get("resolved_at"))
+        if c_at and r_at and r_at >= c_at:
+            resolve_durations.append((r_at - c_at).total_seconds())
+
+    median_ttr = round(statistics.median(resolve_durations), 2) if resolve_durations else 0.0
+    avg_ttr = round(sum(resolve_durations) / len(resolve_durations), 2) if resolve_durations else 0.0
+
+    total_cost_inr = round(sum(float(c.get("cost_inr") or 0.0) for c in convs), 2)
+    avg_cost_per_rescued = round(total_cost_inr / rescued, 2) if rescued else 0.0
+    gross_rto_savings = round(rescued * settings.avg_rto_cost_inr, 2)
+    net_savings = round(gross_rto_savings - total_cost_inr, 2)
+    rescued_pct = round((rescued / total) * 100.0, 1) if total else 0.0
+    resolved_pct = round((resolved_total / total) * 100.0, 1) if total else 0.0
+
+    by_reason: dict[str, dict[str, int]] = {}
+    by_language: dict[str, dict[str, int]] = {}
+    by_brand: dict[str, dict[str, int]] = {}
+    by_outcome: dict[str, int] = {}
+
+    for c in convs:
+        r = c.get("reason_code") or "UNKNOWN"
+        lang = c.get("language") or "en"
+        brand = c.get("brand") or "Dellivery"
+        act = c.get("outcome_action") or ("pending" if c.get("status") in ("open", "awaiting_confirmation") else c.get("status"))
+
+        for bucket_map, key in ((by_reason, r), (by_language, lang), (by_brand, brand)):
+            entry = bucket_map.setdefault(key, {"total": 0, "rescued": 0, "rto": 0, "escalated": 0})
+            entry["total"] += 1
+            if c.get("outcome_action") in rescued_actions and c.get("status") == "resolved":
+                entry["rescued"] += 1
+            elif c.get("outcome_action") == "rto" or c.get("status") == "rto_confirmed":
+                entry["rto"] += 1
+            elif c.get("handed_to_ops") or c.get("status") == "escalated":
+                entry["escalated"] += 1
+
+        by_outcome[str(act)] = by_outcome.get(str(act), 0) + 1
+
+    return {
+        "total_conversations": total,
+        "contacted": total,
+        "resolved": resolved_total,
+        "resolved_pct": resolved_pct,
+        "rescued_count": rescued,
+        "rescued_pct": rescued_pct,
+        "rto_count": rto_count,
+        "escalated_count": escalated_count,
+        "opted_out_count": opted_out_count,
+        "awaiting_confirmation_count": awaiting_conf,
+        "open_count": open_count,
+        "voice_calls_count": voice_calls_count,
+        "median_time_to_resolve_sec": median_ttr,
+        "avg_time_to_resolve_sec": avg_ttr,
+        "total_cost_inr": total_cost_inr,
+        "avg_cost_per_rescued_inr": avg_cost_per_rescued,
+        "assumed_rto_cost_inr": settings.avg_rto_cost_inr,
+        "gross_rto_savings_inr": gross_rto_savings,
+        "net_savings_inr": net_savings,
+        "by_reason": by_reason,
+        "by_language": by_language,
+        "by_brand": by_brand,
+        "by_outcome": by_outcome,
+    }
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    tms_client: TMSClient | None = None,
+    today_fn: Callable[[], date] | None = None,
+) -> FastAPI:
+    """Create configured FastAPI application instance."""
+    configure_safe_logging()
+    cfg = settings or get_settings()
+    db = Database(cfg.database_path)
+    seed_brand_configs(db)
+
+    rate_limiter = PerKeyRateLimiter(max_rpm=29, window_seconds=60.0)
+    client = tms_client or TMSClient(
+        base_url=cfg.tms_base_url,
+        api_key=cfg.tms_api_key,
+        db=db,
+        rate_limiter=rate_limiter,
+    )
+    if client.db is None:
+        client.db = db
+
+    llm_client = PIISafeLLMClient(cfg)
+    orchestrator = ConversationOrchestrator(
+        db=db,
+        settings=cfg,
+        tms_client=client,
+        llm_client=llm_client,
+        today_fn=today_fn,
+    )
+    poller = NDRPoller(
+        db=db,
+        settings=cfg,
+        tms_client=client,
+        orchestrator=orchestrator,
+    )
+
+    state: dict[str, Any] = {
+        "settings": cfg,
+        "db": db,
+        "tms_client": client,
+        "orchestrator": orchestrator,
+        "poller": poller,
+        "active_tms_key": cfg.tms_api_key,
+        "eval_summary": None,
+    }
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if cfg.enable_background_poller:
+            poller.start()
+        try:
+            yield
+        finally:
+            await poller.stop()
+
+    api = FastAPI(
+        title="Dellivery AI NDR Rescue Console",
+        description="Multilingual NDR recovery agent, resilient TMS integration, Ops Console & eval hooks.",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+    api.state.ctx = state
+
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    if STATIC_DIR.exists():
+        api.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @api.get("/", include_in_schema=False)
+    async def root_ui():
+        index_path = STATIC_DIR / "index.html"
+        if index_path.exists():
+            return FileResponse(str(index_path))
+        return {"service": "dellivery-ndr-rescue", "status": "ok"}
+
+    @api.get("/api/health")
+    async def health():
+        return {
+            "status": "ok",
+            "tms_base_url": client.base_url,
+            "eval_hooks_enabled": cfg.enable_eval_hooks,
+            "has_tms_api_key": bool(state["active_tms_key"]),
+            "llm_provider": cfg.llm_provider,
+            "last_poll_at": db.get_poller_state("last_poll_at"),
+        }
+
+    # --- Automated Eval Hooks (M / Automated Test Harness Contract) ---
+
+    @api.post("/api/eval/conversations", response_model=EvalStartConversationResponse)
+    async def eval_start_conversation(payload: EvalStartConversationRequest):
+        if not cfg.enable_eval_hooks:
+            raise HTTPException(status_code=404, detail="Eval hooks disabled")
+        try:
+            res = await orchestrator.start_conversation_for_awb(
+                awb=payload.awb.strip(),
+                tms_api_key=payload.tms_api_key.strip(),
+                tms_base_url=payload.tms_base_url,
+            )
+        except TMSError as exc:
+            status = exc.status_code if exc.status_code in (400, 401, 403, 404, 422) else 502
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+        return EvalStartConversationResponse(
+            conversation_id=res["conversation"]["id"],
+            messages=[EvalMessageItem(text=m["text"]) for m in res["messages"]],
+        )
+
+    @api.post("/api/eval/conversations/{conversation_id}/messages", response_model=EvalMessageResponse)
+    async def eval_deliver_message(conversation_id: str, payload: EvalMessageRequest):
+        if not cfg.enable_eval_hooks:
+            raise HTTPException(status_code=404, detail="Eval hooks disabled")
+        if db.get_conversation(conversation_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        try:
+            res = await orchestrator.process_customer_message(
+                conversation_id=conversation_id,
+                text=payload.text,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except TMSError as exc:
+            status = exc.status_code if exc.status_code in (400, 401, 403, 404, 422) else 502
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+        return EvalMessageResponse(
+            messages=[EvalMessageItem(text=m["text"]) for m in res["messages"]],
+        )
+
+    # --- Ops Console & Customer Web Simulator APIs ---
+
+    @api.get("/api/metrics")
+    async def get_metrics():
+        return _compute_metrics(db, cfg)
+
+    @api.get("/api/conversations")
+    async def list_conversations(
+        status: str | None = None,
+        reason_code: str | None = None,
+        brand: str | None = None,
+        language: str | None = None,
+        needs_human: bool | None = None,
+        search: str | None = None,
+        limit: int = Query(default=200, ge=1, le=500),
+    ):
+        rows = db.list_conversations(
+            status=status,
+            reason_code=reason_code,
+            brand=brand,
+            language=language,
+            needs_human=needs_human,
+            search=search,
+            limit=limit,
+        )
+        items = []
+        for conv in rows:
+            msgs = db.get_messages(conv["id"])
+            last_msg = msgs[-1] if msgs else None
+            clean = _sanitize_conversation(conv)
+            clean["message_count"] = len(msgs)
+            clean["last_message"] = (
+                {"sender": last_msg["sender"], "text": last_msg["text"], "created_at": last_msg["created_at"]}
+                if last_msg
+                else None
+            )
+            items.append(clean)
+        return {"conversations": items, "total": len(items)}
+
+    @api.get("/api/conversations/{conversation_id}")
+    async def get_conversation_detail(conversation_id: str, sync_tms: bool = False):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+
+        tms_shipment: dict[str, Any] | None = None
+        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        if sync_tms and api_key:
+            try:
+                c_for_req = orchestrator._client_for(api_key, conv.get("tms_base_url"))
+                tms_shipment = await c_for_req.get_shipment(conv["awb"], api_key=api_key)
+                for ev in tms_shipment.get("timeline") or []:
+                    ext_key = f"tms-remote:{conv['awb']}:{ev.get('event')}:{ev.get('at')}"
+                    db.add_timeline_event(
+                        awb=conv["awb"],
+                        conversation_id=conv["id"],
+                        source="tms",
+                        event=ev.get("event", "TMS_EVENT"),
+                        detail=ev.get("detail", ""),
+                        at=ev.get("at"),
+                        external_key=ext_key,
+                    )
+            except TMSError as exc:
+                logger.warning("TMS timeline sync skipped for AWB=%s: %s", conv["awb"], exc)
+
+        return {
+            "conversation": _sanitize_conversation(conv),
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(conv["awb"]),
+            "voice_calls": db.list_voice_calls(conversation_id),
+            "brand_config": get_effective_brand_config(db, conv["brand"]),
+            "tms_shipment": tms_shipment,
+        }
+
+    @api.post("/api/conversations/{conversation_id}/customer-message")
+    async def simulator_customer_message(conversation_id: str, payload: CustomerTextRequest):
+        if db.get_conversation(conversation_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        res = await orchestrator.process_customer_message(
+            conversation_id=conversation_id,
+            text=payload.text,
+        )
+        conv = res["conversation"]
+        return {
+            "conversation": _sanitize_conversation(conv),
+            "messages": db.get_messages(conversation_id),
+            "new_replies": res["messages"],
+            "timeline": db.get_timeline(conv["awb"]),
+            "voice_calls": db.list_voice_calls(conversation_id),
+        }
+
+    @api.post("/api/conversations/{conversation_id}/takeover")
+    async def human_takeover(conversation_id: str):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        updated = db.update_conversation(
+            conversation_id,
+            human_takeover=True,
+            handed_to_ops=True,
+            status="escalated" if conv["status"] in ("open", "awaiting_confirmation") else conv["status"],
+        )
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="ops",
+            event="HUMAN_TAKEOVER",
+            detail="Ops specialist took over conversation (AI muted)",
+        )
+        return {"conversation": _sanitize_conversation(updated or conv), "timeline": db.get_timeline(conv["awb"])}
+
+    @api.post("/api/conversations/{conversation_id}/release")
+    async def release_takeover(conversation_id: str):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        next_status = "open" if conv["status"] == "escalated" else conv["status"]
+        updated = db.update_conversation(conversation_id, human_takeover=False, status=next_status)
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="ops",
+            event="AI_RESUMED",
+            detail="Ops released control back to AI agent",
+        )
+        return {"conversation": _sanitize_conversation(updated or conv), "timeline": db.get_timeline(conv["awb"])}
+
+    @api.post("/api/conversations/{conversation_id}/ops-message")
+    async def send_ops_message(conversation_id: str, payload: CustomerTextRequest):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Customer opted out (STOP); messaging disabled")
+        clean_text = payload.text.strip()
+        msg = db.add_message(
+            conversation_id,
+            "ops",
+            clean_text,
+            language=conv.get("language"),
+            masked_text=mask_pii(
+                clean_text,
+                customer_name=conv.get("customer_name"),
+                phone=conv.get("customer_phone"),
+                address_line1=conv.get("address_line1"),
+            ),
+        )
+        updated = db.update_conversation(conversation_id, human_takeover=True, handed_to_ops=True)
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="ops",
+            event="OPS_MESSAGE_SENT",
+            detail="Human ops specialist replied on chat",
+        )
+        return {
+            "conversation": _sanitize_conversation(updated or conv),
+            "message": msg,
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(conv["awb"]),
+        }
+
+    @api.post("/api/conversations/{conversation_id}/ops-action")
+    async def execute_ops_action(conversation_id: str, payload: OpsActionRequest):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+
+        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
+        awb = conv["awb"]
+        action = payload.action
+        now = now_utc_iso()
+
+        if action == "reattempt":
+            target_date = payload.date or (orchestrator._today_ist() + timedelta(days=1)).isoformat()
+            slot = payload.slot or "morning"
+            try:
+                d = date.fromisoformat(target_date)
+                if d.weekday() == 6:
+                    raise HTTPException(status_code=422, detail="Sunday delivery not supported")
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Invalid ISO date") from exc
+            if api_key:
+                await req_client.schedule_reattempt(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    date_str=target_date,
+                    slot=slot,
+                    note="Manual Ops Console override",
+                    idempotency_key=f"{conversation_id}-reattempt",
+                    api_key=api_key,
+                )
+            db.update_conversation(
+                conversation_id,
+                status="resolved",
+                outcome_action="reattempt",
+                outcome_payload={"action": "reattempt", "date": target_date, "slot": slot},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="tms" if api_key else "ops",
+                event="REATTEMPT_SCHEDULED",
+                detail=f"Ops scheduled {target_date} ({slot})",
+            )
+            confirm_text = f"Our ops specialist scheduled delivery for AWB {awb} on {target_date} ({slot})."
+        elif action == "address_update":
+            if not (payload.line1 and payload.pincode):
+                raise HTTPException(status_code=422, detail="line1 and pincode are required")
+            pin = payload.pincode.strip()
+            if api_key:
+                await req_client.update_address(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    line1=payload.line1.strip(),
+                    landmark=(payload.landmark or "").strip(),
+                    city=(payload.city or conv.get("city") or "").strip(),
+                    pincode=pin,
+                    idempotency_key=f"{conversation_id}-address_update",
+                    api_key=api_key,
+                )
+            elif not (pin.isdigit() and len(pin) == 6):
+                raise HTTPException(status_code=422, detail="Pincode must be 6 digits")
+            db.update_conversation(
+                conversation_id,
+                status="resolved",
+                address_line1=payload.line1.strip(),
+                pincode=pin,
+                city=(payload.city or conv.get("city") or "").strip(),
+                outcome_action="address_update",
+                outcome_payload={
+                    "action": "address_update",
+                    "line1": payload.line1.strip(),
+                    "landmark": (payload.landmark or "").strip(),
+                    "pincode": pin,
+                },
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="tms" if api_key else "ops",
+                event="ADDRESS_UPDATED",
+                detail=f"Ops updated address & pincode {pin}",
+            )
+            confirm_text = f"Ops updated delivery address for AWB {awb} (Pincode {pin})."
+        elif action == "prepaid":
+            pay_link = f"https://pay.dellivery.example/upi/{awb}"
+            if api_key:
+                res = await req_client.switch_to_prepaid(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    idempotency_key=f"{conversation_id}-prepaid",
+                    api_key=api_key,
+                )
+                pay_link = res.get("payment_link") or pay_link
+            db.update_conversation(
+                conversation_id,
+                status="resolved",
+                payment_mode="PREPAID_PENDING",
+                payment_link=pay_link,
+                outcome_action="prepaid",
+                outcome_payload={"action": "prepaid", "payment_link": pay_link},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="tms" if api_key else "ops",
+                event="PAYMENT_LINK_SENT",
+                detail=f"Ops sent prepaid link: {pay_link}",
+            )
+            confirm_text = f"Ops sent an online payment link for AWB {awb}: {pay_link}"
+        elif action == "rto":
+            reason = payload.reason or "Confirmed RTO via Ops Console"
+            if api_key:
+                await req_client.confirm_rto(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    reason=reason,
+                    idempotency_key=f"{conversation_id}-rto",
+                    api_key=api_key,
+                )
+            db.update_conversation(
+                conversation_id,
+                status="rto_confirmed",
+                outcome_action="rto",
+                outcome_payload={"action": "rto", "reason": reason},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="tms" if api_key else "ops",
+                event="RTO_CONFIRMED",
+                detail=reason,
+            )
+            confirm_text = f"Ops confirmed cancellation / RTO for AWB {awb}."
+        else:
+            if api_key:
+                await req_client.opt_out(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    idempotency_key=f"{conversation_id}-opt_out",
+                    api_key=api_key,
+                )
+            db.update_conversation(
+                conversation_id,
+                opted_out=True,
+                status="opted_out",
+                outcome_action="opt_out",
+                outcome_payload={"action": "opt_out"},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="tms" if api_key else "ops",
+                event="CUSTOMER_OPTED_OUT",
+                detail="Ops marked customer opted out",
+            )
+            confirm_text = "Customer opted out; future messages blocked."
+
+        if not conv.get("opted_out"):
+            db.add_message(conversation_id, "ops", confirm_text, language=conv.get("language"))
+
+        updated = db.get_conversation(conversation_id) or conv
+        return {
+            "conversation": _sanitize_conversation(updated),
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(awb),
+        }
+
+    @api.post("/api/conversations/{conversation_id}/reminder")
+    async def send_reminder_endpoint(conversation_id: str):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if conv.get("reminder_sent"):
+            raise HTTPException(status_code=409, detail="Reminder already sent (max 1 allowed per NDR)")
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Customer opted out")
+        msg = orchestrator.send_single_reminder(conversation_id)
+        if not msg:
+            raise HTTPException(status_code=409, detail="Conversation not eligible for reminder")
+        return {
+            "conversation": _sanitize_conversation(db.get_conversation(conversation_id) or conv),
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(conv["awb"]),
+        }
+
+    @api.post("/api/conversations/{conversation_id}/voice-call")
+    async def trigger_voice_call_endpoint(conversation_id: str):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Customer opted out")
+        call = trigger_outbound_voice_call(db, cfg, conv)
+        return {
+            "voice_call": call,
+            "conversation": _sanitize_conversation(db.get_conversation(conversation_id) or conv),
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(conv["awb"]),
+            "voice_calls": db.list_voice_calls(conversation_id),
+        }
+
+    @api.post("/api/voice/twiml/{conversation_id}")
+    async def voice_twiml_endpoint(conversation_id: str, request: Request):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        gather_url = str(request.base_url).rstrip("/") + f"/api/voice/gather/{conversation_id}"
+        xml = build_twiml_response(conv, gather_url)
+        return Response(content=xml, media_type="application/xml")
+
+    @api.post("/api/voice/gather/{conversation_id}")
+    async def voice_gather_endpoint(
+        conversation_id: str,
+        request: Request,
+        body: VoiceGatherRequest | None = Body(default=None),
+    ):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        digits = body.digits if body else None
+        call_id = body.call_id if body else None
+        if not digits:
+            content_type = request.headers.get("content-type", "")
+            if "form" in content_type:
+                form = await request.form()
+                digits = str(form.get("Digits") or form.get("digits") or "")
+                call_id = str(form.get("call_id") or call_id or "") or None
+        if digits not in ("1", "2", "3"):
+            raise HTTPException(status_code=422, detail="DTMF digit must be '1', '2', or '3'")
+
+        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
+        awb = conv["awb"]
+        now = now_utc_iso()
+
+        if digits == "1":
+            next_d = orchestrator._today_ist() + timedelta(days=1)
+            if next_d.weekday() == 6:
+                next_d = next_d + timedelta(days=1)
+            target_date = next_d.isoformat()
+            if api_key:
+                await req_client.schedule_reattempt(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    date_str=target_date,
+                    slot="morning",
+                    note="IVR Voice DTMF Option 1",
+                    idempotency_key=f"{conversation_id}-reattempt",
+                    api_key=api_key,
+                )
+            db.update_conversation(
+                conversation_id,
+                status="resolved",
+                outcome_action="reattempt",
+                outcome_payload={"action": "reattempt", "date": target_date, "slot": "morning", "channel": "voice"},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="voice",
+                event="REATTEMPT_SCHEDULED",
+                detail=f"Voice IVR pressed 1 -> {target_date} morning",
+            )
+            voice_note = f"IVR Press 1: Re-attempt scheduled for {target_date} (Morning)."
+        elif digits == "2":
+            pay_link = f"https://pay.dellivery.example/upi/{awb}"
+            if api_key:
+                res = await req_client.switch_to_prepaid(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    idempotency_key=f"{conversation_id}-prepaid",
+                    api_key=api_key,
+                )
+                pay_link = res.get("payment_link") or pay_link
+            db.update_conversation(
+                conversation_id,
+                status="resolved",
+                payment_mode="PREPAID_PENDING",
+                payment_link=pay_link,
+                outcome_action="prepaid",
+                outcome_payload={"action": "prepaid", "payment_link": pay_link, "channel": "voice"},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="voice",
+                event="PAYMENT_LINK_SENT",
+                detail=f"Voice IVR pressed 2 -> {pay_link}",
+            )
+            voice_note = f"IVR Press 2: Online payment link generated ({pay_link})."
+        else:
+            if api_key:
+                await req_client.confirm_rto(
+                    conversation_id=conversation_id,
+                    awb=awb,
+                    reason="Customer pressed 3 on IVR voice call",
+                    idempotency_key=f"{conversation_id}-rto",
+                    api_key=api_key,
+                )
+            db.update_conversation(
+                conversation_id,
+                status="rto_confirmed",
+                outcome_action="rto",
+                outcome_payload={"action": "rto", "channel": "voice"},
+                resolved_at=now,
+            )
+            db.add_timeline_event(
+                awb=awb,
+                conversation_id=conversation_id,
+                source="voice",
+                event="RTO_CONFIRMED",
+                detail="Voice IVR pressed 3 -> RTO confirmed",
+            )
+            voice_note = f"IVR Press 3: Order {awb} marked for return (RTO)."
+
+        calls = db.list_voice_calls(conversation_id)
+        target_call_id = call_id or (calls[0]["id"] if calls else None)
+        if target_call_id:
+            db.update_voice_call(
+                target_call_id,
+                status="completed",
+                dtmf_choice=digits,
+                transcript=f"{(calls[0].get('transcript') if calls else '')}\n[Customer DTMF {digits}]: {voice_note}".strip(),
+            )
+        db.add_message(conversation_id, "voice", voice_note, language=conv.get("language"))
+
+        return {
+            "conversation": _sanitize_conversation(db.get_conversation(conversation_id) or conv),
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(awb),
+            "voice_calls": db.list_voice_calls(conversation_id),
+        }
+
+    # --- Pilot Seed, Live TMS Sandbox Controls & Pincode Verification ---
+
+    @api.post("/api/conversations/seed-pilot")
+    async def seed_pilot_conversations(payload: SeedPilotRequest | None = None):
+        limit = payload.limit if payload else 18
+        if not PILOT_NDRS_PATH.exists():
+            raise HTTPException(status_code=404, detail="Pilot NDR dataset file missing")
+
+        # Select a balanced sample across languages & reason codes
+        lines = [json.loads(l) for l in PILOT_NDRS_PATH.read_text(encoding="utf-8").splitlines() if l.strip()]
+        chosen: list[dict[str, Any]] = []
+        seen_pairs: set[tuple[str, str]] = set()
+        for row in lines:
+            lang = (row.get("customer") or {}).get("preferred_language") or "en"
+            reason = row.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
+            if (reason, lang) not in seen_pairs:
+                seen_pairs.add((reason, lang))
+                chosen.append(row)
+            if len(chosen) >= limit:
+                break
+        if len(chosen) < limit:
+            seen_ids = {r["ndr_id"] for r in chosen}
+            for row in lines:
+                if row["ndr_id"] not in seen_ids:
+                    chosen.append(row)
+                if len(chosen) >= limit:
+                    break
+
+        created = 0
+        for row in chosen:
+            if db.get_conversation_by_ndr_id(row["ndr_id"]):
+                continue
+            await orchestrator.start_conversation_from_ndr(
+                ndr=row,
+                tms_api_key=state["active_tms_key"] or "",
+                tms_base_url=client.base_url,
+                dedupe_by_ndr=True,
+            )
+            created += 1
+
+        return {"created": created, "total": len(db.list_conversations(limit=500))}
+
+    @api.get("/api/pincodes/{pincode}")
+    async def check_pincode_endpoint(pincode: str, tms_api_key: str | None = None):
+        key = (tms_api_key or state["active_tms_key"] or "").strip()
+        clean = pincode.strip()
+        if key:
+            try:
+                res = await client.check_pincode(clean, api_key=key)
+                res["source"] = "tms_sandbox"
+                return res
+            except TMSError as exc:
+                logger.warning("TMS pincode lookup failed (%s), falling back to format check", exc)
+
+        valid = clean.isdigit() and len(clean) == 6
+        serviceable = valid and not clean.startswith("000") and clean != "999999"
+        return {
+            "pincode": clean,
+            "valid": valid,
+            "serviceable": serviceable,
+            "source": "local_format_validator",
+        }
+
+    @api.get("/api/brands")
+    async def list_brands():
+        return {"brands": db.list_brand_configs()}
+
+    @api.put("/api/brands/{brand}")
+    async def update_brand_config(brand: str, payload: BrandConfigUpdateRequest):
+        cfg_row = db.upsert_brand_config(
+            {
+                "brand": brand,
+                "tone": payload.tone,
+                "allowed_actions": payload.allowed_actions,
+                "languages": payload.languages,
+                "voice_fallback_enabled": payload.voice_fallback_enabled,
+                "max_reattempt_days": payload.max_reattempt_days,
+                "ops_escalation_note": payload.ops_escalation_note,
+            }
+        )
+        return {"brand_config": cfg_row}
+
+    @api.post("/api/tms/sandbox-tenant")
+    async def create_live_sandbox_tenant(payload: SandboxTenantRequest | None = None):
+        name = payload.name if payload else "dellivery-ops-console"
+        try:
+            data = await client.create_sandbox_tenant(name)
+        except TMSError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if data.get("api_key"):
+            state["active_tms_key"] = data["api_key"]
+            client.api_key = data["api_key"]
+        return data
+
+    @api.post("/api/tms/sandbox-ndr")
+    async def create_live_sandbox_ndr(payload: SandboxNDRRequest):
+        key = (payload.tms_api_key or state["active_tms_key"] or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Create/provide a tms_api_key first")
+        try:
+            created = await client.create_sandbox_ndr(
+                reason_code=payload.reason_code,
+                language=payload.language,
+                customer_name=payload.customer_name,
+                api_key=key,
+            )
+            awb = created.get("awb")
+            if not awb:
+                raise HTTPException(status_code=502, detail=f"Unexpected sandbox NDR response: {created}")
+            started = await orchestrator.start_conversation_for_awb(awb=awb, tms_api_key=key)
+        except TMSError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        conv = started["conversation"]
+        return {
+            "sandbox_ndr": created,
+            "conversation": _sanitize_conversation(conv),
+            "messages": db.get_messages(conv["id"]),
+            "timeline": db.get_timeline(conv["awb"]),
+        }
+
+    @api.post("/api/tms/poll")
+    async def trigger_poll(payload: PollRequest | None = None):
+        p = payload or PollRequest()
+        key = (p.tms_api_key or state["active_tms_key"] or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="No TMS API key configured")
+        try:
+            return await poller.poll_once(status=p.status, max_pages=p.max_pages, api_key=key)
+        except TMSError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @api.post("/api/webhooks/tms")
+    async def receive_tms_webhook(request: Request):
+        body = await request.json()
+        ndr_payload = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+        if not isinstance(ndr_payload, dict) or "awb" not in ndr_payload:
+            raise HTTPException(status_code=422, detail="Webhook body must contain an NDR object with awb")
+        res = await orchestrator.start_conversation_from_ndr(
+            ndr=ndr_payload,
+            tms_api_key=state["active_tms_key"] or "",
+            tms_base_url=client.base_url,
+            dedupe_by_ndr=True,
+        )
+        return {
+            "accepted": True,
+            "conversation_id": res["conversation"]["id"],
+            "new_messages": len(res["messages"]),
+        }
+
+    @api.get("/api/eval/summary")
+    async def eval_summary(refresh: bool = False):
+        if state["eval_summary"] is None or refresh:
+            state["eval_summary"] = await run_300_eval(db_path=":memory:")
+        return state["eval_summary"]
+
+    return api
+
+
+app = create_app()

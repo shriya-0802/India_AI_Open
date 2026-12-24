@@ -1,0 +1,167 @@
+"""Exact eval webhook contract tests (including lost TMS write responses), Ops APIs, IVR gather, and env toggle."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+
+import httpx
+
+from app.config import Settings
+from app.eval_harness import MockTMSSandbox
+from app.main import create_app
+from app.tms_client import PerKeyRateLimiter, TMSClient
+
+
+def test_eval_hooks_end_to_end_and_lost_write_response():
+    async def _run():
+        today = date(2026, 12, 21)
+        sandbox = MockTMSSandbox(
+            today_ist=today,
+            drop_response_once={"POST /v1/shipments/DLVHOOK01/reattempt"},
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRHOOK01",
+                "awb": "DLVHOOK01",
+                "brand": "Bewakoof",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "attempt_no": 1,
+                "payment_mode": "COD",
+                "cod_amount": 599,
+                "customer": {"name": "Karan", "phone": "9812345678", "preferred_language": "hinglish"},
+                "address": {"line1": "21 Link Rd", "city": "Mumbai", "pincode": "400050"},
+                "items": [{"sku": "SK1", "name": "Hoodie", "qty": 1}],
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms_client = TMSClient(
+            "http://mock-tms.local",
+            rate_limiter=PerKeyRateLimiter(max_rpm=0),
+            max_retries=4,
+            base_backoff=0.005,
+            http_client=mock_http,
+        )
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+            llm_provider="none",
+        )
+        app = create_app(settings=settings, tms_client=tms_client, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                # 1. Start conversation via exact eval contract
+                r_start = await client.post(
+                    "/api/eval/conversations",
+                    json={"awb": "DLVHOOK01", "tms_api_key": "tenant-key-1"},
+                )
+                assert r_start.status_code == 200
+                start_body = r_start.json()
+                assert "conversation_id" in start_body
+                assert len(start_body["messages"]) >= 1
+                assert "text" in start_body["messages"][0]
+                cid = start_body["conversation_id"]
+
+                # 2. Customer gives slot in Hinglish
+                r_msg1 = await client.post(
+                    f"/api/eval/conversations/{cid}/messages",
+                    json={"text": "Parso subah bhej do"},
+                )
+                assert r_msg1.status_code == 200
+                m1 = r_msg1.json()["messages"]
+                assert len(m1) == 1
+                assert "2026-12-23" in m1[0]["text"]
+
+                # 3. Customer confirms; TMS drops first 200 response after writing, client retries idempotently
+                r_msg2 = await client.post(
+                    f"/api/eval/conversations/{cid}/messages",
+                    json={"text": "Haan sahi hai"},
+                )
+                assert r_msg2.status_code == 200
+                m2 = r_msg2.json()["messages"]
+                assert len(m2) == 1
+
+                # Verify TMS side effects: scheduled once, timeline clean
+                ship = sandbox.shipments["DLVHOOK01"]
+                assert ship["status"] == "REATTEMPT_SCHEDULED"
+                assert [e["event"] for e in ship["timeline"]].count("REATTEMPT_SCHEDULED") == 1
+
+                # Verify Ops Console APIs reflect metrics, detail, and mask sensitive fields
+                r_metrics = await client.get("/api/metrics")
+                assert r_metrics.status_code == 200
+                metrics = r_metrics.json()
+                assert metrics["rescued_count"] == 1
+                assert metrics["contacted"] == 1
+
+                r_detail = await client.get(f"/api/conversations/{cid}")
+                assert r_detail.status_code == 200
+                detail = r_detail.json()
+                assert "tms_api_key" not in detail["conversation"]
+                assert "9812345678" not in (detail["conversation"]["customer_phone_masked"] or "")
+                assert any(ev["event"] == "REATTEMPT_SCHEDULED" for ev in detail["timeline"])
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())
+
+
+def test_eval_hooks_disabled_when_env_flag_false():
+    async def _run():
+        settings = Settings(database_path=":memory:", enable_eval_hooks=False, enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            r = await client.post("/api/eval/conversations", json={"awb": "DLV1", "tms_api_key": "k"})
+            assert r.status_code == 404
+
+    asyncio.run(_run())
+
+
+def test_ops_takeover_and_voice_gather_workflow():
+    async def _run():
+        today = date(2026, 12, 21)
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRIVR1",
+                "awb": "DLVIVR1",
+                "brand": "Plum",
+                "reason_code": "COD_NOT_READY",
+                "customer": {"name": "Meera", "phone": "9840098400", "preferred_language": "ta"},
+                "address": {"line1": "5 T Nagar", "city": "Chennai", "pincode": "600017"},
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms_client = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms_client, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                r = await client.post("/api/eval/conversations", json={"awb": "DLVIVR1", "tms_api_key": "key"})
+                cid = r.json()["conversation_id"]
+
+                # Trigger outbound voice call & TwiML check
+                r_vc = await client.post(f"/api/conversations/{cid}/voice-call")
+                assert r_vc.status_code == 200
+                assert "வணக்கம்" in r_vc.json()["voice_call"]["script"]
+
+                r_twiml = await client.post(f"/api/voice/twiml/{cid}")
+                assert r_twiml.status_code == 200
+                assert "<Gather" in r_twiml.text
+
+                # Customer presses 2 for Prepaid UPI via IVR gather -> syncs to TMS
+                r_g = await client.post(f"/api/voice/gather/{cid}", json={"digits": "2"})
+                assert r_g.status_code == 200
+                assert sandbox.shipments["DLVIVR1"]["payment_mode"] == "PREPAID_PENDING"
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

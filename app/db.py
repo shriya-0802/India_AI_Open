@@ -1,0 +1,606 @@
+"""SQLite persistence layer (WAL mode) for conversations, timelines, outbox, brand configs, and voice calls."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sqlite3
+from typing import Any, Iterator
+
+from app.config import now_utc_iso
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    awb TEXT NOT NULL,
+    ndr_id TEXT,
+    brand TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    courier_remark TEXT,
+    attempt_no INTEGER DEFAULT 1,
+    attempted_at TEXT,
+    payment_mode TEXT DEFAULT 'COD',
+    cod_amount REAL DEFAULT 0,
+    customer_name TEXT,
+    customer_phone TEXT,
+    city TEXT,
+    pincode TEXT,
+    address_line1 TEXT,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    language TEXT NOT NULL DEFAULT 'en',
+    status TEXT NOT NULL DEFAULT 'open',
+    outcome_action TEXT,
+    outcome_payload_json TEXT,
+    draft_json TEXT NOT NULL DEFAULT '{}',
+    reminder_sent INTEGER NOT NULL DEFAULT 0,
+    reminder_sent_at TEXT,
+    handed_to_ops INTEGER NOT NULL DEFAULT 0,
+    human_takeover INTEGER NOT NULL DEFAULT 0,
+    opted_out INTEGER NOT NULL DEFAULT 0,
+    voice_call_triggered INTEGER NOT NULL DEFAULT 0,
+    payment_link TEXT,
+    tms_api_key TEXT,
+    tms_base_url TEXT,
+    llm_tokens_in INTEGER NOT NULL DEFAULT 0,
+    llm_tokens_out INTEGER NOT NULL DEFAULT 0,
+    cost_inr REAL NOT NULL DEFAULT 0.0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_awb ON conversations(awb);
+CREATE INDEX IF NOT EXISTS idx_conversations_status ON conversations(status);
+CREATE INDEX IF NOT EXISTS idx_conversations_brand ON conversations(brand);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    text TEXT NOT NULL,
+    language TEXT,
+    masked_text TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+
+CREATE TABLE IF NOT EXISTS timeline_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    awb TEXT NOT NULL,
+    conversation_id TEXT,
+    source TEXT NOT NULL,
+    event TEXT NOT NULL,
+    detail TEXT DEFAULT '',
+    at TEXT NOT NULL,
+    external_key TEXT UNIQUE
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_awb ON timeline_events(awb, at);
+
+CREATE TABLE IF NOT EXISTS idempotent_outbox (
+    idempotency_key TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    awb TEXT NOT NULL,
+    action TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    response_json TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_outbox_conv_action ON idempotent_outbox(conversation_id, action);
+
+CREATE TABLE IF NOT EXISTS brand_configs (
+    brand TEXT PRIMARY KEY,
+    tone TEXT NOT NULL DEFAULT 'friendly',
+    allowed_actions_json TEXT NOT NULL DEFAULT '["reattempt","address_update","prepaid","rto"]',
+    languages_json TEXT NOT NULL DEFAULT '["en","hi","hinglish","ta"]',
+    voice_fallback_enabled INTEGER NOT NULL DEFAULT 1,
+    max_reattempt_days INTEGER NOT NULL DEFAULT 3,
+    ops_escalation_note TEXT DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS voice_calls (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    awb TEXT NOT NULL,
+    language TEXT NOT NULL,
+    script TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'initiated',
+    dtmf_choice TEXT,
+    transcript TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_voice_conv ON voice_calls(conversation_id);
+
+CREATE TABLE IF NOT EXISTS poller_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+class Database:
+    """Thread-safe SQLite database wrapper using WAL journal mode."""
+
+    def __init__(self, db_path: str) -> None:
+        self.db_path = db_path
+        self._memory_conn: sqlite3.Connection | None = None
+        if db_path == ":memory:":
+            self._memory_conn = self._open_connection()
+        else:
+            Path(db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        self.init_schema()
+
+    def _open_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, timeout=15.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        if self.db_path != ":memory:":
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA busy_timeout=5000;")
+        return conn
+
+    @contextmanager
+    def session(self) -> Iterator[sqlite3.Connection]:
+        """Yield a transactional SQLite connection."""
+        is_mem = self._memory_conn is not None
+        conn = self._memory_conn if is_mem else self._open_connection()
+        assert conn is not None
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            if not is_mem:
+                conn.close()
+
+    def init_schema(self) -> None:
+        """Create database tables and indexes if absent."""
+        with self.session() as conn:
+            conn.executescript(SCHEMA_SQL)
+
+    # --- Conversation helpers ---
+
+    def create_conversation(self, data: dict[str, Any]) -> dict[str, Any]:
+        now = now_utc_iso()
+        record = {
+            "id": data["id"],
+            "awb": data["awb"],
+            "ndr_id": data.get("ndr_id"),
+            "brand": data["brand"],
+            "reason_code": data["reason_code"],
+            "courier_remark": data.get("courier_remark"),
+            "attempt_no": int(data.get("attempt_no", 1)),
+            "attempted_at": data.get("attempted_at"),
+            "payment_mode": data.get("payment_mode", "COD"),
+            "cod_amount": float(data.get("cod_amount", 0)),
+            "customer_name": data.get("customer_name"),
+            "customer_phone": data.get("customer_phone"),
+            "city": data.get("city"),
+            "pincode": data.get("pincode"),
+            "address_line1": data.get("address_line1"),
+            "items_json": json.dumps(data.get("items", []), ensure_ascii=False),
+            "language": data.get("language", "en"),
+            "status": data.get("status", "open"),
+            "outcome_action": data.get("outcome_action"),
+            "outcome_payload_json": json.dumps(data["outcome_payload"], ensure_ascii=False)
+            if data.get("outcome_payload") is not None
+            else None,
+            "draft_json": json.dumps(data.get("draft", {}), ensure_ascii=False),
+            "reminder_sent": int(bool(data.get("reminder_sent", False))),
+            "reminder_sent_at": data.get("reminder_sent_at"),
+            "handed_to_ops": int(bool(data.get("handed_to_ops", False))),
+            "human_takeover": int(bool(data.get("human_takeover", False))),
+            "opted_out": int(bool(data.get("opted_out", False))),
+            "voice_call_triggered": int(bool(data.get("voice_call_triggered", False))),
+            "payment_link": data.get("payment_link"),
+            "tms_api_key": data.get("tms_api_key"),
+            "tms_base_url": data.get("tms_base_url"),
+            "llm_tokens_in": int(data.get("llm_tokens_in", 0)),
+            "llm_tokens_out": int(data.get("llm_tokens_out", 0)),
+            "cost_inr": float(data.get("cost_inr", 0.0)),
+            "created_at": data.get("created_at", now),
+            "updated_at": data.get("updated_at", now),
+            "resolved_at": data.get("resolved_at"),
+        }
+        cols = ", ".join(record.keys())
+        placeholders = ", ".join(f":{k}" for k in record.keys())
+        with self.session() as conn:
+            conn.execute(f"INSERT INTO conversations ({cols}) VALUES ({placeholders})", record)
+        return self.get_conversation(record["id"])  # type: ignore[return-value]
+
+    def _row_to_conversation(self, row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["items"] = json.loads(d.pop("items_json") or "[]")
+        d["draft"] = json.loads(d.pop("draft_json") or "{}")
+        op_raw = d.pop("outcome_payload_json")
+        d["outcome_payload"] = json.loads(op_raw) if op_raw else None
+        for bcol in ("reminder_sent", "handed_to_ops", "human_takeover", "opted_out", "voice_call_triggered"):
+            d[bcol] = bool(d[bcol])
+        return d
+
+    def get_conversation(self, conv_id: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+            return self._row_to_conversation(row) if row else None
+
+    def get_latest_conversation_by_awb(self, awb: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversations WHERE awb = ? ORDER BY created_at DESC LIMIT 1",
+                (awb,),
+            ).fetchone()
+            return self._row_to_conversation(row) if row else None
+
+    def get_conversation_by_ndr_id(self, ndr_id: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversations WHERE ndr_id = ? ORDER BY created_at DESC LIMIT 1",
+                (ndr_id,),
+            ).fetchone()
+            return self._row_to_conversation(row) if row else None
+
+    def list_conversations(
+        self,
+        *,
+        status: str | None = None,
+        reason_code: str | None = None,
+        brand: str | None = None,
+        language: str | None = None,
+        needs_human: bool | None = None,
+        search: str | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses = ["1=1"]
+        params: list[Any] = []
+        if status and status != "all":
+            clauses.append("status = ?")
+            params.append(status)
+        if reason_code and reason_code != "all":
+            clauses.append("reason_code = ?")
+            params.append(reason_code)
+        if brand and brand != "all":
+            clauses.append("brand = ?")
+            params.append(brand)
+        if language and language != "all":
+            clauses.append("language = ?")
+            params.append(language)
+        if needs_human is True:
+            clauses.append("(handed_to_ops = 1 OR human_takeover = 1 OR status = 'escalated')")
+        elif needs_human is False:
+            clauses.append("(handed_to_ops = 0 AND human_takeover = 0)")
+        if search:
+            clauses.append("(awb LIKE ? OR customer_name LIKE ? OR brand LIKE ? OR city LIKE ?)")
+            q = f"%{search.strip()}%"
+            params.extend([q, q, q, q])
+
+        sql = f"SELECT * FROM conversations WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC LIMIT ?"
+        params.append(limit)
+        with self.session() as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return [self._row_to_conversation(r) for r in rows]
+
+    def update_conversation(self, conv_id: str, **updates: Any) -> dict[str, Any] | None:
+        if not updates:
+            return self.get_conversation(conv_id)
+        mapped: dict[str, Any] = {}
+        for k, v in updates.items():
+            if k == "draft":
+                mapped["draft_json"] = json.dumps(v, ensure_ascii=False)
+            elif k == "outcome_payload":
+                mapped["outcome_payload_json"] = json.dumps(v, ensure_ascii=False) if v is not None else None
+            elif k == "items":
+                mapped["items_json"] = json.dumps(v, ensure_ascii=False)
+            elif k in ("reminder_sent", "handed_to_ops", "human_takeover", "opted_out", "voice_call_triggered"):
+                mapped[k] = int(bool(v))
+            else:
+                mapped[k] = v
+        mapped.setdefault("updated_at", now_utc_iso())
+        assignments = ", ".join(f"{k} = :{k}" for k in mapped.keys())
+        mapped["id"] = conv_id
+        with self.session() as conn:
+            conn.execute(f"UPDATE conversations SET {assignments} WHERE id = :id", mapped)
+        return self.get_conversation(conv_id)
+
+    # --- Messages ---
+
+    def add_message(
+        self,
+        conversation_id: str,
+        sender: str,
+        text: str,
+        *,
+        language: str | None = None,
+        masked_text: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        now = now_utc_iso()
+        with self.session() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO messages (conversation_id, sender, text, language, masked_text, metadata_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    conversation_id,
+                    sender,
+                    text,
+                    language,
+                    masked_text or text,
+                    json.dumps(metadata or {}, ensure_ascii=False),
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM messages WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return self._row_to_message(row)  # type: ignore[arg-type]
+
+    def _row_to_message(self, row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+        return d
+
+    def get_messages(self, conversation_id: str) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id ASC",
+                (conversation_id,),
+            ).fetchall()
+            return [self._row_to_message(r) for r in rows]
+
+    # --- Timeline ---
+
+    def add_timeline_event(
+        self,
+        *,
+        awb: str,
+        source: str,
+        event: str,
+        detail: str = "",
+        at: str | None = None,
+        conversation_id: str | None = None,
+        external_key: str | None = None,
+    ) -> None:
+        ts = at or now_utc_iso()
+        with self.session() as conn:
+            if external_key:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO timeline_events (awb, conversation_id, source, event, detail, at, external_key)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (awb, conversation_id, source, event, detail, ts, external_key),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO timeline_events (awb, conversation_id, source, event, detail, at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (awb, conversation_id, source, event, detail, ts),
+                )
+
+    def get_timeline(self, awb: str) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM timeline_events WHERE awb = ? ORDER BY at ASC, id ASC",
+                (awb,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    # --- Idempotent Outbox ---
+
+    def get_outbox_by_key(self, idempotency_key: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute(
+                "SELECT * FROM idempotent_outbox WHERE idempotency_key = ?",
+                (idempotency_key,),
+            ).fetchone()
+            return self._row_to_outbox(row) if row else None
+
+    def get_succeeded_outbox(self, conversation_id: str, action: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM idempotent_outbox
+                WHERE conversation_id = ? AND action = ? AND status = 'succeeded'
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (conversation_id, action),
+            ).fetchone()
+            return self._row_to_outbox(row) if row else None
+
+    def _row_to_outbox(self, row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["payload"] = json.loads(d.pop("payload_json") or "{}")
+        r_raw = d.pop("response_json")
+        d["response"] = json.loads(r_raw) if r_raw else None
+        return d
+
+    def upsert_outbox_pending(
+        self,
+        *,
+        idempotency_key: str,
+        conversation_id: str,
+        awb: str,
+        action: str,
+        endpoint: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO idempotent_outbox (
+                    idempotency_key, conversation_id, awb, action, endpoint,
+                    payload_json, status, attempts, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)
+                """,
+                (
+                    idempotency_key,
+                    conversation_id,
+                    awb,
+                    action,
+                    endpoint,
+                    json.dumps(payload, ensure_ascii=False),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_outbox_by_key(idempotency_key)  # type: ignore[return-value]
+
+    def update_outbox_result(
+        self,
+        idempotency_key: str,
+        *,
+        status: str,
+        attempts: int,
+        response: dict[str, Any] | None = None,
+        last_error: str | None = None,
+    ) -> None:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                UPDATE idempotent_outbox
+                SET status = ?, attempts = ?, response_json = ?, last_error = ?, updated_at = ?
+                WHERE idempotency_key = ?
+                """,
+                (
+                    status,
+                    attempts,
+                    json.dumps(response, ensure_ascii=False) if response is not None else None,
+                    last_error,
+                    now,
+                    idempotency_key,
+                ),
+            )
+
+    # --- Brand Configs ---
+
+    def get_brand_config(self, brand: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute("SELECT * FROM brand_configs WHERE brand = ?", (brand,)).fetchone()
+            return self._row_to_brand(row) if row else None
+
+    def list_brand_configs(self) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            rows = conn.execute("SELECT * FROM brand_configs ORDER BY brand ASC").fetchall()
+            return [self._row_to_brand(r) for r in rows]
+
+    def upsert_brand_config(self, cfg: dict[str, Any]) -> dict[str, Any]:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT INTO brand_configs (
+                    brand, tone, allowed_actions_json, languages_json,
+                    voice_fallback_enabled, max_reattempt_days, ops_escalation_note, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(brand) DO UPDATE SET
+                    tone = excluded.tone,
+                    allowed_actions_json = excluded.allowed_actions_json,
+                    languages_json = excluded.languages_json,
+                    voice_fallback_enabled = excluded.voice_fallback_enabled,
+                    max_reattempt_days = excluded.max_reattempt_days,
+                    ops_escalation_note = excluded.ops_escalation_note,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    cfg["brand"],
+                    cfg.get("tone", "friendly"),
+                    json.dumps(cfg.get("allowed_actions", ["reattempt", "address_update", "prepaid", "rto"])),
+                    json.dumps(cfg.get("languages", ["en", "hi", "hinglish", "ta"])),
+                    int(bool(cfg.get("voice_fallback_enabled", True))),
+                    int(cfg.get("max_reattempt_days", 3)),
+                    cfg.get("ops_escalation_note", ""),
+                    now,
+                ),
+            )
+        return self.get_brand_config(cfg["brand"])  # type: ignore[return-value]
+
+    def _row_to_brand(self, row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["allowed_actions"] = json.loads(d.pop("allowed_actions_json") or "[]")
+        d["languages"] = json.loads(d.pop("languages_json") or "[]")
+        d["voice_fallback_enabled"] = bool(d["voice_fallback_enabled"])
+        return d
+
+    # --- Voice Calls ---
+
+    def create_voice_call(self, data: dict[str, Any]) -> dict[str, Any]:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT INTO voice_calls (id, conversation_id, awb, language, script, status, dtmf_choice, transcript, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    data["id"],
+                    data["conversation_id"],
+                    data["awb"],
+                    data["language"],
+                    data["script"],
+                    data.get("status", "initiated"),
+                    data.get("dtmf_choice"),
+                    data.get("transcript", ""),
+                    now,
+                ),
+            )
+        return self.get_voice_call(data["id"])  # type: ignore[return-value]
+
+    def get_voice_call(self, call_id: str) -> dict[str, Any] | None:
+        with self.session() as conn:
+            row = conn.execute("SELECT * FROM voice_calls WHERE id = ?", (call_id,)).fetchone()
+            return dict(row) if row else None
+
+    def list_voice_calls(self, conversation_id: str | None = None) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            if conversation_id:
+                rows = conn.execute(
+                    "SELECT * FROM voice_calls WHERE conversation_id = ? ORDER BY created_at DESC",
+                    (conversation_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM voice_calls ORDER BY created_at DESC LIMIT 100").fetchall()
+            return [dict(r) for r in rows]
+
+    def update_voice_call(self, call_id: str, **updates: Any) -> dict[str, Any] | None:
+        if not updates:
+            return self.get_voice_call(call_id)
+        assignments = ", ".join(f"{k} = :{k}" for k in updates.keys())
+        updates["id"] = call_id
+        with self.session() as conn:
+            conn.execute(f"UPDATE voice_calls SET {assignments} WHERE id = :id", updates)
+        return self.get_voice_call(call_id)
+
+    # --- Poller State ---
+
+    def get_poller_state(self, key: str) -> str | None:
+        with self.session() as conn:
+            row = conn.execute("SELECT value FROM poller_state WHERE key = ?", (key,)).fetchone()
+            return row["value"] if row else None
+
+    def set_poller_state(self, key: str, value: str) -> None:
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT INTO poller_state (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
+            )
