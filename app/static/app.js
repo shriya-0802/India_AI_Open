@@ -6,6 +6,7 @@ const state = {
   selectedDetail: null,
   brands: [],
   evalSummary: null,
+  lastNumericKpis: {},
 };
 
 const announcer = document.getElementById("live-announcer");
@@ -45,6 +46,42 @@ async function apiFetch(url, options = {}) {
   return data;
 }
 
+// --- Decorative Motion Pause Control (WCAG 2.2.2) ---
+const motionBtn = document.getElementById("btn-toggle-motion");
+if (motionBtn) {
+  motionBtn.addEventListener("click", () => {
+    const paused = document.body.classList.toggle("motion-paused");
+    motionBtn.dataset.paused = paused ? "true" : "false";
+    motionBtn.innerHTML = paused ? '<span aria-hidden="true">▶</span> Resume Motion' : '<span aria-hidden="true">⏸</span> Pause Motion';
+    announce(paused ? "Decorative route motion paused" : "Decorative route motion resumed");
+  });
+}
+
+// --- Smooth Numeric Count-Up Animation ---
+function animateNumber(el, target, { prefix = "", suffix = "", decimals = 0 } = {}) {
+  if (!el) return;
+  const key = el.id;
+  const start = Number(state.lastNumericKpis[key] ?? 0);
+  state.lastNumericKpis[key] = target;
+
+  const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.body.classList.contains("motion-paused");
+  if (prefersReduced || start === target) {
+    el.textContent = `${prefix}${decimals > 0 ? target.toFixed(decimals) : Math.round(target).toLocaleString("en-IN")}${suffix}`;
+    return;
+  }
+
+  const duration = 380;
+  const t0 = performance.now();
+  function frame(now) {
+    const p = Math.min(1, (now - t0) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const cur = start + (target - start) * eased;
+    el.textContent = `${prefix}${decimals > 0 ? cur.toFixed(decimals) : Math.round(cur).toLocaleString("en-IN")}${suffix}`;
+    if (p < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
 // --- Tabs (WAI-ARIA arrow navigation + panel visibility) ---
 const tabButtons = [...document.querySelectorAll('[role="tab"]')];
 const tabPanels = [...document.querySelectorAll('[role="tabpanel"]')];
@@ -81,7 +118,7 @@ tabButtons.forEach((btn, idx) => {
   });
 });
 
-// --- IME-Safe Enter-to-Submit Helper (Modern Web Guidance) ---
+// --- IME-Safe Enter Submit (Modern Web Guidance) ---
 function attachImeSafeEnter(textarea, form) {
   textarea.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -94,7 +131,7 @@ function attachImeSafeEnter(textarea, form) {
   });
 }
 
-// --- Badges & formatting ---
+// --- Badges & Formatting ---
 function statusBadge(conv) {
   const s = conv.status || "open";
   const clsMap = {
@@ -105,7 +142,7 @@ function statusBadge(conv) {
     rto_confirmed: "badge-rto",
     opted_out: "badge-opted",
   };
-  const label = conv.outcome_action ? `${s} (${conv.outcome_action})` : s;
+  const label = conv.outcome_action ? `${s} · ${conv.outcome_action}` : s;
   return `<span class="badge ${clsMap[s] || "badge-neutral"}">${esc(label)}</span>`;
 }
 
@@ -123,31 +160,84 @@ function formatTime(iso) {
   }
 }
 
+// --- Journey SVG Stepper Updates ---
+function updateJourneyVisualizer(conv, messages = []) {
+  const nodes = [1, 2, 3, 4].map((i) => document.getElementById(`stage-node-${i}`));
+  const labelEl = document.getElementById("stage-status-label");
+  if (!conv) {
+    nodes.forEach((n) => n?.classList.remove("is-complete", "is-active"));
+    if (labelEl) labelEl.textContent = "No Waybill Selected";
+    return;
+  }
+
+  const st = conv.status || "open";
+  let stage = 2; // Outreach started
+  if (st === "awaiting_confirmation" || (conv.draft && conv.draft.awaiting_pincode) || messages.some((m) => m.sender === "customer")) {
+    stage = 3;
+  }
+  if (["resolved", "rto_confirmed", "opted_out", "escalated"].includes(st)) {
+    stage = 4;
+  }
+
+  nodes.forEach((node, idx) => {
+    if (!node) return;
+    const stepNum = idx + 1;
+    node.classList.toggle("is-complete", stepNum < stage || (stage === 4 && stepNum === 4));
+    node.classList.toggle("is-active", stepNum === stage && stage < 4);
+  });
+
+  if (labelEl) {
+    labelEl.textContent = `${conv.awb} · ${conv.outcome_action || st}`;
+  }
+}
+
 // --- Health & Metrics ---
 async function refreshHealthAndMetrics() {
   try {
     const [health, metrics] = await Promise.all([apiFetch("/api/health"), apiFetch("/api/metrics")]);
     const pill = document.getElementById("health-pill");
     if (health.has_tms_api_key) {
-      pill.textContent = "TMS Sandbox Connected";
+      pill.textContent = "TMS Sandbox Live";
       pill.className = "status-pill status-ok";
     } else {
-      pill.textContent = "Pilot / Local Mode (Eval Ready)";
+      pill.textContent = "Local Pilot Desk";
       pill.className = "status-pill status-neutral";
     }
 
-    document.getElementById("kpi-contacted").textContent = metrics.contacted;
+    document.getElementById("tab-count-ops").textContent = metrics.total_conversations;
+    animateNumber(document.getElementById("kpi-contacted"), metrics.contacted);
     document.getElementById("kpi-open-sub").textContent = `${metrics.open_count} open · ${metrics.awaiting_confirmation_count} awaiting confirm`;
-    document.getElementById("kpi-resolved").textContent = `${metrics.resolved_pct}%`;
+    animateNumber(document.getElementById("kpi-resolved"), metrics.resolved_pct, { suffix: "%", decimals: 1 });
     document.getElementById("kpi-resolved-sub").textContent = `${metrics.resolved} of ${metrics.total_conversations} closed`;
-    document.getElementById("kpi-rescued").textContent = `${metrics.rescued_pct}%`;
-    document.getElementById("kpi-rescued-sub").textContent = `${metrics.rescued_count} rescued (Reattempt/Addr/Prepaid)`;
-    document.getElementById("kpi-escalated").textContent = metrics.escalated_count;
+    animateNumber(document.getElementById("kpi-rescued"), metrics.rescued_pct, { suffix: "%", decimals: 1 });
+    document.getElementById("kpi-rescued-sub").textContent = `${metrics.rescued_count} rescued (Slot / Addr / UPI)`;
+    animateNumber(document.getElementById("kpi-escalated"), metrics.escalated_count);
     document.getElementById("kpi-voice-sub").textContent = `${metrics.voice_calls_count} voice calls · ${metrics.rto_count} RTO`;
-    document.getElementById("kpi-ttr").textContent = `${metrics.median_time_to_resolve_sec}s`;
+    animateNumber(document.getElementById("kpi-ttr"), metrics.median_time_to_resolve_sec, { suffix: "s", decimals: 1 });
     document.getElementById("kpi-ttr-sub").textContent = `Avg: ${metrics.avg_time_to_resolve_sec}s · Opt-out: ${metrics.opted_out_count}`;
-    document.getElementById("kpi-savings").textContent = `₹${Math.round(metrics.net_savings_inr).toLocaleString("en-IN")}`;
+    animateNumber(document.getElementById("kpi-savings"), metrics.net_savings_inr, { prefix: "₹" });
     document.getElementById("kpi-cost-sub").textContent = `₹${metrics.avg_cost_per_rescued_inr}/rescued vs ₹${metrics.assumed_rto_cost_inr} RTO`;
+
+    // Update Donut SVG/Gradient & Accessible Legend
+    const total = Math.max(1, metrics.total_conversations);
+    const inProg = metrics.open_count + metrics.awaiting_confirmation_count;
+    const rtoStop = metrics.rto_count + metrics.opted_out_count;
+
+    const pctRescued = (metrics.rescued_count / total) * 100;
+    const pctOpenStop = pctRescued + (inProg / total) * 100;
+    const pctEscStop = pctOpenStop + (metrics.escalated_count / total) * 100;
+
+    const donut = document.getElementById("outcome-donut");
+    if (donut) {
+      donut.style.setProperty("--p-rescued", `${pctRescued.toFixed(1)}%`);
+      donut.style.setProperty("--p-open", `${pctOpenStop.toFixed(1)}%`);
+      donut.style.setProperty("--p-escalated", `${pctEscStop.toFixed(1)}%`);
+    }
+    document.getElementById("donut-pct").textContent = `${Math.round(metrics.rescued_pct)}%`;
+    document.getElementById("leg-rescued").textContent = metrics.rescued_count;
+    document.getElementById("leg-open").textContent = inProg;
+    document.getElementById("leg-escalated").textContent = metrics.escalated_count;
+    document.getElementById("leg-rto").textContent = rtoStop;
   } catch (err) {
     console.error("Failed refreshing metrics", err);
   }
@@ -176,6 +266,8 @@ async function loadQueue() {
     await selectConversation(state.conversations[0].id);
   } else if (state.selectedId && !state.conversations.some((c) => c.id === state.selectedId) && state.conversations.length > 0) {
     await selectConversation(state.conversations[0].id);
+  } else if (state.conversations.length === 0) {
+    updateJourneyVisualizer(null);
   }
 }
 
@@ -184,7 +276,21 @@ function renderQueue() {
   document.getElementById("queue-count").textContent = `${state.conversations.length} items`;
 
   if (state.conversations.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">No matching shipments. Seed 18 pilot NDRs or relax filters.</td></tr>`;
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="empty-cell">
+          <div class="empty-art">
+            <svg aria-hidden="true" viewBox="0 0 120 74" width="110" height="68" fill="none">
+              <rect x="18" y="14" width="84" height="50" rx="8" fill="#faf7f2" stroke="#c7bfb2" stroke-width="1.6" stroke-dasharray="4 3"/>
+              <path d="M32 30h38M32 41h24" stroke="#9b9284" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="84" cy="40" r="10" fill="#fde9e3" stroke="#e04f26" stroke-width="1.8"/>
+              <path d="M84 36v8M80 40h8" stroke="#e04f26" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <p><strong>No matching waybills</strong><br>Click "Seed 18 Pilot NDRs" in the header or relax filters.</p>
+          </div>
+        </td>
+      </tr>
+    `;
     return;
   }
 
@@ -195,12 +301,12 @@ function renderQueue() {
       return `
         <tr data-conv-id="${esc(c.id)}" tabindex="0" ${selected}>
           <th scope="row">
-            <strong>${esc(c.awb)}</strong><br>
-            <span class="muted">${esc(c.customer_name || "Customer")} · ${esc(c.city || "")}</span>
+            <strong class="mono-num">${esc(c.awb)}</strong><br>
+            <span class="muted-sm">${esc(c.customer_name || "Customer")} · ${esc(c.city || "")}</span>
           </th>
-          <td>${esc(c.brand)}<br><span class="muted">₹${esc(Math.round(c.cod_amount || 0))} ${esc(c.payment_mode)}</span></td>
+          <td>${esc(c.brand)}<br><span class="muted-sm mono-num">₹${esc(Math.round(c.cod_amount || 0))} ${esc(c.payment_mode)}</span></td>
           <td><span class="badge badge-neutral">${esc(c.reason_code)}</span></td>
-          <td>${esc(c.language)}</td>
+          <td><span class="mono-num">${esc(c.language)}</span></td>
           <td>${statusBadge(c)}${humanFlag}</td>
         </tr>
       `;
@@ -227,7 +333,10 @@ async function selectConversation(convId, syncTms = false) {
   state.selectedDetail = detail;
   renderSelectedDetail(detail);
   renderWhatsAppSim(detail);
+  updateJourneyVisualizer(detail.conversation, detail.messages);
 }
+
+const DOUBLE_TICK_SVG = '<svg aria-hidden="true" viewBox="0 0 18 12" width="15" height="10" fill="none"><path d="M1.5 6.5l3 3 6-7M7.5 6.5l3 3 6-7" stroke="#0b84fe" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function renderMessagesHtml(messages) {
   return messages
@@ -241,12 +350,13 @@ function renderMessagesHtml(messages) {
           ? "bubble-voice"
           : "bubble-agent";
       const senderLabel =
-        m.sender === "customer" ? "Customer" : m.sender === "ops" ? "Ops Specialist" : m.sender === "voice" ? "AI Voice IVR" : "AI Agent";
+        m.sender === "customer" ? "Customer" : m.sender === "ops" ? "Ops Desk" : m.sender === "voice" ? "Voice IVR" : "Dellivery AI";
       const lang = langCodeAttr(m.language);
+      const ticks = m.sender === "customer" ? DOUBLE_TICK_SVG : "";
       return `
         <div class="bubble ${cls}" lang="${esc(lang)}">
           ${esc(m.text)}
-          <span class="bubble-meta">${esc(senderLabel)} · ${esc(formatTime(m.created_at))}</span>
+          <span class="bubble-meta">${esc(senderLabel)} · ${esc(formatTime(m.created_at))} ${ticks}</span>
         </div>
       `;
     })
@@ -273,11 +383,14 @@ function renderSelectedDetail(detail) {
   document.getElementById("ops-reply-input").disabled = Boolean(c.opted_out);
 
   const voicePanel = document.getElementById("voice-panel");
+  const voiceEq = document.getElementById("voice-eq");
   if (voice_calls && voice_calls.length > 0) {
     voicePanel.hidden = false;
     document.getElementById("voice-script-preview").textContent = voice_calls[0].script;
+    voiceEq.classList.toggle("is-playing", voice_calls[0].status === "initiated");
   } else {
     voicePanel.hidden = true;
+    voiceEq.classList.remove("is-playing");
   }
 
   const transcriptEl = document.getElementById("det-transcript");
@@ -286,17 +399,26 @@ function renderSelectedDetail(detail) {
 
   const timelineEl = document.getElementById("det-timeline");
   timelineEl.innerHTML = (timeline || [])
-    .map(
-      (ev) =>
-        `<li><strong>[${esc(ev.source.toUpperCase())}] ${esc(ev.event)}</strong> — ${esc(ev.detail || "")} <span class="muted">(${esc(formatTime(ev.at))})</span></li>`
-    )
+    .map((ev) => {
+      const src = (ev.source || "agent").toLowerCase();
+      return `
+        <li class="timeline-item">
+          <span class="timeline-dot timeline-dot-${esc(src)}" aria-hidden="true"></span>
+          <div>
+            <strong>[${esc(src.toUpperCase())}] ${esc(ev.event)}</strong>
+            <span class="muted-sm mono-num"> · ${esc(formatTime(ev.at))}</span><br>
+            <span class="muted-sm">${esc(ev.detail || "")}</span>
+          </div>
+        </li>
+      `;
+    })
     .join("");
 }
 
 function renderWhatsAppSim(detail) {
   const { conversation: c, messages } = detail;
-  document.getElementById("wa-contact-name").textContent = `${c.brand} Support (${c.awb})`;
-  document.getElementById("wa-contact-sub").textContent = `Reason: ${c.reason_code} · Lang: ${c.language} · Status: ${c.status}`;
+  document.getElementById("wa-contact-name").textContent = `${c.brand} · ${c.awb}`;
+  document.getElementById("wa-contact-sub").textContent = `${c.reason_code} · Script: ${c.language} · ${c.status}`;
 
   const msgBox = document.getElementById("wa-messages");
   msgBox.innerHTML = renderMessagesHtml(messages);
@@ -340,28 +462,28 @@ document.getElementById("btn-reset-filters").addEventListener("click", () => {
 
 document.getElementById("btn-seed-pilot").addEventListener("click", async () => {
   const res = await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) });
-  announce(`Seeded ${res.created} pilot NDR conversations`);
+  announce(`Loaded ${res.created} pilot NDR waybills`);
   await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
 });
 
 document.getElementById("btn-refresh-all").addEventListener("click", async () => {
   await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
   if (state.selectedId) await selectConversation(state.selectedId);
-  announce("Refreshed queue and metrics");
+  announce("Queue and telemetry refreshed");
 });
 
 document.getElementById("btn-takeover").addEventListener("click", async () => {
   if (!state.selectedId) return;
   await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/takeover`, { method: "POST" });
   await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  announce("Human takeover active. AI agent paused for this shipment.");
+  announce("Human takeover active; AI muted.");
 });
 
 document.getElementById("btn-release").addEventListener("click", async () => {
   if (!state.selectedId) return;
   await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/release`, { method: "POST" });
   await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  announce("Released conversation back to AI agent.");
+  announce("Released back to automated agent.");
 });
 
 document.getElementById("btn-reminder").addEventListener("click", async () => {
@@ -369,7 +491,7 @@ document.getElementById("btn-reminder").addEventListener("click", async () => {
   try {
     await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/reminder`, { method: "POST" });
     await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    announce("Sent single reminder message.");
+    announce("Single reminder dispatched.");
   } catch (err) {
     announce(err.message);
     alert(err.message);
@@ -380,13 +502,13 @@ document.getElementById("btn-voice-call").addEventListener("click", async () => 
   if (!state.selectedId) return;
   await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/voice-call`, { method: "POST" });
   await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  announce("Outbound AI voice IVR call triggered.");
+  announce("Outbound AI voice IVR initiated.");
 });
 
 document.getElementById("btn-sync-tms").addEventListener("click", async () => {
   if (!state.selectedId) return;
   await selectConversation(state.selectedId, true);
-  announce("Synced timeline from TMS.");
+  announce("TMS timeline synced.");
 });
 
 document.getElementById("btn-open-in-wa").addEventListener("click", () => {
@@ -396,11 +518,14 @@ document.getElementById("btn-open-in-wa").addEventListener("click", () => {
 
 document.getElementById("btn-speak-voice").addEventListener("click", () => {
   const txt = document.getElementById("voice-script-preview").textContent;
+  const eq = document.getElementById("voice-eq");
   if (!txt || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(txt);
   const lang = state.selectedDetail?.conversation?.language;
   utter.lang = lang === "ta" ? "ta-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+  eq.classList.add("is-playing");
+  utter.onend = () => eq.classList.remove("is-playing");
   window.speechSynthesis.speak(utter);
 });
 
@@ -412,7 +537,7 @@ document.querySelectorAll(".dtmf-btn").forEach((btn) => {
       body: JSON.stringify({ digits: btn.dataset.digit }),
     });
     await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    announce(`Recorded IVR DTMF press ${btn.dataset.digit}`);
+    announce(`Recorded DTMF choice ${btn.dataset.digit}`);
   });
 });
 
@@ -424,7 +549,7 @@ document.querySelectorAll(".ops-quick-action").forEach((btn) => {
       body: JSON.stringify({ action: btn.dataset.action }),
     });
     await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    announce(`Executed manual ops action: ${btn.dataset.action}`);
+    announce(`Manual ops action executed: ${btn.dataset.action}`);
   });
 });
 
@@ -449,18 +574,24 @@ opsReplyForm.addEventListener("submit", async (e) => {
 // --- WhatsApp Simulator Composer & Quick Scenario ---
 const waChatForm = document.getElementById("wa-chat-form");
 const waChatInput = document.getElementById("wa-chat-input");
+const waTyping = document.getElementById("wa-typing");
 attachImeSafeEnter(waChatInput, waChatForm);
 
 async function sendCustomerText(text) {
   if (!state.selectedId) {
-    alert("Select a shipment or start a new simulated NDR chat first.");
+    alert("Select a shipment or launch a fresh customer thread first.");
     return;
   }
-  await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/customer-message`, {
-    method: "POST",
-    body: JSON.stringify({ text }),
-  });
-  await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+  waTyping.hidden = false;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/customer-message`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+  } finally {
+    waTyping.hidden = true;
+  }
 }
 
 waChatForm.addEventListener("submit", async (e) => {
@@ -496,13 +627,14 @@ document.getElementById("wa-quickstart-form").addEventListener("submit", async (
   const created = await apiFetch("/api/webhooks/tms", { method: "POST", body: JSON.stringify(ndr) });
   await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
   await selectConversation(created.conversation_id);
-  announce(`Started simulated WhatsApp chat for ${awb}`);
+  announce(`Launched WhatsApp simulator for ${awb}`);
 });
 
 // --- Brand Configurations (G2) ---
 async function loadBrands() {
   const data = await apiFetch("/api/brands");
   state.brands = data.brands || [];
+  document.getElementById("tab-count-brands").textContent = state.brands.length;
   const grid = document.getElementById("brands-grid");
   grid.innerHTML = state.brands
     .map((b) => {
@@ -522,7 +654,7 @@ async function loadBrands() {
         <form class="brand-card" data-brand="${esc(b.brand)}">
           <h3>${esc(b.brand)}</h3>
           <div class="form-row">
-            <label for="tone-${esc(b.brand)}">Agent Tone</label>
+            <label for="tone-${esc(b.brand)}">Voice &amp; Tone</label>
             <select id="tone-${esc(b.brand)}" name="tone">
               <option value="friendly" ${b.tone === "friendly" ? "selected" : ""}>Friendly</option>
               <option value="youthful" ${b.tone === "youthful" ? "selected" : ""}>Youthful</option>
@@ -530,15 +662,15 @@ async function loadBrands() {
             </select>
           </div>
           <div class="form-row">
-            <span><strong>Allowed Actions</strong></span>
+            <span><strong>Allowed Outcomes</strong></span>
             <div class="check-group">${actions}</div>
           </div>
           <div class="form-row">
-            <span><strong>Languages</strong></span>
+            <span><strong>Eligible Scripts</strong></span>
             <div class="check-group">${langs}</div>
           </div>
-          <label><input type="checkbox" name="voice" ${b.voice_fallback_enabled ? "checked" : ""}> Voice IVR fallback enabled</label>
-          <button type="submit" class="btn btn-secondary">Save Brand Policy</button>
+          <label><input type="checkbox" name="voice" ${b.voice_fallback_enabled ? "checked" : ""}> Outbound AI Voice fallback enabled</label>
+          <button type="submit" class="btn btn-paper">Save Policy</button>
         </form>
       `;
     })
@@ -556,7 +688,7 @@ async function loadBrands() {
         method: "PUT",
         body: JSON.stringify({ tone, allowed_actions, languages, voice_fallback_enabled, max_reattempt_days: 3 }),
       });
-      announce(`Saved configuration for ${brand}`);
+      announce(`Saved policy for ${brand}`);
     });
   });
 }
@@ -564,23 +696,22 @@ async function loadBrands() {
 // --- 300-Sample Eval & Pincode Checker ---
 document.getElementById("btn-run-eval").addEventListener("click", async () => {
   const box = document.getElementById("eval-metrics-box");
-  box.innerHTML = "<p>Running 300 golden conversations…</p>";
+  box.innerHTML = "<p class=\"muted-sm\">Running 300 multilingual golden transcripts against TMS mock…</p>";
   const rep = await apiFetch("/api/eval/summary?refresh=true");
   state.evalSummary = rep;
 
   const actionRows = Object.entries(rep.by_action || {})
-    .map(([act, st]) => `<tr><td>${esc(act)}</td><td>${st.passed} / ${st.total}</td><td>${Math.round((st.passed / st.total) * 100)}%</td></tr>`)
+    .map(([act, st]) => `<tr><td>${esc(act)}</td><td class="mono-num">${st.passed} / ${st.total}</td><td class="mono-num">${Math.round((st.passed / st.total) * 100)}%</td></tr>`)
     .join("");
   const langRows = Object.entries(rep.by_language || {})
-    .map(([lg, st]) => `<tr><td>${esc(lg)}</td><td>${st.passed} / ${st.total}</td><td>${Math.round((st.passed / st.total) * 100)}%</td></tr>`)
+    .map(([lg, st]) => `<tr><td>${esc(lg)}</td><td class="mono-num">${st.passed} / ${st.total}</td><td class="mono-num">${Math.round((st.passed / st.total) * 100)}%</td></tr>`)
     .join("");
 
   box.innerHTML = `
-    <div class="kpi-grid">
-      <div class="kpi-card kpi-card-highlight"><span class="kpi-label">Accuracy</span><strong class="kpi-value">${rep.passed} / ${rep.total} (${rep.accuracy_pct}%)</strong></div>
-      <div class="kpi-card"><span class="kpi-label">Safety Violations</span><strong class="kpi-value">${rep.safety_violations}</strong></div>
-      <div class="kpi-card kpi-card-highlight"><span class="kpi-label">Cost / Rescued</span><strong class="kpi-value">₹${rep.avg_cost_per_rescued_inr}</strong><span class="kpi-sub">Total ₹${rep.total_cost_inr}</span></div>
-      <div class="kpi-card"><span class="kpi-label">Net Savings (300 batch)</span><strong class="kpi-value">₹${Math.round(rep.net_savings_inr).toLocaleString("en-IN")}</strong></div>
+    <div class="kpi-cluster">
+      <div class="metric-tile metric-tile-jade"><span class="metric-label">Benchmark Accuracy</span><strong class="metric-value mono-num">${rep.passed} / ${rep.total} (${rep.accuracy_pct}%)</strong></div>
+      <div class="metric-tile"><span class="metric-label">Safety Violations</span><strong class="metric-value mono-num">${rep.safety_violations}</strong></div>
+      <div class="metric-tile metric-tile-vermilion"><span class="metric-label">Cost / Rescued</span><strong class="metric-value mono-num">₹${rep.avg_cost_per_rescued_inr}</strong><span class="metric-sub">Net saved ₹${Math.round(rep.net_savings_inr).toLocaleString("en-IN")}</span></div>
     </div>
     <table class="eval-table">
       <thead><tr><th>Outcome Type</th><th>Passed</th><th>Accuracy</th></tr></thead>
@@ -591,10 +722,9 @@ document.getElementById("btn-run-eval").addEventListener("click", async () => {
       <tbody>${langRows}</tbody>
     </table>
   `;
-  announce(`Evaluation complete: ${rep.passed} of ${rep.total} passed.`);
+  announce(`Benchmark finished: ${rep.passed} of ${rep.total} passed.`);
 });
 
-// Accessible validation helper (Modern Web Guidance)
 const pincodeForm = document.getElementById("pincode-form");
 const pincodeInput = document.getElementById("pincode-input");
 const linkError = (el, shown) => {
@@ -633,13 +763,13 @@ pincodeForm.addEventListener("submit", async (e) => {
   const res = await apiFetch(`/api/pincodes/${encodeURIComponent(val)}`);
   const box = document.getElementById("pincode-result");
   box.innerHTML = `
-    <strong>Pincode ${esc(res.pincode)}</strong>:
+    <strong class="mono-num">Pincode ${esc(res.pincode)}</strong>:
     ${res.serviceable ? '<span class="badge badge-resolved">Serviceable</span>' : '<span class="badge badge-rto">Not Serviceable / Invalid</span>'}
-    <br><span class="muted">Valid 6-digit: ${esc(res.valid)} · Source: ${esc(res.source)}</span>
+    <br><span class="muted-sm">6-digit valid: ${esc(res.valid)} · Source: ${esc(res.source)}</span>
   `;
 });
 
-// --- Native <dialog> Modal for Live TMS Sandbox ---
+// --- Native Modal Dialog for Live TMS Sandbox ---
 const tmsModal = document.getElementById("tms-modal");
 document.getElementById("btn-open-tms-modal").addEventListener("click", () => tmsModal.showModal());
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
@@ -651,7 +781,7 @@ document.getElementById("btn-create-tenant").addEventListener("click", async () 
       document.getElementById("modal-tms-key").value = data.api_key;
     }
     await refreshHealthAndMetrics();
-    announce("Created new live TMS sandbox tenant key.");
+    announce("Created new TMS sandbox tenant key.");
   } catch (err) {
     alert(err.message);
   }
