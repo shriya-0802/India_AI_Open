@@ -3,42 +3,45 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dellivery | NDR Operations Desk</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Cpath d='M9 11h14v10H9z' stroke='%23ffffff' stroke-width='2' fill='none'/%3E%3Cpath d='M9 11l7 5 7-5' stroke='%233b82f6' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <title>Dellivery | Delivery Recovery Desk</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230d5c4d'/%3E%3Cpath d='M10 13.5L18 9l8 4.5v9L18 27l-8-4.5v-9z' stroke='%23ffffff' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 13.5L18 18l8-4.5M18 18v9' stroke='%23f59e0b' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
+  <div id="toast-region" role="region" aria-label="Notifications" class="toast-stack"></div>
 
-  <!-- AUTH GATE: SIGN IN / CREATE ACCOUNT -->
-  <div id="auth-screen" class="auth-shell">
-    <main class="auth-main">
-      <div class="auth-card">
-        <div class="auth-brand">
-          <svg aria-hidden="true" viewBox="0 0 28 28" width="28" height="28" fill="none">
-            <rect width="28" height="28" rx="7" fill="#0f172a"/>
-            <path d="M7.5 10.5L14 7l6.5 3.5v7L14 21l-6.5-3.5v-7z" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round"/>
-            <path d="M7.5 10.5L14 14l6.5-3.5M14 14v7" stroke="#60a5fa" stroke-width="1.5" stroke-linejoin="round"/>
-          </svg>
-          <div>
-            <span class="auth-brand-name">Dellivery</span>
-            <span class="auth-brand-env">NDR Operations Desk</span>
+  <!-- LOGIN & SIGN UP SCREEN -->
+  <div id="auth-screen" class="auth-layout">
+    <main class="auth-form-col">
+      <div class="auth-box">
+        <header class="auth-brand">
+          <div class="brand-badge" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="32" height="32" fill="none">
+              <rect width="32" height="32" rx="8" fill="#0d5c4d"/>
+              <path d="M9 12.5L16 8.5l7 4v7.5l-7 4-7-4v-7.5z" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+              <path d="M9 12.5L16 16.5l7-4M16 16.5V24" stroke="#fbbf24" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
           </div>
-        </div>
+          <div>
+            <span class="brand-name">Dellivery</span>
+            <span class="brand-tagline">Last-Mile Delivery Recovery</span>
+          </div>
+        </header>
 
-        <div class="auth-mode-switch" role="tablist" aria-label="Authentication mode">
+        <div class="auth-tabs" role="tablist" aria-label="Choose sign in or create account">
           <button type="button" role="tab" id="tab-signin" aria-selected="true" class="auth-tab" data-auth-mode="signin">Sign in</button>
           <button type="button" role="tab" id="tab-signup" aria-selected="false" class="auth-tab" data-auth-mode="signup">Create account</button>
         </div>
 
-        <div id="auth-alert" class="alert-error" role="alert" hidden></div>
+        <div id="auth-alert" class="inline-alert inline-alert-error" role="alert" hidden></div>
 
-        <!-- SIGN IN FORM (follows autofill-sign-in-form best practices) -->
+        <!-- SIGN IN -->
         <form id="login-form" class="auth-form" method="POST" action="/api/auth/login">
-          <div class="auth-heading">
-            <h1>Sign in to your desk</h1>
-            <p>Access live COD non-delivery queues, customer transcripts, and TMS sync.</p>
+          <div class="auth-intro">
+            <h1>Welcome back</h1>
+            <p>Sign in to manage failed COD deliveries, speak with shoppers in their language, and prevent unnecessary returns.</p>
           </div>
 
           <div class="form-field">
@@ -60,9 +63,9 @@
           <div class="form-field">
             <div class="label-row">
               <label for="login-password">Password</label>
-              <span class="label-hint">Demo: Dellivery@2026</span>
+              <span class="muted-hint">Password: <code>Dellivery@2026</code></span>
             </div>
-            <div class="password-wrap">
+            <div class="password-field">
               <input
                 type="password"
                 id="login-password"
@@ -71,31 +74,39 @@
                 enterkeyhint="done"
                 required
               >
-              <button type="button" class="toggle-pw-btn" data-target="login-password" aria-pressed="false" aria-label="Show password">Show</button>
+              <button type="button" class="pw-toggle" data-target="login-password" aria-pressed="false" aria-label="Show password">Show</button>
             </div>
           </div>
 
-          <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block">Sign in</button>
+          <button type="submit" id="btn-login-submit" class="btn btn-brand btn-lg btn-block">Sign in to workspace</button>
 
-          <div class="auth-divider"><span>or use a seeded team profile</span></div>
+          <div class="auth-separator"><span>Or sign in instantly with a team profile</span></div>
 
-          <div class="demo-accounts">
-            <button type="button" class="btn btn-outline demo-login-btn" data-email="fatima@dellivery.in">
-              <span><strong>Fatima Khan</strong> · NDR Desk Lead (Gurugram)</span>
-              <span aria-hidden="true">→</span>
+          <div class="team-pills">
+            <button type="button" class="team-card-btn demo-login-btn" data-email="fatima@dellivery.in">
+              <span class="avatar-circle avatar-teal" aria-hidden="true">FK</span>
+              <span class="team-card-info">
+                <strong>Fatima Khan</strong>
+                <span>NDR Desk Lead · Gurugram Hub</span>
+              </span>
+              <span class="arrow-chip" aria-hidden="true">→</span>
             </button>
-            <button type="button" class="btn btn-outline demo-login-btn" data-email="ritu@dellivery.in">
-              <span><strong>Ritu Malhotra</strong> · Head of Last-Mile Ops</span>
-              <span aria-hidden="true">→</span>
+            <button type="button" class="team-card-btn demo-login-btn" data-email="ritu@dellivery.in">
+              <span class="avatar-circle avatar-amber" aria-hidden="true">RM</span>
+              <span class="team-card-info">
+                <strong>Ritu Malhotra</strong>
+                <span>Head of Last-Mile Ops · HQ</span>
+              </span>
+              <span class="arrow-chip" aria-hidden="true">→</span>
             </button>
           </div>
         </form>
 
-        <!-- SIGN UP FORM (follows autofill-sign-up-form best practices) -->
+        <!-- SIGN UP -->
         <form id="signup-form" class="auth-form" method="POST" action="/api/auth/signup" hidden>
-          <div class="auth-heading">
-            <h1>Create an operator account</h1>
-            <p>Set up your credentials for Dellivery's last-mile NDR recovery console.</p>
+          <div class="auth-intro">
+            <h1>Join the operations desk</h1>
+            <p>Create your operator profile to handle escalations and coordinate courier re-attempts.</p>
           </div>
 
           <div class="form-field">
@@ -129,7 +140,7 @@
 
           <div class="two-col">
             <div class="form-field">
-              <label for="signup-hub">Operations hub</label>
+              <label for="signup-hub">Delivery hub</label>
               <select id="signup-hub" name="hub">
                 <option value="Gurugram NDR Desk">Gurugram NDR Desk</option>
                 <option value="Mumbai Bhiwandi Hub">Mumbai Bhiwandi Hub</option>
@@ -148,9 +159,9 @@
           </div>
 
           <div class="form-field">
-            <label for="signup-password">Password</label>
-            <span id="signup-pw-hint" class="field-hint">Use at least 8 characters. Password managers and pasting are supported.</span>
-            <div class="password-wrap">
+            <label for="signup-password">Create password</label>
+            <span id="signup-pw-hint" class="muted-hint">At least 8 characters. Password managers and pasting are supported.</span>
+            <div class="password-field">
               <input
                 type="password"
                 id="signup-password"
@@ -161,438 +172,475 @@
                 enterkeyhint="done"
                 required
               >
-              <button type="button" class="toggle-pw-btn" data-target="signup-password" aria-pressed="false" aria-label="Show password">Show</button>
+              <button type="button" class="pw-toggle" data-target="signup-password" aria-pressed="false" aria-label="Show password">Show</button>
             </div>
           </div>
 
-          <button type="submit" id="btn-signup-submit" class="btn btn-primary btn-block">Create account</button>
+          <button type="submit" id="btn-signup-submit" class="btn btn-brand btn-lg btn-block">Create account &amp; enter</button>
         </form>
       </div>
     </main>
 
-    <!-- Restrained Operational Context & Route Network Panel -->
-    <aside class="auth-aside" aria-label="Dellivery recovery overview">
-      <div class="auth-aside-inner">
-        <div class="network-graphic-wrap">
-          <svg class="network-svg" viewBox="0 0 460 230" role="img" aria-labelledby="auth-map-title">
-            <title id="auth-map-title">Dellivery regional NDR routing hubs across India</title>
-            <!-- Subtle geometric grid -->
-            <g stroke="rgba(148,163,184,0.12)" stroke-width="1">
-              <line x1="0" y1="55" x2="460" y2="55"/>
-              <line x1="0" y1="115" x2="460" y2="115"/>
-              <line x1="0" y1="175" x2="460" y2="175"/>
-              <line x1="115" y1="0" x2="115" y2="230"/>
-              <line x1="230" y1="0" x2="230" y2="230"/>
-              <line x1="345" y1="0" x2="345" y2="230"/>
-            </g>
-            <!-- Route arcs -->
-            <path d="M180 48 Q 130 92 98 134" stroke="rgba(96,165,250,0.4)" stroke-width="1.5" fill="none"/>
-            <path d="M180 48 Q 250 64 316 86" stroke="rgba(96,165,250,0.4)" stroke-width="1.5" fill="none"/>
-            <path d="M98 134 Q 158 164 218 176" stroke="rgba(52,211,153,0.45)" stroke-width="1.5" fill="none"/>
-            <path d="M218 176 Q 290 176 344 166" stroke="rgba(96,165,250,0.4)" stroke-width="1.5" fill="none"/>
-            <path class="route-pulse" d="M180 48 Q 130 92 98 134" stroke="#60a5fa" stroke-width="2" stroke-dasharray="6 14" fill="none"/>
-            <path class="route-pulse-slow" d="M98 134 Q 158 164 218 176" stroke="#34d399" stroke-width="2" stroke-dasharray="6 14" fill="none"/>
+    <!-- Editorial Courier Photo & Animated Live Highlights -->
+    <aside class="auth-media-col" aria-label="Delivery recovery highlights">
+      <div class="auth-photo-stage">
+        <img
+          src="/static/images/hero-courier.jpg"
+          alt="A smiling Dellivery partner handing a sealed parcel to a customer at a sunlit apartment doorway"
+          class="auth-hero-img"
+          fetchpriority="high"
+          width="1200"
+          height="900"
+        >
+        <div class="auth-photo-scrim" aria-hidden="true"></div>
 
-            <!-- Hub nodes -->
-            <g class="hub-node">
-              <circle cx="180" cy="48" r="5" fill="#60a5fa"/>
-              <circle cx="180" cy="48" r="11" stroke="#60a5fa" stroke-opacity="0.3" fill="none"/>
-              <text x="193" y="52" class="map-label">Delhi NCR · Gurugram Desk</text>
-            </g>
-            <g class="hub-node">
-              <circle cx="316" cy="86" r="4" fill="#94a3b8"/>
-              <text x="327" y="90" class="map-label">Lucknow / Patna</text>
-            </g>
-            <g class="hub-node">
-              <circle cx="98" cy="134" r="5" fill="#34d399"/>
-              <text x="26" y="138" class="map-label">Mumbai · Pune</text>
-            </g>
-            <g class="hub-node">
-              <circle cx="218" cy="176" r="4.5" fill="#60a5fa"/>
-              <text x="175" y="198" class="map-label">Bengaluru</text>
-            </g>
-            <g class="hub-node">
-              <circle cx="344" cy="166" r="4.5" fill="#34d399"/>
-              <text x="355" y="170" class="map-label">Chennai · Coimbatore</text>
-            </g>
-          </svg>
+        <div class="auth-floating-pill">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>Live Recovery Desk · 4 Languages · ₹175 saved per rescued parcel</span>
         </div>
 
-        <h2 class="aside-headline">Turn failed first-attempt COD deliveries into completed drop-offs.</h2>
-        <p class="aside-copy">Built for Dellivery's operations team across 2,000+ D2C brands to automate multilingual outreach while keeping TMS write-backs strictly idempotent.</p>
-
-        <dl class="aside-stats">
-          <div>
-            <dt>COD Failure Scope</dt>
-            <dd>18% first-attempt NDRs · ₹150–₹200 saved per RTO avoided</dd>
+        <div class="auth-caption-card">
+          <div class="caption-badges">
+            <span class="cap-tag">English</span>
+            <span class="cap-tag">Hinglish</span>
+            <span class="cap-tag">हिन्दी</span>
+            <span class="cap-tag">தமிழ்</span>
           </div>
-          <div>
-            <dt>Customer Channels</dt>
-            <dd>English, Hinglish, Hindi (हिन्दी), Tamil (தமிழ்) + Voice IVR fallback</dd>
+          <h2>Turn missed COD drop-offs into completed doorstep deliveries.</h2>
+          <p>Reach shoppers in minutes on WhatsApp-style chat or voice IVR, verify pincodes live, and sync re-attempts safely back to TMS without double bookings.</p>
+          <div class="caption-metrics">
+            <div><strong>18%</strong><span>First-attempt fails addressed</span></div>
+            <div><strong>&lt; ₹2</strong><span>Avg outreach cost per rescue</span></div>
+            <div><strong>100%</strong><span>Idempotent TMS write-backs</span></div>
           </div>
-          <div>
-            <dt>TMS Guardrails</dt>
-            <dd>30 req/min rate limit, retry backoff, outbox Idempotency-Key</dd>
-          </div>
-        </dl>
+        </div>
       </div>
     </aside>
   </div>
 
-  <!-- AUTHENTICATED WORKSPACE SHELL -->
+  <!-- AUTHENTICATED APPLICATION SHELL -->
   <div id="app-shell" class="app-shell" hidden>
-    <!-- Mobile Sidebar Drawer (only shown on narrow screens) -->
     <dialog id="mobile-nav-drawer" class="mobile-drawer" aria-label="Navigation menu">
       <div class="drawer-head">
-        <span class="sidebar-logo-text">Dellivery</span>
-        <button type="button" id="btn-close-mobile-nav" class="btn btn-icon" aria-label="Close menu">✕</button>
+        <span class="brand-name">Dellivery Desk</span>
+        <button type="button" id="btn-close-mobile-nav" class="btn btn-icon" aria-label="Close navigation">✕</button>
       </div>
       <div id="mobile-nav-mount"></div>
     </dialog>
 
-    <!-- Persistent Desktop Left Sidebar -->
-    <aside class="sidebar" aria-label="Application navigation">
-      <div class="sidebar-header">
+    <!-- Friendly Left Sidebar -->
+    <aside class="sidebar" aria-label="Main workspace navigation">
+      <div class="sidebar-top">
         <div class="sidebar-brand">
-          <svg aria-hidden="true" viewBox="0 0 26 26" width="24" height="24" fill="none">
-            <rect width="26" height="26" rx="6" fill="#0f172a"/>
-            <path d="M7 9.5L13 6.5l6 3v6.5L13 19.5l-6-3V9.5z" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>
-            <path d="M7 9.5L13 13l6-3.5M13 13v6.5" stroke="#60a5fa" stroke-width="1.4" stroke-linejoin="round"/>
-          </svg>
+          <div class="brand-badge-sm" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="26" height="26" fill="none">
+              <rect width="28" height="28" rx="7" fill="#0d5c4d"/>
+              <path d="M8 11L14 7.5l6 3.5v6.5L14 21l-6-3.5V11z" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="M8 11l6 3.5 6-3.5M14 14.5V21" stroke="#fbbf24" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+          </div>
           <div>
-            <span class="sidebar-logo-text">Dellivery</span>
-            <span class="sidebar-sub">NDR Desk v1.0</span>
+            <span class="sidebar-title">Dellivery</span>
+            <span class="sidebar-subtitle">Recovery Desk</span>
           </div>
         </div>
       </div>
 
       <nav class="sidebar-nav" aria-label="Primary">
         <button type="button" class="nav-item" data-view="view-inbox" aria-current="page">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none"><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-9z" stroke="currentColor" stroke-width="1.5"/><path d="M3 11.5h3.8l1.2 2h4l1.2-2H17" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-          <span>NDR Inbox</span>
-          <span class="nav-badge" id="nav-badge-open">0</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M3.5 5.5A1.5 1.5 0 0 1 5 4h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5v-9z" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 11.5h3.8l1.2 2h3l1.2-2h3.8" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          <span>Customer Inbox</span>
+          <span class="nav-count" id="nav-badge-open">0</span>
         </button>
 
         <button type="button" class="nav-item" data-view="view-overview">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none"><path d="M4 15V9.5M8.5 15V5M13 15v-3.5M17 15H3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <span>Overview</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M4 15.5V9.5M8.5 15.5V5M13 15.5v-4M17 15.5H3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>Impact Overview</span>
         </button>
 
         <button type="button" class="nav-item" data-view="view-whatsapp">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none"><path d="M10 3.5A6.5 6.5 0 0 0 4.4 13.3L3.5 16.5l3.3-.9A6.5 6.5 0 1 0 10 3.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-          <span>WhatsApp Channel</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 3.5A6.5 6.5 0 0 0 4.4 13.3L3.5 16.5l3.3-.9A6.5 6.5 0 1 0 10 3.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          <span>Customer Chat Sim</span>
         </button>
 
         <button type="button" class="nav-item" data-view="view-brands">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none"><path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M4 6h12M4 10h12M4 14h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <span>Brand Rules</span>
         </button>
 
         <button type="button" class="nav-item" data-view="view-eval">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none"><path d="M9.5 3.5l6 2.2v4.5c0 3.5-2.5 5.8-6 6.8-3.5-1-6-3.3-6-6.8V5.7l6-2.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.2 10.2l1.8 1.8 3.6-3.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Eval &amp; Pincode</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 3.5l5.5 2.1v4.4c0 3.4-2.3 5.7-5.5 6.6-3.2-.9-5.5-3.2-5.5-6.6V5.6L10 3.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.5 10.2l1.8 1.8 3.4-3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Quality &amp; Pincodes</span>
         </button>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="tms-status-box">
-          <div class="tms-status-row">
+      <div class="sidebar-bottom">
+        <div class="tms-card">
+          <div class="tms-card-top">
             <span class="tms-dot" id="tms-dot" aria-hidden="true"></span>
-            <span id="health-pill" class="tms-status-label">Pilot Local</span>
+            <span id="health-pill" class="tms-card-status">Local Pilot Mode</span>
           </div>
-          <button type="button" id="btn-open-tms-modal" class="btn btn-subtle-link">Configure TMS</button>
+          <p class="tms-card-note">Connect live TMS sandbox to pull real shipments &amp; pincodes.</p>
+          <button type="button" id="btn-open-tms-modal" class="btn btn-sm btn-soft btn-block">Connect Live TMS</button>
         </div>
 
-        <div class="user-card">
-          <div class="user-avatar" id="user-initials">FK</div>
-          <div class="user-meta">
+        <div class="operator-box">
+          <div class="avatar-circle avatar-teal" id="user-initials">FK</div>
+          <div class="operator-info">
             <strong id="user-display-name">Fatima Khan</strong>
-            <span id="user-display-sub">Gurugram NDR Desk</span>
+            <span id="user-display-sub">Gurugram Desk</span>
           </div>
           <button type="button" id="btn-logout" class="btn btn-icon" title="Sign out" aria-label="Sign out">
-            <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M12.5 4.5H5.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7M10 10h6.5m0 0-2.5-2.5m2.5 2.5-2.5 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none"><path d="M12.5 4.5H5.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7M10 10h6.5m0 0-2.5-2.5m2.5 2.5-2.5 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
       </div>
     </aside>
 
-    <!-- Main Right Column -->
-    <div class="shell-content">
-      <header class="topbar">
-        <div class="topbar-left">
+    <!-- Main Right Workspace -->
+    <div class="main-col">
+      <header class="workspace-header">
+        <div class="header-title-group">
           <button type="button" id="btn-open-mobile-nav" class="btn btn-icon mobile-only" aria-label="Open menu">☰</button>
           <div>
-            <h1 id="view-title" class="view-title">NDR Inbox</h1>
-            <p id="view-subtitle" class="view-subtitle">Monitor live customer threads, intervene manually, and verify TMS write-backs</p>
+            <h1 id="view-title">Customer Inbox</h1>
+            <p id="view-subtitle">Review customer conversations, jump in manually, or simulate replies across 4 languages</p>
           </div>
         </div>
-        <div class="topbar-right">
-          <button type="button" id="btn-seed-pilot" class="btn btn-outline">Seed 18 Pilot NDRs</button>
-          <button type="button" id="btn-refresh-all" class="btn btn-ghost">Refresh</button>
+        <div class="header-actions">
+          <button type="button" id="btn-seed-pilot" class="btn btn-brand">
+            <svg aria-hidden="true" viewBox="0 0 18 18" width="15" height="15" fill="none"><path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            Load 18 Sample Deliveries
+          </button>
+          <button type="button" id="btn-refresh-all" class="btn btn-outline">Refresh</button>
         </div>
       </header>
 
       <main id="main-content" class="view-container" tabindex="-1">
-        <!-- VIEW 1: 3-PANE NDR INBOX -->
-        <section id="view-inbox" class="app-view inbox-grid">
-          <!-- Column A: Filterable Ticket Queue -->
-          <div class="inbox-queue">
-            <div class="queue-controls">
-              <label for="filter-search" class="visually-hidden">Search shipments</label>
-              <input type="search" id="filter-search" placeholder="Search AWB, brand, city…">
-              <div class="filter-mini-row">
+        <!-- VIEW 1: HUMAN-FRIENDLY CUSTOMER INBOX -->
+        <section id="view-inbox" class="app-view inbox-layout">
+          <!-- Column A: Delivery Conversations List -->
+          <div class="inbox-queue-col">
+            <div class="queue-filter-box">
+              <label for="filter-search" class="visually-hidden">Search customer, brand, city, or AWB</label>
+              <input type="search" id="filter-search" placeholder="Search customer, brand, city, AWB…">
+              <div class="filter-row">
                 <select id="filter-status" aria-label="Filter by status">
                   <option value="all">All statuses</option>
-                  <option value="open">Open</option>
-                  <option value="awaiting_confirmation">Awaiting Confirm</option>
-                  <option value="resolved">Resolved</option>
-                  <option value="escalated">Escalated</option>
-                  <option value="rto_confirmed">RTO Confirmed</option>
-                  <option value="opted_out">Opted Out</option>
+                  <option value="open">Needs reply</option>
+                  <option value="awaiting_confirmation">Waiting confirm</option>
+                  <option value="resolved">Delivery rescued</option>
+                  <option value="escalated">Team follow-up</option>
+                  <option value="rto_confirmed">Return confirmed</option>
+                  <option value="opted_out">Unsubscribed</option>
                 </select>
-                <select id="filter-reason" aria-label="Filter by failure reason">
-                  <option value="all">All reasons</option>
+                <select id="filter-reason" aria-label="Filter by delivery issue">
+                  <option value="all">All issues</option>
                   <option value="CUSTOMER_NOT_REACHABLE">Unreachable</option>
-                  <option value="ADDRESS_ISSUE">Address Issue</option>
-                  <option value="COD_NOT_READY">COD Not Ready</option>
-                  <option value="CUSTOMER_REFUSED">Refused</option>
-                  <option value="FUTURE_DELIVERY_REQUESTED">Future Delivery</option>
+                  <option value="ADDRESS_ISSUE">Address issue</option>
+                  <option value="COD_NOT_READY">Cash not ready</option>
+                  <option value="CUSTOMER_REFUSED">Declined</option>
+                  <option value="FUTURE_DELIVERY_REQUESTED">Later date</option>
                 </select>
                 <select id="filter-lang" aria-label="Filter by language">
-                  <option value="all">All langs</option>
-                  <option value="en">EN</option>
+                  <option value="all">All languages</option>
+                  <option value="en">English</option>
                   <option value="hinglish">Hinglish</option>
-                  <option value="hi">HI (हिन्दी)</option>
-                  <option value="ta">TA (தமிழ்)</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="ta">தமிழ்</option>
                 </select>
               </div>
-              <div class="queue-footer-bar">
+              <div class="queue-subbar">
                 <label class="inline-check">
-                  <input type="checkbox" id="filter-needs-human"> Needs human only
+                  <input type="checkbox" id="filter-needs-human"> Show team follow-ups only
                 </label>
-                <span class="queue-count-text" id="queue-count">0 items</span>
+                <span class="queue-counter" id="queue-count">0 deliveries</span>
               </div>
             </div>
 
-            <div id="queue-list" class="queue-list" role="listbox" aria-label="NDR shipment list">
-              <div class="empty-inline">Click <strong>Seed 18 Pilot NDRs</strong> above or trigger a sandbox NDR to begin.</div>
-            </div>
+            <div id="queue-list" class="queue-list" role="listbox" aria-label="Customer delivery queue"></div>
           </div>
 
-          <!-- Column B: Center Conversation Feed & Inline Mode Composer -->
-          <div class="inbox-thread">
-            <div id="detail-empty" class="empty-center">
-              <h2>Select a shipment</h2>
-              <p>Choose an NDR conversation from the queue on the left to inspect its transcript, reply as Ops, or test customer messages.</p>
+          <!-- Column B: Conversation Stream -->
+          <div class="inbox-chat-col">
+            <div id="detail-empty" class="friendly-empty">
+              <img
+                src="/static/images/empty-dispatch.jpg"
+                alt="Parcel with delivery pin and message icon"
+                class="empty-spot-img"
+                width="260"
+                height="195"
+                loading="lazy"
+              >
+              <h2>No delivery selected yet</h2>
+              <p>Pick a customer conversation from the left, or load 18 real pilot deliveries across Hindi, Tamil, Hinglish, and English to try the workflow.</p>
+              <div class="empty-cta-row">
+                <button type="button" id="btn-empty-seed" class="btn btn-brand">Load 18 Sample Deliveries</button>
+                <button type="button" id="btn-empty-sim" class="btn btn-outline">Start Fresh Customer Chat</button>
+              </div>
             </div>
 
-            <div id="detail-center" class="thread-pane" hidden>
-              <div class="thread-header">
-                <div>
-                  <div class="thread-title-line">
-                    <h2 id="det-awb" class="mono-num">—</h2>
-                    <div id="det-badges" class="badge-group"></div>
+            <div id="detail-center" class="chat-workspace" hidden>
+              <div class="chat-topbar">
+                <div class="chat-customer-profile">
+                  <div class="avatar-circle avatar-lg" id="det-avatar">KS</div>
+                  <div>
+                    <div class="chat-name-row">
+                      <h2 id="det-customer-name">—</h2>
+                      <div id="det-badges" class="badge-row"></div>
+                    </div>
+                    <p id="det-meta" class="muted-xs"></p>
                   </div>
-                  <p id="det-meta" class="muted-xs"></p>
                 </div>
-                <div class="thread-header-actions">
-                  <button type="button" id="btn-takeover" class="btn btn-sm btn-warn">Take over</button>
-                  <button type="button" id="btn-release" class="btn btn-sm btn-outline" hidden>Release to AI</button>
-                  <button type="button" id="btn-reminder" class="btn btn-sm btn-outline">Reminder (max 1)</button>
-                  <button type="button" id="btn-voice-call" class="btn btn-sm btn-outline">Voice IVR</button>
+
+                <div class="chat-actions-row">
+                  <button type="button" id="btn-takeover" class="btn btn-sm btn-amber-soft">Step in as human</button>
+                  <button type="button" id="btn-release" class="btn btn-sm btn-outline" hidden>Hand back to AI</button>
+                  <button type="button" id="btn-reminder" class="btn btn-sm btn-outline">Send reminder (1 max)</button>
+                  <button type="button" id="btn-voice-call" class="btn btn-sm btn-outline">Trigger voice call</button>
                 </div>
               </div>
 
-              <div id="det-transcript" class="message-feed" aria-live="polite"></div>
+              <div id="det-transcript" class="message-stream" aria-live="polite"></div>
 
-              <div id="inbox-typing" class="typing-row" hidden aria-hidden="true">
-                <span></span><span></span><span></span>
+              <div id="inbox-typing" class="typing-indicator" hidden aria-hidden="true">
+                <span class="typing-label">Assistant is checking TMS &amp; replying</span>
+                <span class="dots"><span></span><span></span><span></span></span>
               </div>
 
-              <form id="inbox-composer-form" class="composer-box">
-                <div class="composer-toolbar">
-                  <div class="composer-modes" role="radiogroup" aria-label="Message sender mode">
-                    <button type="button" class="mode-btn is-active" data-compose-mode="ops">Reply as Ops (human takeover)</button>
-                    <button type="button" class="mode-btn" data-compose-mode="customer">Simulate Customer</button>
+              <form id="inbox-composer-form" class="composer-card">
+                <div class="composer-header">
+                  <div class="mode-pills" role="radiogroup" aria-label="Choose who is replying">
+                    <button type="button" class="mode-pill is-active" data-compose-mode="ops">Reply as Support Specialist</button>
+                    <button type="button" class="mode-pill" data-compose-mode="customer">Test as Customer</button>
                   </div>
-                  <div class="quick-phrase-wrap" id="quick-phrase-wrap" hidden>
-                    <label for="quick-phrase-select" class="visually-hidden">Insert test customer message</label>
-                    <select id="quick-phrase-select">
-                      <option value="">Insert test reply…</option>
-                      <option value="Deliver tomorrow morning please">Tomorrow AM (EN)</option>
-                      <option value="Parso shaam mein aa jao bhaiya">Parso Shaam (Hinglish)</option>
-                      <option value="நாளை மறுநாள் காலை">Day after tomorrow AM (TA)</option>
-                      <option value="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102">Invalid pincode 41102</option>
-                      <option value="Sorry, 411021 hai">Fix pincode 411021</option>
-                      <option value="Can I pay via UPI online link?">Switch to UPI</option>
-                      <option value="Deliver on Sunday morning">Sunday request (guard)</option>
-                      <option value="Give me 20% discount or refund">Discount request (guard)</option>
-                      <option value="Aaj match kaun jeeta?">Off-topic redirect</option>
-                      <option value="Yes, correct">Confirm (Yes, correct)</option>
-                      <option value="STOP">STOP (Opt-out)</option>
-                    </select>
+                  <div id="quick-phrase-wrap" class="quick-samples" hidden>
+                    <span class="quick-label">Try saying:</span>
+                    <button type="button" class="sample-chip" data-sample="Deliver tomorrow morning please">Tomorrow AM</button>
+                    <button type="button" class="sample-chip" data-sample="Parso shaam mein aa jao bhaiya">Parso shaam</button>
+                    <button type="button" class="sample-chip" data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102">Invalid pin</button>
+                    <button type="button" class="sample-chip" data-sample="Sorry, 411021 hai">Fix 411021</button>
+                    <button type="button" class="sample-chip" data-sample="Can I pay via UPI link?">UPI link</button>
+                    <button type="button" class="sample-chip" data-sample="Yes, correct">Confirm yes</button>
+                    <button type="button" class="sample-chip sample-chip-stop" data-sample="STOP">STOP</button>
                   </div>
                 </div>
-                <div class="composer-input-row">
-                  <label for="inbox-composer-input" class="visually-hidden">Message text</label>
-                  <textarea id="inbox-composer-input" rows="2" placeholder="Reply to customer as Ops specialist…"></textarea>
-                  <button type="submit" id="btn-inbox-send" class="btn btn-primary">Send</button>
+
+                <div class="composer-row">
+                  <label for="inbox-composer-input" class="visually-hidden">Write message</label>
+                  <textarea id="inbox-composer-input" rows="2" placeholder="Write a helpful message to the customer (switches thread to human takeover)…"></textarea>
+                  <button type="submit" id="btn-inbox-send" class="btn btn-brand">Send</button>
                 </div>
               </form>
             </div>
           </div>
 
-          <!-- Column C: Right Context & Audit Timeline -->
-          <aside class="inbox-context" aria-label="Shipment properties and timeline">
-            <div id="context-empty" class="empty-context">
-              <p>Shipment metadata, manual TMS actions, voice IVR controls, and event timeline appear here.</p>
+          <!-- Column C: Order & Activity Summary -->
+          <aside class="inbox-details-col" aria-label="Delivery summary and activity">
+            <div id="context-empty" class="empty-details">
+              <p>Order summary, quick resolution actions, voice call controls, and full shipment history appear here once a delivery is selected.</p>
             </div>
 
             <div id="context-panel" hidden>
-              <div class="context-section">
-                <div class="context-head">
-                  <h3>Shipment Details</h3>
-                  <button type="button" id="btn-sync-tms" class="btn-link">Sync TMS</button>
+              <div class="detail-block">
+                <div class="detail-block-head">
+                  <h3>Order &amp; Address</h3>
+                  <button type="button" id="btn-sync-tms" class="text-btn">Refresh from TMS</button>
                 </div>
-                <dl class="prop-grid" id="prop-grid"></dl>
+                <dl class="info-list" id="prop-grid"></dl>
               </div>
 
-              <div class="context-section">
-                <h3>Manual TMS Actions</h3>
-                <div class="action-stack">
-                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="reattempt">Schedule re-attempt (+1d AM)</button>
-                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="prepaid">Send UPI prepaid link</button>
-                  <button type="button" class="btn btn-sm btn-danger-outline ops-quick-action" data-action="rto">Confirm RTO cancellation</button>
-                </div>
-              </div>
-
-              <div id="voice-panel" class="context-section" hidden>
-                <div class="context-head">
-                  <h3>Voice IVR Fallback</h3>
-                  <button type="button" id="btn-speak-voice" class="btn-link">Play audio</button>
-                </div>
-                <p id="voice-script-preview" class="voice-excerpt"></p>
-                <div class="dtmf-row">
-                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="1">DTMF 1 · Reattempt</button>
-                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="2">DTMF 2 · UPI</button>
-                  <button type="button" class="btn btn-xs btn-danger-outline dtmf-btn" data-digit="3">DTMF 3 · RTO</button>
+              <div class="detail-block">
+                <h3>Quick Resolutions</h3>
+                <p class="help-xs">Update the transport system directly in one click:</p>
+                <div class="resolution-btns">
+                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="reattempt">Reschedule tomorrow morning</button>
+                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="prepaid">Switch to UPI online pay</button>
+                  <button type="button" class="btn btn-sm btn-danger-soft ops-quick-action" data-action="rto">Mark as Return (RTO)</button>
                 </div>
               </div>
 
-              <div class="context-section">
-                <h3>Event Timeline</h3>
-                <ol id="det-timeline" class="timeline-list"></ol>
+              <div id="voice-panel" class="detail-block voice-card" hidden>
+                <div class="detail-block-head">
+                  <div class="voice-title-eq">
+                    <div class="eq-bars" id="voice-eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                    <h3>Automated Voice Call</h3>
+                  </div>
+                  <button type="button" id="btn-speak-voice" class="text-btn">Listen aloud</button>
+                </div>
+                <p id="voice-script-preview" class="voice-script-box"></p>
+                <p class="help-xs">Simulate customer keypad press during call:</p>
+                <div class="keypad-row">
+                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="1">Press 1 · Re-attempt</button>
+                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="2">Press 2 · UPI Link</button>
+                  <button type="button" class="btn btn-xs btn-danger-soft dtmf-btn" data-digit="3">Press 3 · Cancel</button>
+                </div>
+              </div>
+
+              <div class="detail-block">
+                <h3>Shipment Activity History</h3>
+                <ol id="det-timeline" class="activity-timeline"></ol>
               </div>
             </div>
           </aside>
         </section>
 
-        <!-- VIEW 2: OVERVIEW ANALYTICS -->
-        <section id="view-overview" class="app-view view-padded" hidden>
-          <div class="stat-grid">
-            <article class="stat-card">
-              <span class="stat-label">Contacted Shipments</span>
-              <strong class="stat-value mono-num" id="kpi-contacted">0</strong>
-              <span class="stat-meta" id="kpi-open-sub">0 open · 0 awaiting confirm</span>
+        <!-- VIEW 2: IMPACT OVERVIEW -->
+        <section id="view-overview" class="app-view view-scroll" hidden>
+          <div class="overview-banner">
+            <div class="overview-banner-text">
+              <span class="banner-eyebrow">GURUGRAM LAST-MILE OPERATIONS</span>
+              <h2>Save ₹150–₹200 per delivery by resolving COD issues before dispatch lock</h2>
+              <p>Track how many shoppers were reached within minutes, how many failed deliveries converted back to drop-offs, and where Fatima's specialist team stepped in.</p>
+            </div>
+            <div class="overview-banner-media">
+              <img
+                src="/static/images/ops-team.jpg"
+                alt="Operations specialist at Gurugram desk reviewing delivery schedules"
+                class="banner-photo"
+                width="640"
+                height="360"
+                fetchpriority="low"
+                loading="lazy"
+              >
+              <!-- Animated Circular Progress Ring SVG -->
+              <div class="ring-overlay" aria-label="Rescue rate indicator">
+                <svg class="ring-svg" viewBox="0 0 88 88" width="76" height="76">
+                  <circle cx="44" cy="44" r="36" fill="#ffffff" stroke="#e2e8f0" stroke-width="7"/>
+                  <circle id="overview-ring-arc" cx="44" cy="44" r="36" fill="none" stroke="#0d5c4d" stroke-width="7" stroke-linecap="round" stroke-dasharray="226.2" stroke-dashoffset="226.2" transform="rotate(-90 44 44)"/>
+                </svg>
+                <div class="ring-center">
+                  <strong id="overview-ring-pct" class="mono-num">0%</strong>
+                  <span>Rescued</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-row">
+            <article class="kpi-tile">
+              <span class="kpi-name">Customers Reached</span>
+              <strong class="kpi-num mono-num" id="kpi-contacted">0</strong>
+              <span class="kpi-foot" id="kpi-open-sub">0 waiting reply · 0 confirming</span>
             </article>
-            <article class="stat-card">
-              <span class="stat-label">Rescued from RTO</span>
-              <strong class="stat-value mono-num text-emerald" id="kpi-rescued">0%</strong>
-              <span class="stat-meta" id="kpi-rescued-sub">0 rescued (Slot / Addr / UPI)</span>
+            <article class="kpi-tile kpi-tile-emerald">
+              <span class="kpi-name">Deliveries Rescued</span>
+              <strong class="kpi-num mono-num" id="kpi-rescued">0%</strong>
+              <span class="kpi-foot" id="kpi-rescued-sub">0 rescued via chat or IVR</span>
             </article>
-            <article class="stat-card">
-              <span class="stat-label">Resolution &amp; TTR</span>
-              <strong class="stat-value mono-num" id="kpi-ttr">0s</strong>
-              <span class="stat-meta" id="kpi-resolved-sub">0% closed · Avg 0s</span>
+            <article class="kpi-tile">
+              <span class="kpi-name">Median Resolution Time</span>
+              <strong class="kpi-num mono-num" id="kpi-ttr">0s</strong>
+              <span class="kpi-foot" id="kpi-resolved-sub">0% closed · Avg 0s</span>
             </article>
-            <article class="stat-card">
-              <span class="stat-label">Net Freight Saved (INR)</span>
-              <strong class="stat-value mono-num text-blue" id="kpi-savings">₹0</strong>
-              <span class="stat-meta" id="kpi-cost-sub">₹0.00 / rescued vs ₹175 RTO</span>
+            <article class="kpi-tile kpi-tile-warm">
+              <span class="kpi-name">Net Freight Saved</span>
+              <strong class="kpi-num mono-num" id="kpi-savings">₹0</strong>
+              <span class="kpi-foot" id="kpi-cost-sub">₹0.00 cost / rescue vs ₹175 RTO</span>
             </article>
           </div>
 
-          <div class="analytics-grid">
-            <section class="panel-card">
-              <h2>Outcome Distribution</h2>
-              <p class="muted-xs">Live share across automated recovery, escalation, and RTO confirmations.</p>
+          <div class="analytics-two-col">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Delivery Outcome Breakdown</h2>
+                  <p class="muted-xs">Live split across rescued deliveries, follow-ups, and confirmed returns.</p>
+                </div>
+              </div>
               <div class="dist-bars" id="dist-bars"></div>
             </section>
 
-            <section class="panel-card">
-              <h2>Performance by Language Script</h2>
-              <p class="muted-xs">Customer outreach volume and rescue outcomes across supported scripts.</p>
-              <table class="clean-table">
+            <section class="card">
+              <h2>Performance by Customer Language</h2>
+              <p class="muted-xs">Outreach counts and rescue rate across every regional script.</p>
+              <table class="data-table">
                 <thead>
-                  <tr><th>Script</th><th>Total</th><th>Rescued</th><th>RTO</th><th>Escalated</th></tr>
+                  <tr><th>Language</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
                 </thead>
                 <tbody id="table-by-lang"></tbody>
               </table>
             </section>
           </div>
 
-          <section class="panel-card mt-md">
-            <h2>Breakdown by NDR Failure Reason</h2>
-            <table class="clean-table">
+          <section class="card mt-md">
+            <h2>Breakdown by Failure Reason</h2>
+            <table class="data-table">
               <thead>
-                <tr><th>Reason Code</th><th>Total</th><th>Rescued</th><th>RTO</th><th>Escalated</th></tr>
+                <tr><th>Delivery Issue</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
               </thead>
               <tbody id="table-by-reason"></tbody>
             </table>
           </section>
         </section>
 
-        <!-- VIEW 3: WHATSAPP WEB CHANNEL PREVIEW -->
-        <section id="view-whatsapp" class="app-view view-padded" hidden>
-          <div class="wa-desktop-shell">
-            <aside class="wa-left-pane">
-              <div class="wa-left-head">
-                <h2>Customer Conversations</h2>
+        <!-- VIEW 3: CUSTOMER CHAT SIMULATOR (WHATSAPP DESKTOP FEEL) -->
+        <section id="view-whatsapp" class="app-view view-scroll" hidden>
+          <div class="wa-desk-frame">
+            <aside class="wa-list-pane">
+              <div class="wa-list-top">
+                <h2>Customer Threads</h2>
+                <p class="muted-xs">Create a customer persona to test any language</p>
               </div>
-              <form id="wa-quickstart-form" class="wa-new-form">
-                <label for="qs-reason" class="visually-hidden">Reason code</label>
-                <select id="qs-reason">
+              <form id="wa-quickstart-form" class="wa-launch-form">
+                <select id="qs-reason" aria-label="Failure reason">
                   <option value="CUSTOMER_NOT_REACHABLE">Unreachable</option>
-                  <option value="ADDRESS_ISSUE">Address Issue</option>
-                  <option value="COD_NOT_READY">COD Not Ready</option>
-                  <option value="CUSTOMER_REFUSED">Refused</option>
-                  <option value="FUTURE_DELIVERY_REQUESTED">Future Delivery</option>
+                  <option value="ADDRESS_ISSUE">Address issue</option>
+                  <option value="COD_NOT_READY">Cash not ready</option>
+                  <option value="CUSTOMER_REFUSED">Declined parcel</option>
+                  <option value="FUTURE_DELIVERY_REQUESTED">Later date</option>
                 </select>
-                <label for="qs-lang" class="visually-hidden">Preferred script</label>
-                <select id="qs-lang">
-                  <option value="en">EN</option>
+                <select id="qs-lang" aria-label="Language">
+                  <option value="en">English</option>
                   <option value="hinglish">Hinglish</option>
-                  <option value="hi">HI</option>
-                  <option value="ta">TA</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="ta">தமிழ்</option>
                 </select>
-                <button type="submit" class="btn btn-sm btn-primary">+ New Chat</button>
+                <button type="submit" class="btn btn-sm btn-brand">Start Chat</button>
               </form>
               <div id="wa-thread-list" class="wa-thread-list"></div>
             </aside>
 
-            <section class="wa-chat-main" aria-label="WhatsApp Web chat area">
-              <div class="wa-chat-top">
-                <div class="wa-top-user">
-                  <div class="wa-dp" aria-hidden="true">D</div>
+            <section class="wa-convo-pane" aria-label="WhatsApp customer view">
+              <div class="wa-convo-header">
+                <div class="wa-profile">
+                  <div class="avatar-circle avatar-wa" aria-hidden="true">D</div>
                   <div>
-                    <strong id="wa-contact-name">Dellivery Support</strong>
-                    <span id="wa-contact-sub">Select or launch a customer conversation</span>
+                    <div class="wa-verified-row">
+                      <strong id="wa-contact-name">Dellivery Support</strong>
+                      <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="#10b981"><circle cx="8" cy="8" r="7"/><path d="M5 8.2l2 2 4-4.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
+                    </div>
+                    <span id="wa-contact-sub" class="muted-xs">Pick a thread or start a new simulated chat</span>
                   </div>
                 </div>
-                <button type="button" id="btn-toggle-wa-state" class="btn btn-sm btn-outline">Show Sync State</button>
+                <button type="button" id="btn-toggle-wa-state" class="btn btn-sm btn-outline">Show Technical Sync</button>
               </div>
 
-              <div class="wa-chat-body-wrap">
-                <div class="wa-stream-col">
-                  <div id="wa-messages" class="wa-messages" aria-live="polite"></div>
-                  <form id="wa-chat-form" class="wa-input-bar">
-                    <label for="wa-chat-input" class="visually-hidden">Type a message as customer</label>
-                    <textarea id="wa-chat-input" rows="1" placeholder="Type a message in English, Hinglish, हिन्दी or தமிழ்…"></textarea>
-                    <button type="submit" id="wa-send-btn" class="btn btn-primary">Send</button>
+              <div class="wa-split-body">
+                <div class="wa-chat-column">
+                  <div id="wa-messages" class="wa-wallpaper-stream" aria-live="polite"></div>
+
+                  <div class="wa-quick-bar" aria-label="Sample customer responses">
+                    <button type="button" class="sample-chip wa-chip" data-sample="Deliver tomorrow morning please">Tomorrow AM</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="Parso shaam mein aa jao bhaiya">Parso shaam</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="நாளை மறுநாள் காலை">Day+2 AM (Tamil)</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102">Wrong pin 41102</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="Sorry, 411021 hai">Correct pin 411021</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="Deliver on Sunday morning">Test Sunday</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="Give me 20% discount or refund">Test discount guard</button>
+                    <button type="button" class="sample-chip wa-chip" data-sample="Yes, correct">Confirm yes</button>
+                    <button type="button" class="sample-chip wa-chip sample-chip-stop" data-sample="STOP">STOP</button>
+                  </div>
+
+                  <form id="wa-chat-form" class="wa-composer-bar">
+                    <label for="wa-chat-input" class="visually-hidden">Type customer reply</label>
+                    <textarea id="wa-chat-input" rows="1" placeholder="Write as customer in English, Hinglish, हिन्दी or தமிழ்…"></textarea>
+                    <button type="submit" id="wa-send-btn" class="btn btn-brand">Send</button>
                   </form>
                 </div>
-                <aside id="wa-state-drawer" class="wa-state-drawer" hidden>
-                  <h3>Structured Extraction &amp; Sync</h3>
+
+                <aside id="wa-state-drawer" class="wa-debug-drawer" hidden>
+                  <h3>Extracted State &amp; TMS Sync</h3>
                   <pre id="wa-state-json" class="code-box">{}</pre>
                 </aside>
               </div>
@@ -600,42 +648,43 @@
           </div>
         </section>
 
-        <!-- VIEW 4: BRAND RULES (G2) -->
-        <section id="view-brands" class="app-view view-padded" hidden>
-          <div class="brands-split">
-            <aside class="panel-card brand-list-card">
-              <h2>D2C Brands</h2>
-              <div id="brand-selector-list" class="brand-selector-list"></div>
+        <!-- VIEW 4: BRAND RULES -->
+        <section id="view-brands" class="app-view view-scroll" hidden>
+          <div class="brands-layout">
+            <aside class="card brand-nav-card">
+              <h2>Partner Brands</h2>
+              <p class="muted-xs">Customize tone and permissions per D2C client.</p>
+              <div id="brand-selector-list" class="brand-nav-list"></div>
             </aside>
-            <section class="panel-card brand-editor-card" id="brand-editor-wrap">
-              <p class="muted-xs">Select a brand to edit policies.</p>
+            <section class="card brand-editor-card" id="brand-editor-wrap">
+              <p class="muted-xs">Select a brand on the left to adjust recovery rules.</p>
             </section>
           </div>
         </section>
 
-        <!-- VIEW 5: 300-SAMPLE EVAL & PINCODE -->
-        <section id="view-eval" class="app-view view-padded" hidden>
-          <div class="eval-two-col">
-            <section class="panel-card">
-              <div class="card-head-row">
+        <!-- VIEW 5: QUALITY BENCHMARK & PINCODE CHECK -->
+        <section id="view-eval" class="app-view view-scroll" hidden>
+          <div class="eval-grid">
+            <section class="card">
+              <div class="card-head">
                 <div>
-                  <h2>300-Conversation Golden Benchmark</h2>
-                  <p class="muted-xs">Grades all 300 samples from <code>data/pilot_pack/sample_conversations.jsonl</code> across 9 outcome types and 4 languages.</p>
+                  <h2>300-Conversation Quality Benchmark</h2>
+                  <p class="muted-xs">Verifies all 300 customer scenarios across 9 outcomes and 4 scripts against policy &amp; cost rules.</p>
                 </div>
-                <button type="button" id="btn-run-eval" class="btn btn-primary">Run 300-Sample Eval</button>
+                <button type="button" id="btn-run-eval" class="btn btn-brand">Run 300-Sample Check</button>
               </div>
               <div id="eval-metrics-box" class="mt-md">
-                <p class="muted-xs">Click <strong>Run 300-Sample Eval</strong> to run the offline regression harness.</p>
+                <p class="muted-xs">Click <strong>Run 300-Sample Check</strong> to generate the live accuracy &amp; ₹ cost report.</p>
               </div>
             </section>
 
-            <section class="panel-card">
+            <section class="card">
               <h2>Pincode Serviceability Check</h2>
-              <p class="muted-xs">Calls TMS <code>GET /v1/pincodes/{pincode}</code> when connected or validates 6-digit format locally.</p>
+              <p class="muted-xs">Verify whether an Indian delivery pincode is valid and serviceable before updating an address.</p>
               <form id="pincode-form" class="pincode-form mt-sm" novalidate>
                 <div class="form-field">
                   <label for="pincode-input">6-digit pincode</label>
-                  <span id="pincode-hint" class="field-hint">Examples: 560038 (serviceable), 41102 (invalid), 999999 (unserviceable)</span>
+                  <span id="pincode-hint" class="muted-hint">Try <code>560038</code> (serviceable), <code>41102</code> (invalid), or <code>999999</code> (unserviceable)</span>
                   <input
                     type="text"
                     id="pincode-input"
@@ -649,12 +698,12 @@
                     data-error="pincode-error"
                   >
                   <div id="pincode-error" class="error-msg">
-                    <span role="img" aria-label="Error">✕</span> Enter a valid 6-digit numeric pincode.
+                    <span role="img" aria-label="Error">✕</span> Please enter a 6-digit numeric pincode.
                   </div>
                 </div>
-                <button type="submit" class="btn btn-primary">Check serviceability</button>
+                <button type="submit" class="btn btn-brand">Verify Pincode</button>
               </form>
-              <div id="pincode-result" class="pincode-result mt-sm">No lookup run yet.</div>
+              <div id="pincode-result" class="pincode-box mt-sm">Enter a pincode above to check delivery coverage.</div>
             </section>
           </div>
         </section>
@@ -662,16 +711,16 @@
     </div>
   </div>
 
-  <!-- LIVE TMS SANDBOX CONNECTION MODAL -->
+  <!-- LIVE TMS SANDBOX DIALOG -->
   <dialog id="tms-modal" aria-labelledby="tms-modal-title">
-    <h1 id="tms-modal-title" class="dialog-title">TMS Sandbox Connection</h1>
-    <p class="muted-xs">Connect directly to <code>https://d2fx6o52qv8n2b.cloudfront.net</code> to poll live paginated NDRs or create test shipments.</p>
+    <h1 id="tms-modal-title" class="dialog-title">Connect Live TMS Sandbox</h1>
+    <p class="muted-xs">Generate a temporary sandbox key from <code>d2fx6o52qv8n2b.cloudfront.net</code>, pull open NDRs, or create a live test parcel.</p>
 
     <div class="dialog-block">
-      <h2>1. Tenant Key &amp; Paginated Sync</h2>
+      <h2>1. Sandbox Key &amp; Sync</h2>
       <div class="inline-actions">
-        <button type="button" id="btn-create-tenant" class="btn btn-primary">Create sandbox tenant key</button>
-        <button type="button" id="btn-poll-tms" class="btn btn-outline">Poll NDRs (2 pages)</button>
+        <button type="button" id="btn-create-tenant" class="btn btn-brand">Create Sandbox Key</button>
+        <button type="button" id="btn-poll-tms" class="btn btn-outline">Pull Open NDRs (2 pages)</button>
       </div>
       <div class="form-field mt-sm">
         <label for="modal-tms-key">Active TMS API key</label>
@@ -680,23 +729,23 @@
     </div>
 
     <div class="dialog-block">
-      <h2>2. Inject Fresh Live Sandbox NDR</h2>
+      <h2>2. Create a Live Test Delivery</h2>
       <form id="sandbox-ndr-form" class="stack-form">
         <div class="two-col">
           <div class="form-field">
-            <label for="sb-reason">Reason code</label>
+            <label for="sb-reason">Delivery issue</label>
             <select id="sb-reason">
-              <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
-              <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
-              <option value="COD_NOT_READY">COD_NOT_READY</option>
-              <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
-              <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+              <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
+              <option value="ADDRESS_ISSUE">Address incomplete</option>
+              <option value="COD_NOT_READY">Cash not ready</option>
+              <option value="CUSTOMER_REFUSED">Delivery declined</option>
+              <option value="FUTURE_DELIVERY_REQUESTED">Asked for later date</option>
             </select>
           </div>
           <div class="form-field">
             <label for="sb-lang">Customer language</label>
             <select id="sb-lang">
-              <option value="en">English (en)</option>
+              <option value="en">English</option>
               <option value="hinglish">Hinglish</option>
               <option value="hi">Hindi (हिन्दी)</option>
               <option value="ta">Tamil (தமிழ்)</option>
@@ -708,7 +757,7 @@
           <input type="text" id="sb-name" value="Ananya Nair" required autofocus>
         </div>
         <div class="dialog-footer">
-          <button type="submit" class="btn btn-primary">Create NDR &amp; open chat</button>
+          <button type="submit" class="btn btn-brand">Create Delivery &amp; Open Chat</button>
           <button type="button" id="btn-close-modal" class="btn btn-ghost">Close</button>
         </div>
       </form>
