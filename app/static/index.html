@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery | Delivery Recovery Desk</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230d5c4d'/%3E%3Cpath d='M10 13.5L18 9l8 4.5v9L18 27l-8-4.5v-9z' stroke='%23ffffff' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 13.5L18 18l8-4.5M18 18v9' stroke='%23f59e0b' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=6">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -441,7 +441,12 @@
               <p>Order summary, quick resolution actions, voice call controls, and full shipment history appear here once a delivery is selected.</p>
             </div>
 
-            <div id="context-panel" hidden>
+              <div id="context-panel" hidden>
+              <div class="detail-block">
+                <h3>Recovery Stage</h3>
+                <div id="stage-tracker-mount"></div>
+              </div>
+
               <div class="detail-block">
                 <div class="detail-block-head">
                   <h3>Order &amp; Address</h3>
@@ -553,7 +558,14 @@
 
             <section class="card">
               <h2>Performance by Customer Language</h2>
-              <p class="muted-xs">Outreach counts and rescue rate across every regional script.</p>
+              <p class="muted-xs">Rescued share vs total deliveries across regional scripts.</p>
+              <div class="chart-legend" aria-hidden="true">
+                <span class="chart-legend-item"><i class="legend-swatch" style="background:#0d5c4d"></i>Rescued</span>
+                <span class="chart-legend-item"><i class="legend-swatch" style="background:#bfdbfe"></i>In progress</span>
+                <span class="chart-legend-item"><i class="legend-swatch" style="background:#d97706"></i>Team help</span>
+                <span class="chart-legend-item"><i class="legend-swatch" style="background:#b91c1c"></i>RTO</span>
+              </div>
+              <svg id="chart-by-lang" class="mini-bar-svg" role="img" aria-label="Language performance chart"></svg>
               <table class="data-table">
                 <thead>
                   <tr><th>Language</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
@@ -565,6 +577,7 @@
 
           <section class="card mt-md">
             <h2>Breakdown by Failure Reason</h2>
+            <svg id="chart-by-reason" class="mini-bar-svg" role="img" aria-label="Failure reason performance chart"></svg>
             <table class="data-table">
               <thead>
                 <tr><th>Delivery Issue</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
@@ -764,6 +777,6 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js" defer></script>
+  <script type="module" src="/static/app.js?v=6"></script>
 </body>
 </html>

@@ -1,53 +1,25 @@
-"use strict";
+/** Main application controller tying auth, 3-pane inbox, overview charts, simulator, brands, and eval. */
 
-const VIEW_META = {
-  "view-inbox": {
-    title: "Customer Inbox",
-    subtitle: "Review customer conversations, step in manually, or test replies across 4 languages",
-  },
-  "view-overview": {
-    title: "Impact Overview",
-    subtitle: "Track how many failed deliveries were rescued before returning to the warehouse",
-  },
-  "view-whatsapp": {
-    title: "Customer Chat Simulator",
-    subtitle: "Experience the automated WhatsApp-style customer flow firsthand",
-  },
-  "view-brands": {
-    title: "Brand Rules",
-    subtitle: "Customize voice tone, allowed resolutions, and fallback behavior per brand",
-  },
-  "view-eval": {
-    title: "Quality & Pincodes",
-    subtitle: "Run the 300-conversation quality check or verify delivery pincode coverage",
-  },
-};
-
-const ISSUE_LABELS = {
-  CUSTOMER_NOT_REACHABLE: "Customer unreachable",
-  ADDRESS_ISSUE: "Address incomplete",
-  COD_NOT_READY: "Cash not ready",
-  CUSTOMER_REFUSED: "Delivery declined",
-  FUTURE_DELIVERY_REQUESTED: "Asked for later date",
-};
-
-const STATUS_LABELS = {
-  open: "Needs reply",
-  awaiting_confirmation: "Waiting confirm",
-  resolved: "Delivery rescued",
-  escalated: "Team follow-up",
-  rto_confirmed: "Return confirmed",
-  opted_out: "Unsubscribed",
-};
-
-const LANG_LABELS = {
-  en: "English",
-  hinglish: "Hinglish",
-  hi: "Hindi (हिन्दी)",
-  ta: "Tamil (தமிழ்)",
-};
-
-const AVATAR_CLASSES = ["avatar-teal", "avatar-amber", "avatar-blue", "avatar-rose", "avatar-violet"];
+import {
+  VIEW_META,
+  apiFetch,
+  attachImeSafeEnter,
+  avatarColorClass,
+  esc,
+  formatTime,
+  getInitials,
+  humanIssue,
+  humanLang,
+  showToast,
+  statusBadge,
+} from "./js/api.js?v=6";
+import {
+  renderAccuracyGaugeSvg,
+  renderMiniComparisonBars,
+  renderOutcomeBreakdown,
+  renderStageTracker,
+  updateOverviewRing,
+} from "./js/charts.js?v=6";
 
 const state = {
   user: null,
@@ -60,140 +32,6 @@ const state = {
   brands: [],
   selectedBrand: null,
 };
-
-// ---------- UTILITIES & ACCESSIBLE TOASTS ----------
-
-const announcer = document.getElementById("live-announcer");
-function announce(msg) {
-  if (!announcer) return;
-  announcer.textContent = "";
-  setTimeout(() => {
-    announcer.textContent = msg;
-  }, 60);
-}
-
-const toastRegion = document.getElementById("toast-region");
-function showToast(message) {
-  if (!toastRegion) return;
-  const item = document.createElement("div");
-  item.className = "toast-item";
-  const textSpan = document.createElement("span");
-  textSpan.textContent = message;
-
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "toast-close";
-  closeBtn.setAttribute("aria-label", "Dismiss notification");
-  closeBtn.textContent = "✕";
-
-  let dismissed = false;
-  const closeToast = () => {
-    if (dismissed) return;
-    dismissed = true;
-    item.classList.add("is-closing");
-    setTimeout(() => item.remove(), 220);
-  };
-  closeBtn.addEventListener("click", closeToast);
-
-  item.append(textSpan, closeBtn);
-  toastRegion.appendChild(item);
-  announce(message);
-
-  let timer = setTimeout(closeToast, 4200);
-  item.addEventListener("focusin", () => clearTimeout(timer));
-  item.addEventListener("focusout", () => {
-    timer = setTimeout(closeToast, 2500);
-  });
-}
-
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function getInitials(name) {
-  return (
-    (name || "Customer")
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() || "")
-      .join("") || "CU"
-  );
-}
-
-function avatarColorClass(seed) {
-  let hash = 0;
-  for (const ch of String(seed || "x")) {
-    hash = (hash * 31 + ch.charCodeAt(0)) % 997;
-  }
-  return AVATAR_CLASSES[hash % AVATAR_CLASSES.length];
-}
-
-function humanIssue(code) {
-  return ISSUE_LABELS[code] || code || "Delivery issue";
-}
-
-function humanLang(code) {
-  return LANG_LABELS[code] || code || "English";
-}
-
-function statusBadge(conv) {
-  const s = conv.status || "open";
-  const clsMap = {
-    resolved: "badge-resolved",
-    open: "badge-open",
-    awaiting_confirmation: "badge-awaiting",
-    escalated: "badge-escalated",
-    rto_confirmed: "badge-rto",
-    opted_out: "badge-opted",
-  };
-  const label = STATUS_LABELS[s] || s;
-  return `<span class="badge ${clsMap[s] || "badge-neutral"}">${esc(label)}</span>`;
-}
-
-function formatTime(iso) {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return iso;
-  }
-}
-
-async function apiFetch(url, options = {}) {
-  const opts = {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  };
-  const resp = await fetch(url, opts);
-  const text = await resp.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { detail: text };
-  }
-  if (!resp.ok) {
-    throw new Error(data.detail || `Request failed (${resp.status})`);
-  }
-  return data;
-}
-
-function attachImeSafeEnter(textarea, form) {
-  textarea.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (event.isComposing || event.keyCode === 229) return;
-      form.requestSubmit();
-    }
-  });
-}
 
 // ---------- AUTHENTICATION ----------
 
@@ -356,6 +194,10 @@ function bindNavHandlers(container) {
 if (desktopNav) {
   bindNavHandlers(desktopNav);
   const clone = desktopNav.cloneNode(true);
+  clone.querySelectorAll("[id]").forEach((el) => {
+    el.dataset.syncId = el.id;
+    el.removeAttribute("id");
+  });
   mobileMount.appendChild(clone);
   bindNavHandlers(mobileMount);
 }
@@ -379,7 +221,9 @@ async function refreshHealthAndMetrics() {
     pill.textContent = "Local Pilot Mode";
   }
 
-  document.getElementById("nav-badge-open").textContent = metrics.total_conversations;
+  document.querySelectorAll('#nav-badge-open, [data-sync-id="nav-badge-open"]').forEach((badgeEl) => {
+    badgeEl.textContent = metrics.total_conversations;
+  });
   renderOverview(metrics);
 }
 
@@ -393,37 +237,10 @@ function renderOverview(m) {
   document.getElementById("kpi-savings").textContent = `₹${Math.round(m.net_savings_inr).toLocaleString("en-IN")}`;
   document.getElementById("kpi-cost-sub").textContent = `₹${m.avg_cost_per_rescued_inr} cost / rescue vs ₹${m.assumed_rto_cost_inr} RTO`;
 
-  // Animated circular progress ring
-  const pct = Math.max(0, Math.min(100, Number(m.rescued_pct || 0)));
-  const circumference = 226.2;
-  const arc = document.getElementById("overview-ring-arc");
-  if (arc) {
-    arc.style.strokeDashoffset = String(circumference - (circumference * pct) / 100);
-  }
-  const ringPctEl = document.getElementById("overview-ring-pct");
-  if (ringPctEl) ringPctEl.textContent = `${Math.round(pct)}%`;
-
-  const total = Math.max(1, m.total_conversations);
-  const rows = [
-    { label: "Rescued deliveries (Rescheduled / Address fixed / Prepaid)", count: m.rescued_count, cls: "fill-emerald" },
-    { label: "Active conversations (Needs reply / Confirming)", count: m.open_count + m.awaiting_confirmation_count, cls: "fill-blue" },
-    { label: "Handed over to Ops specialists", count: m.escalated_count, cls: "fill-amber" },
-    { label: "Confirmed returns & unsubscribed", count: m.rto_count + m.opted_out_count, cls: "fill-rose" },
-  ];
-  document.getElementById("dist-bars").innerHTML = rows
-    .map((r) => {
-      const share = Math.round((r.count / total) * 100);
-      return `
-        <div>
-          <div class="dist-row-head">
-            <span>${esc(r.label)}</span>
-            <strong class="mono-num">${r.count} (${share}%)</strong>
-          </div>
-          <div class="dist-track"><div class="dist-fill ${r.cls}" style="inline-size:${share}%"></div></div>
-        </div>
-      `;
-    })
-    .join("");
+  updateOverviewRing(m.rescued_pct);
+  renderOutcomeBreakdown(document.getElementById("dist-bars"), m);
+  renderMiniComparisonBars(document.getElementById("chart-by-lang"), m.by_language, true);
+  renderMiniComparisonBars(document.getElementById("chart-by-reason"), m.by_reason, false);
 
   const renderTable = (elId, map, labelFn) => {
     const el = document.getElementById(elId);
@@ -622,6 +439,8 @@ function renderInboxDetail(detail) {
   document.getElementById("btn-reminder").disabled = Boolean(c.reminder_sent || c.opted_out);
   document.getElementById("btn-voice-call").disabled = Boolean(c.opted_out);
 
+  renderStageTracker(document.getElementById("stage-tracker-mount"), c, messages);
+
   const feed = document.getElementById("det-transcript");
   feed.innerHTML = buildMessagesHtml(messages);
   feed.scrollTop = feed.scrollHeight;
@@ -638,10 +457,18 @@ function renderInboxDetail(detail) {
     <dt>Items</dt><dd>${esc(itemSummary)}</dd>
     <dt>Amount</dt><dd>₹${Math.round(c.cod_amount || 0)} (${esc(c.payment_mode)})</dd>
     <dt>Address</dt><dd>${esc(c.address_line1 || "—")}</dd>
-    <dt>Pincode</dt><dd class="mono-num">${esc(c.pincode || "—")}</dd>
+    <dt>Pincode</dt><dd class="mono-num">${esc(c.pincode || "—")} ${c.pincode ? '<button type="button" id="btn-inline-pin-verify" class="inline-verify-btn">Check</button>' : ""}</dd>
     <dt>Waybill</dt><dd class="mono-num">${esc(c.awb)}</dd>
     <dt>Cost</dt><dd class="mono-num">₹${(c.cost_inr || 0).toFixed(2)}</dd>
   `;
+
+  const inlinePinBtn = document.getElementById("btn-inline-pin-verify");
+  if (inlinePinBtn && c.pincode) {
+    inlinePinBtn.addEventListener("click", async () => {
+      const r = await apiFetch(`/api/pincodes/${encodeURIComponent(c.pincode)}`);
+      showToast(`Pincode ${r.pincode}: ${r.serviceable ? "Serviceable" : "Not serviceable"} (${r.source})`);
+    });
+  }
 
   const voicePanel = document.getElementById("voice-panel");
   const voiceEq = document.getElementById("voice-eq");
@@ -1042,10 +869,13 @@ document.getElementById("btn-run-eval").addEventListener("click", async () => {
     .join("");
 
   box.innerHTML = `
-    <div class="kpi-row">
-      <div class="kpi-tile kpi-tile-emerald"><span class="kpi-name">Outcome Accuracy</span><strong class="kpi-num mono-num">${rep.passed}/${rep.total} (${rep.accuracy_pct}%)</strong></div>
-      <div class="kpi-tile"><span class="kpi-name">Policy Violations</span><strong class="kpi-num mono-num">${rep.safety_violations}</strong></div>
-      <div class="kpi-tile kpi-tile-warm"><span class="kpi-name">Cost / Rescued</span><strong class="kpi-num mono-num">₹${rep.avg_cost_per_rescued_inr}</strong><span class="kpi-foot">Net saved ₹${Math.round(rep.net_savings_inr).toLocaleString("en-IN")}</span></div>
+    <div class="eval-summary-hero">
+      ${renderAccuracyGaugeSvg(rep.passed, rep.total)}
+      <div class="kpi-row eval-kpi-row">
+        <div class="kpi-tile kpi-tile-emerald"><span class="kpi-name">Passed</span><strong class="kpi-num mono-num">${rep.passed}/${rep.total}</strong></div>
+        <div class="kpi-tile"><span class="kpi-name">Safety Violations</span><strong class="kpi-num mono-num">${rep.safety_violations}</strong></div>
+        <div class="kpi-tile kpi-tile-warm"><span class="kpi-name">Cost / Rescued</span><strong class="kpi-num mono-num">₹${rep.avg_cost_per_rescued_inr}</strong><span class="kpi-foot">Net saved ₹${Math.round(rep.net_savings_inr).toLocaleString("en-IN")}</span></div>
+      </div>
     </div>
     <table class="data-table"><thead><tr><th>Outcome Type</th><th>Passed</th><th>Accuracy</th></tr></thead><tbody>${actionRows}</tbody></table>
     <table class="data-table"><thead><tr><th>Language</th><th>Passed</th><th>Accuracy</th></tr></thead><tbody>${langRows}</tbody></table>

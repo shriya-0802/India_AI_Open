@@ -1,3 +1,4 @@
+
 """FastAPI application: Eval hooks, Ops Console APIs, WhatsApp chat backend, TMS webhooks/poller, and IVR voice fallback."""
 
 from __future__ import annotations
@@ -387,6 +388,15 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @api.middleware("http")
+    async def no_stale_static_cache(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.endswith((".css", ".js", ".html")):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        return response
 
     if STATIC_DIR.exists():
         api.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
