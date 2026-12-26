@@ -1,4 +1,4 @@
-/** Shared API client, human-friendly labels, toast stack, and accessibility helpers. */
+/** Shared API client, human-friendly formatting, toast notifications, and view-transition helpers. */
 
 export const VIEW_META = {
   "view-inbox": {
@@ -11,15 +11,15 @@ export const VIEW_META = {
   },
   "view-whatsapp": {
     title: "Customer Chat Simulator",
-    subtitle: "Preview and test the automated WhatsApp customer journey in 4 languages",
+    subtitle: "Preview the customer's WhatsApp experience across 4 regional languages",
   },
   "view-brands": {
     title: "Brand Rules",
-    subtitle: "Configure voice tone, permitted actions, and fallback behavior per brand",
+    subtitle: "Tailor assistant voice, allowed customer actions, and fallback triggers per brand",
   },
   "view-eval": {
     title: "Quality & Pincodes",
-    subtitle: "Run the 300-conversation benchmark and verify delivery pincode coverage",
+    subtitle: "Audit 300 real customer dialogues and verify serviceability before updating addresses",
   },
 };
 
@@ -47,7 +47,29 @@ export const LANG_LABELS = {
   ta: "Tamil (தமிழ்)",
 };
 
+export const PAYMENT_LABELS = {
+  COD: "Cash on Delivery",
+  PREPAID: "Paid Online",
+  PREPAID_PENDING: "UPI Link Sent",
+};
+
+export const EVAL_ACTION_LABELS = {
+  address_update: "Address updated",
+  reattempt: "Re-attempt scheduled",
+  no_reply: "No reply (reminder sent)",
+  rto: "Return confirmed (RTO)",
+  opt_out: "Unsubscribed (STOP)",
+  close_politely: "Closed politely",
+  close_polite: "Closed politely",
+  prepaid: "Switched to UPI pay",
+  redirect: "Alternate address / landmark",
+  no_promise: "Policy guard (no discount)",
+};
+
 const AVATAR_CLASSES = ["avatar-teal", "avatar-amber", "avatar-blue", "avatar-rose", "avatar-violet"];
+
+export const DOUBLE_CHECK_SVG =
+  '<svg aria-hidden="true" class="msg-tick" viewBox="0 0 16 11" width="14" height="10" fill="none"><path d="M1.2 5.6L4.2 8.6L10.2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.4 8.6L7.4 8.6L13.6 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 export function esc(value) {
   return String(value ?? "")
@@ -85,6 +107,34 @@ export function humanLang(code) {
   return LANG_LABELS[code] || code || "English";
 }
 
+export function humanPayment(mode) {
+  return PAYMENT_LABELS[mode] || mode || "Cash on Delivery";
+}
+
+export function humanEvalAction(code) {
+  return EVAL_ACTION_LABELS[code] || String(code || "").replaceAll("_", " ");
+}
+
+export function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds || 0)));
+  if (s < 60) return `${s}s`;
+  const mins = Math.floor(s / 60);
+  const remSec = s % 60;
+  if (mins < 60) return remSec ? `${mins}m ${remSec}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  if (hrs < 24) return remMin ? `${hrs}h ${remMin}m` : `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  const remHrs = hrs % 24;
+  return remHrs ? `${days}d ${remHrs}h` : `${days}d`;
+}
+
+export function formatSignedInr(amount) {
+  const val = Math.round(Number(amount || 0));
+  if (val < 0) return `-₹${Math.abs(val).toLocaleString("en-IN")}`;
+  return `₹${val.toLocaleString("en-IN")}`;
+}
+
 export function statusBadge(conv) {
   const s = conv.status || "open";
   const clsMap = {
@@ -104,6 +154,19 @@ export function formatTime(iso) {
     return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   } catch {
     return iso;
+  }
+}
+
+export function runWithViewTransition(updateFn, focusTarget = null) {
+  const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  if (!document.startViewTransition || prefersReduced) {
+    updateFn();
+    focusTarget?.focus({ preventScroll: true });
+    return;
+  }
+  const transition = document.startViewTransition(() => updateFn());
+  if (focusTarget) {
+    transition.finished.finally(() => focusTarget.focus({ preventScroll: true }));
   }
 }
 

@@ -1,25 +1,36 @@
 /** Main application controller tying auth, 3-pane inbox, overview charts, simulator, brands, and eval. */
 
 import {
+  DOUBLE_CHECK_SVG,
   VIEW_META,
   apiFetch,
   attachImeSafeEnter,
   avatarColorClass,
   esc,
+  formatDuration,
+  formatSignedInr,
   formatTime,
   getInitials,
+  humanEvalAction,
   humanIssue,
   humanLang,
+  humanPayment,
+  runWithViewTransition,
   showToast,
   statusBadge,
-} from "./js/api.js?v=6";
+} from "./js/api.js?v=8";
 import {
   renderAccuracyGaugeSvg,
   renderMiniComparisonBars,
   renderOutcomeBreakdown,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=6";
+} from "./js/charts.js?v=8";
+
+const EYE_OPEN_SVG =
+  '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
+const EYE_OFF_SVG =
+  '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M3.5 3.5l13 13M8.2 8.2a2.2 2.2 0 0 0 3.1 3.1M5.4 6.2C3.7 7.6 2.5 10 2.5 10s2.8 5 7.5 5c1.5 0 2.9-.4 4-.9m2.2-1.8c.8-.9 1.3-2.3 1.3-2.3s-2.8-5-7.5-5c-.7 0-1.4.1-2.1.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 
 const state = {
   user: null,
@@ -31,6 +42,7 @@ const state = {
   metrics: null,
   brands: [],
   selectedBrand: null,
+  pendingChatRequests: 0,
 };
 
 // ---------- AUTHENTICATION ----------
@@ -52,36 +64,69 @@ function showAuthAlert(msg) {
   authAlert.hidden = false;
 }
 
-function setAuthMode(mode) {
-  showAuthAlert("");
-  authTabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.authMode === mode ? "true" : "false"));
-  loginForm.hidden = mode !== "signin";
-  signupForm.hidden = mode !== "signup";
+function setAuthMode(mode, animate = true) {
   const focusTarget = mode === "signin" ? document.getElementById("login-email") : document.getElementById("signup-name");
-  focusTarget?.focus();
+  const apply = () => {
+    showAuthAlert("");
+    authTabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.authMode === mode ? "true" : "false"));
+    loginForm.hidden = mode !== "signin";
+    signupForm.hidden = mode !== "signup";
+  };
+  if (animate) {
+    runWithViewTransition(apply, focusTarget);
+  } else {
+    apply();
+  }
 }
 
 authTabs.forEach((t) => t.addEventListener("click", () => setAuthMode(t.dataset.authMode)));
+document.querySelectorAll("[data-switch-auth]").forEach((btn) => {
+  btn.addEventListener("click", () => setAuthMode(btn.dataset.switchAuth));
+});
 
 document.querySelectorAll(".pw-toggle").forEach((btn) => {
   btn.addEventListener("click", () => {
     const input = document.getElementById(btn.dataset.target);
     if (!input) return;
-    const isHidden = input.type === "password";
-    input.type = isHidden ? "text" : "password";
-    btn.setAttribute("aria-pressed", String(isHidden));
-    btn.textContent = isHidden ? "Hide" : "Show";
-    btn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+    const willReveal = input.type === "password";
+    input.type = willReveal ? "text" : "password";
+    btn.setAttribute("aria-pressed", String(willReveal));
+    btn.innerHTML = willReveal ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    btn.setAttribute("aria-label", willReveal ? "Hide password" : "Show password");
   });
 });
 
+// Signup live password strength indicator
+const signupPwInput = document.getElementById("signup-password");
+const pwBar = document.getElementById("pw-strength-bar");
+const pwLabel = document.getElementById("pw-strength-label");
+if (signupPwInput && pwBar && pwLabel) {
+  signupPwInput.addEventListener("input", () => {
+    const val = signupPwInput.value || "";
+    let score = 0;
+    if (val.length >= 8) score += 1;
+    if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score += 1;
+    if (/\d/.test(val)) score += 1;
+    if (/[^A-Za-z0-9]/.test(val) || val.length >= 12) score += 1;
+
+    const widths = ["0%", "28%", "55%", "80%", "100%"];
+    const colors = ["#cbd5e1", "#dc2626", "#d97706", "#0d9488", "#0d7a69"];
+    const labels = ["Min 8 characters", "Too short / weak", "Fair password", "Strong password", "Excellent password"];
+    pwBar.style.inlineSize = val.length === 0 ? "0%" : widths[score];
+    pwBar.style.backgroundColor = colors[score];
+    pwLabel.textContent = val.length === 0 ? labels[0] : labels[score];
+  });
+}
+
 function enterWorkspace(user) {
-  state.user = user;
-  authScreen.hidden = true;
-  appShell.hidden = false;
-  document.getElementById("user-initials").textContent = getInitials(user.full_name);
-  document.getElementById("user-display-name").textContent = user.full_name || "Operator";
-  document.getElementById("user-display-sub").textContent = `${user.role || "Ops"} · ${user.hub || "Gurugram"}`;
+  runWithViewTransition(() => {
+    state.user = user;
+    authScreen.hidden = true;
+    appShell.hidden = false;
+    document.getElementById("user-initials").textContent = getInitials(user.full_name);
+    document.getElementById("user-display-name").textContent = user.full_name || "Operator";
+    document.getElementById("user-display-sub").textContent = `${user.role || "Ops"} · ${user.hub || "Gurugram"}`;
+  }, document.getElementById("view-title"));
   loadInitialWorkspace().catch((err) => console.error(err));
 }
 
@@ -89,7 +134,7 @@ function exitWorkspace() {
   state.user = null;
   appShell.hidden = true;
   authScreen.hidden = false;
-  setAuthMode("signin");
+  setAuthMode("signin", false);
 }
 
 loginForm.addEventListener("submit", async (e) => {
@@ -157,7 +202,7 @@ document.querySelectorAll(".demo-login-btn").forEach((btn) => {
 
 document.getElementById("btn-logout").addEventListener("click", async () => {
   await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-  exitWorkspace();
+  runWithViewTransition(() => exitWorkspace(), document.getElementById("login-email"));
 });
 
 // ---------- NAVIGATION & SIDEBAR ----------
@@ -167,19 +212,23 @@ const mobileMount = document.getElementById("mobile-nav-mount");
 const desktopNav = document.querySelector(".sidebar-nav");
 
 function switchView(viewId) {
-  state.activeView = viewId;
-  document.querySelectorAll(".app-view").forEach((v) => {
-    v.hidden = v.id !== viewId;
-  });
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    if (btn.dataset.view === viewId) btn.setAttribute("aria-current", "page");
-    else btn.removeAttribute("aria-current");
-  });
-  const meta = VIEW_META[viewId] || VIEW_META["view-inbox"];
-  document.getElementById("view-title").textContent = meta.title;
-  document.getElementById("view-subtitle").textContent = meta.subtitle;
+  const apply = () => {
+    state.activeView = viewId;
+    document.querySelectorAll(".app-view").forEach((v) => {
+      v.hidden = v.id !== viewId;
+    });
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      if (btn.dataset.view === viewId) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+    const meta = VIEW_META[viewId] || VIEW_META["view-inbox"];
+    document.getElementById("view-title").textContent = meta.title;
+    document.getElementById("view-subtitle").textContent = meta.subtitle;
+  };
 
   if (mobileDrawer.open) mobileDrawer.close();
+  runWithViewTransition(apply, document.getElementById("view-title"));
+
   if (viewId === "view-overview" && state.metrics) renderOverview(state.metrics);
   if (viewId === "view-brands" && state.brands.length === 0) loadBrands();
   if (viewId === "view-whatsapp") renderWhatsAppChannelList();
@@ -232,9 +281,9 @@ function renderOverview(m) {
   document.getElementById("kpi-open-sub").textContent = `${m.open_count} waiting reply · ${m.awaiting_confirmation_count} confirming`;
   document.getElementById("kpi-rescued").textContent = `${m.rescued_pct}%`;
   document.getElementById("kpi-rescued-sub").textContent = `${m.rescued_count} rescued via chat or IVR`;
-  document.getElementById("kpi-ttr").textContent = `${m.median_time_to_resolve_sec}s`;
-  document.getElementById("kpi-resolved-sub").textContent = `${m.resolved_pct}% closed · Avg ${m.avg_time_to_resolve_sec}s`;
-  document.getElementById("kpi-savings").textContent = `₹${Math.round(m.net_savings_inr).toLocaleString("en-IN")}`;
+  document.getElementById("kpi-ttr").textContent = formatDuration(m.median_time_to_resolve_sec);
+  document.getElementById("kpi-resolved-sub").textContent = `${m.resolved_pct}% closed · Avg ${formatDuration(m.avg_time_to_resolve_sec)}`;
+  document.getElementById("kpi-savings").textContent = formatSignedInr(m.net_savings_inr);
   document.getElementById("kpi-cost-sub").textContent = `₹${m.avg_cost_per_rescued_inr} cost / rescue vs ₹${m.assumed_rto_cost_inr} RTO`;
 
   updateOverviewRing(m.rescued_pct);
@@ -310,7 +359,7 @@ function renderQueueList() {
   document.getElementById("queue-count").textContent = `${state.conversations.length} deliveries`;
 
   if (state.conversations.length === 0) {
-    listEl.innerHTML = '<div class="empty-list-msg">No matching deliveries. Try clearing filters or loading sample deliveries.</div>';
+    listEl.innerHTML = '<div class="empty-list-msg">No matching deliveries. Clear filters or load sample deliveries.</div>';
     return;
   }
 
@@ -349,7 +398,7 @@ function renderWhatsAppChannelList() {
   const listEl = document.getElementById("wa-thread-list");
   if (!listEl) return;
   if (state.conversations.length === 0) {
-    listEl.innerHTML = '<div class="empty-list-msg">Start a simulated chat above to test the WhatsApp channel.</div>';
+    listEl.innerHTML = '<div class="empty-list-msg">Launch a simulated thread above to test the WhatsApp channel.</div>';
     return;
   }
   listEl.innerHTML = state.conversations
@@ -392,7 +441,8 @@ async function selectConversation(convId, syncTms = false) {
 }
 
 function buildMessagesHtml(messages) {
-  return (messages || [])
+  const datePill = '<div class="stream-date-pill">Today · COD Recovery Outreach</div>';
+  const bubbles = (messages || [])
     .map((m) => {
       const cls =
         m.sender === "customer"
@@ -404,14 +454,16 @@ function buildMessagesHtml(messages) {
           : "msg-agent";
       const who =
         m.sender === "customer" ? "Customer" : m.sender === "ops" ? "Support Specialist" : m.sender === "voice" ? "Automated Call" : "Dellivery Assistant";
+      const ticks = m.sender === "customer" ? "" : DOUBLE_CHECK_SVG;
       return `
         <div class="msg-bubble ${cls}" lang="${esc(m.language === "hi" || m.language === "ta" ? m.language : "en")}">
           ${esc(m.text)}
-          <span class="msg-meta">${esc(who)} · ${esc(formatTime(m.created_at))}</span>
+          <span class="msg-meta">${esc(who)} · ${esc(formatTime(m.created_at))} ${ticks}</span>
         </div>
       `;
     })
     .join("");
+  return datePill + bubbles;
 }
 
 function renderInboxDetail(detail) {
@@ -455,11 +507,11 @@ function renderInboxDetail(detail) {
     <dt>Issue</dt><dd>${esc(humanIssue(c.reason_code))}</dd>
     <dt>Brand</dt><dd>${esc(c.brand)}</dd>
     <dt>Items</dt><dd>${esc(itemSummary)}</dd>
-    <dt>Amount</dt><dd>₹${Math.round(c.cod_amount || 0)} (${esc(c.payment_mode)})</dd>
+    <dt>Payment</dt><dd>₹${Math.round(c.cod_amount || 0)} · ${esc(humanPayment(c.payment_mode))}</dd>
     <dt>Address</dt><dd>${esc(c.address_line1 || "—")}</dd>
     <dt>Pincode</dt><dd class="mono-num">${esc(c.pincode || "—")} ${c.pincode ? '<button type="button" id="btn-inline-pin-verify" class="inline-verify-btn">Check</button>' : ""}</dd>
     <dt>Waybill</dt><dd class="mono-num">${esc(c.awb)}</dd>
-    <dt>Cost</dt><dd class="mono-num">₹${(c.cost_inr || 0).toFixed(2)}</dd>
+    <dt>Outreach</dt><dd class="mono-num">₹${(c.cost_inr || 0).toFixed(2)}</dd>
   `;
 
   const inlinePinBtn = document.getElementById("btn-inline-pin-verify");
@@ -587,7 +639,7 @@ document.querySelectorAll("[data-compose-mode]").forEach((btn) => {
     quickWrap.hidden = state.composeMode !== "customer";
     composerInput.placeholder =
       state.composeMode === "customer"
-        ? "Write as the customer (English, Hinglish, हिन्दी, தமிழ்) or click a sample reply above…"
+        ? "Write as the customer (English, Hinglish, हिन्दी, தமிழ்) or tap a sample reply above…"
         : "Write a helpful message to the customer (switches thread to human takeover)…";
     composerInput.focus();
   });
@@ -596,6 +648,7 @@ document.querySelectorAll("[data-compose-mode]").forEach((btn) => {
 async function sendCustomerMessage(text) {
   if (!state.selectedId) return;
   const typingRow = document.getElementById("inbox-typing");
+  state.pendingChatRequests += 1;
   typingRow.hidden = false;
   try {
     await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/customer-message`, {
@@ -604,7 +657,10 @@ async function sendCustomerMessage(text) {
     });
     await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
   } finally {
-    typingRow.hidden = true;
+    state.pendingChatRequests = Math.max(0, state.pendingChatRequests - 1);
+    if (state.pendingChatRequests === 0) {
+      typingRow.hidden = true;
+    }
   }
 }
 
@@ -739,6 +795,16 @@ document.getElementById("btn-toggle-wa-state").addEventListener("click", (e) => 
 
 // ---------- BRAND RULES ----------
 
+function buildSampleToneMessage(brand, tone) {
+  if (tone === "youthful") {
+    return `Hey! Your ${brand} COD order missed drop-off today — no worries! Want us to re-attempt tomorrow morning or send a quick UPI link?`;
+  }
+  if (tone === "formal") {
+    return `Greetings from ${brand} Dispatch Desk. Your cash-on-delivery shipment could not be completed. Kindly reply with your preferred delivery slot.`;
+  }
+  return `Hi there! Your ${brand} parcel couldn't be delivered today. Tell us a convenient slot (morning or evening) or ask for an instant UPI link.`;
+}
+
 async function loadBrands() {
   const data = await apiFetch("/api/brands");
   state.brands = data.brands || [];
@@ -755,10 +821,14 @@ function renderBrandList() {
     .map((b) => {
       const cur = b.brand === state.selectedBrand ? 'aria-current="true"' : "";
       const avClass = avatarColorClass(b.brand);
+      const langCount = (b.languages || []).length;
       return `
         <button type="button" class="brand-nav-btn" data-brand="${esc(b.brand)}" ${cur}>
           <span class="avatar-circle ${avClass}" aria-hidden="true">${esc(getInitials(b.brand))}</span>
-          <span>${esc(b.brand)}</span>
+          <span class="brand-nav-meta">
+            <span>${esc(b.brand)}</span>
+            <span class="brand-nav-sub">${langCount} languages · ${b.voice_fallback_enabled ? "Voice IVR on" : "Chat only"}</span>
+          </span>
         </button>
       `;
     })
@@ -788,13 +858,13 @@ function renderBrandEditor() {
   const actionsHtml = Object.entries(actionLabels)
     .map(([act, lbl]) => {
       const chk = (b.allowed_actions || []).includes(act) ? "checked" : "";
-      return `<label><input type="checkbox" name="act" value="${act}" ${chk}> ${lbl}</label>`;
+      return `<label class="check-pill"><input type="checkbox" class="checkbox-custom" name="act" value="${act}" ${chk}><span>${lbl}</span></label>`;
     })
     .join("");
   const langsHtml = ["en", "hinglish", "hi", "ta"]
     .map((l) => {
       const chk = (b.languages || []).includes(l) ? "checked" : "";
-      return `<label><input type="checkbox" name="lang" value="${l}" ${chk}> ${humanLang(l)}</label>`;
+      return `<label class="check-pill"><input type="checkbox" class="checkbox-custom" name="lang" value="${l}" ${chk}><span>${humanLang(l)}</span></label>`;
     })
     .join("");
 
@@ -809,7 +879,7 @@ function renderBrandEditor() {
       </div>
       <div class="form-field">
         <label for="brand-tone">Assistant tone of voice</label>
-        <select id="brand-tone" name="tone">
+        <select id="brand-tone" name="tone" class="branded-select">
           <option value="friendly" ${b.tone === "friendly" ? "selected" : ""}>Friendly &amp; reassuring</option>
           <option value="youthful" ${b.tone === "youthful" ? "selected" : ""}>Casual &amp; youthful</option>
           <option value="formal" ${b.tone === "formal" ? "selected" : ""}>Crisp &amp; formal</option>
@@ -817,20 +887,39 @@ function renderBrandEditor() {
       </div>
       <div class="form-field">
         <span class="label-row"><strong>Permitted customer actions</strong></span>
-        <div class="check-row">${actionsHtml}</div>
+        <div class="check-pills-grid">${actionsHtml}</div>
       </div>
       <div class="form-field">
         <span class="label-row"><strong>Supported customer languages</strong></span>
-        <div class="check-row">${langsHtml}</div>
+        <div class="check-pills-grid">${langsHtml}</div>
       </div>
-      <label class="inline-check">
-        <input type="checkbox" name="voice" ${b.voice_fallback_enabled ? "checked" : ""}> Place an automated voice call if customer does not reply to chat
+      <label class="switch-row">
+        <span>
+          <strong>Automated voice IVR fallback</strong>
+          <span>Place an automated outbound voice call if a shopper does not reply in chat</span>
+        </span>
+        <input type="checkbox" switch class="toggle-switch" name="voice" ${b.voice_fallback_enabled ? "checked" : ""}>
       </label>
+
+      <div class="brand-preview-panel">
+        <div class="brand-preview-head">
+          <span>Live Customer Greeting Preview</span>
+          <span id="brand-preview-tone-tag">${esc(b.tone || "friendly")}</span>
+        </div>
+        <div id="brand-live-preview" class="brand-preview-bubble">${esc(buildSampleToneMessage(b.brand, b.tone))}</div>
+      </div>
+
       <div>
         <button type="submit" class="btn btn-brand">Save brand preferences</button>
       </div>
     </form>
   `;
+
+  const toneSel = document.getElementById("brand-tone");
+  toneSel.addEventListener("change", () => {
+    document.getElementById("brand-live-preview").textContent = buildSampleToneMessage(b.brand, toneSel.value);
+    document.getElementById("brand-preview-tone-tag").textContent = toneSel.value;
+  });
 
   document.getElementById("brand-edit-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -845,6 +934,7 @@ function renderBrandEditor() {
     });
     const idx = state.brands.findIndex((x) => x.brand === b.brand);
     if (idx >= 0) state.brands[idx] = updated.brand_config;
+    renderBrandList();
     const badge = document.getElementById("brand-saved-msg");
     badge.hidden = false;
     showToast(`Saved rules for ${b.brand}`);
@@ -862,10 +952,38 @@ document.getElementById("btn-run-eval").addEventListener("click", async () => {
   const rep = await apiFetch("/api/eval/summary?refresh=true");
 
   const actionRows = Object.entries(rep.by_action || {})
-    .map(([a, s]) => `<tr><td>${esc(a)}</td><td class="mono-num">${s.passed} / ${s.total}</td><td class="mono-num">${Math.round((s.passed / s.total) * 100)}%</td></tr>`)
+    .map(([a, s]) => {
+      const pct = s.total ? Math.round((s.passed / s.total) * 100) : 0;
+      return `
+        <tr>
+          <td><strong>${esc(humanEvalAction(a))}</strong></td>
+          <td>
+            <div class="eval-bar-cell">
+              <span class="micro-bar" aria-hidden="true"><span class="micro-bar-fill" style="inline-size:${pct}%"></span></span>
+              <span class="mono-num">${s.passed} / ${s.total}</span>
+            </div>
+          </td>
+          <td class="mono-num">${pct}%</td>
+        </tr>
+      `;
+    })
     .join("");
   const langRows = Object.entries(rep.by_language || {})
-    .map(([l, s]) => `<tr><td>${esc(humanLang(l))}</td><td class="mono-num">${s.passed} / ${s.total}</td><td class="mono-num">${Math.round((s.passed / s.total) * 100)}%</td></tr>`)
+    .map(([l, s]) => {
+      const pct = s.total ? Math.round((s.passed / s.total) * 100) : 0;
+      return `
+        <tr>
+          <td><strong>${esc(humanLang(l))}</strong></td>
+          <td>
+            <div class="eval-bar-cell">
+              <span class="micro-bar" aria-hidden="true"><span class="micro-bar-fill" style="inline-size:${pct}%"></span></span>
+              <span class="mono-num">${s.passed} / ${s.total}</span>
+            </div>
+          </td>
+          <td class="mono-num">${pct}%</td>
+        </tr>
+      `;
+    })
     .join("");
 
   box.innerHTML = `
@@ -885,18 +1003,47 @@ document.getElementById("btn-run-eval").addEventListener("click", async () => {
 
 const pincodeForm = document.getElementById("pincode-form");
 const pincodeInput = document.getElementById("pincode-input");
+
+async function checkPincode(rawPin) {
+  const resultEl = document.getElementById("pincode-result");
+  const clean = (rawPin || "").trim();
+  if (!/^\d{6}$/.test(clean)) {
+    resultEl.className = "pincode-box mt-sm is-invalid";
+    resultEl.innerHTML = `
+      <strong class="mono-num">Pincode ${esc(clean || "—")}</strong> ·
+      <span class="badge badge-rto">Invalid 6-digit format</span>
+      <div class="muted-xs mt-sm">Indian postal pincodes must be exactly 6 numeric digits.</div>
+    `;
+    return;
+  }
+  const res = await apiFetch(`/api/pincodes/${encodeURIComponent(clean)}`);
+  const sourceLabel =
+    res.source === "local_format_validator"
+      ? "Local 6-digit PIN format check"
+      : res.source === "tms_sandbox"
+      ? "Live TMS serviceability registry"
+      : res.source;
+  resultEl.className = `pincode-box mt-sm ${res.serviceable ? "is-valid" : "is-invalid"}`;
+  resultEl.innerHTML = `
+    <strong class="mono-num">Pincode ${esc(res.pincode)}</strong> ·
+    ${res.serviceable ? '<span class="badge badge-resolved">Delivery available</span>' : '<span class="badge badge-rto">Not serviceable / blocked</span>'}
+    <div class="muted-xs mt-sm">Valid format: ${res.valid ? "Yes" : "No"} · Verification source: ${esc(sourceLabel)}</div>
+  `;
+}
+
 pincodeForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!pincodeInput.checkValidity()) {
     pincodeInput.focus();
-    return;
   }
-  const res = await apiFetch(`/api/pincodes/${encodeURIComponent(pincodeInput.value.trim())}`);
-  document.getElementById("pincode-result").innerHTML = `
-    <strong class="mono-num">Pincode ${esc(res.pincode)}</strong> ·
-    ${res.serviceable ? '<span class="badge badge-resolved">Delivery available</span>' : '<span class="badge badge-rto">Not serviceable / invalid</span>'}
-    <div class="muted-xs mt-sm">Valid 6-digit format: ${esc(res.valid)} · Source: ${esc(res.source)}</div>
-  `;
+  await checkPincode(pincodeInput.value);
+});
+
+document.querySelectorAll(".pin-sample-chip").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    pincodeInput.value = btn.dataset.pin;
+    await checkPincode(btn.dataset.pin);
+  });
 });
 
 // ---------- TMS SANDBOX DIALOG ----------
