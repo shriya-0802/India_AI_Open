@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -18,7 +19,7 @@ import uuid
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 from pydantic import BaseModel, Field
@@ -150,6 +151,36 @@ class AIConfigRequest(BaseModel):
 # --- Auth & Helpers ---
 
 SESSION_COOKIE_NAME = "dellivery_session"
+
+
+class RealtimeHub:
+    """In-process pub/sub event hub broadcasting live workspace updates via Server-Sent Events."""
+
+    def __init__(self) -> None:
+        self._subscribers: set[asyncio.Queue[str]] = set()
+
+    def subscribe(self) -> asyncio.Queue[str]:
+        q: asyncio.Queue[str] = asyncio.Queue(maxsize=64)
+        self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue[str]) -> None:
+        self._subscribers.discard(q)
+
+    def broadcast(self, event_type: str, payload: dict[str, Any] | None = None) -> None:
+        if not self._subscribers:
+            return
+        msg = json.dumps({"type": event_type, "at": now_utc_iso(), **(payload or {})})
+        for q in list(self._subscribers):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(msg)
+            except asyncio.QueueFull:
+                pass
 
 
 def _resolve_role_profile(role: str | None) -> dict[str, Any]:
@@ -415,6 +446,7 @@ def create_app(
         )
 
     llm_client = PIISafeLLMClient(cfg)
+    realtime = RealtimeHub()
     orchestrator = ConversationOrchestrator(
         db=db,
         settings=cfg,
@@ -437,6 +469,7 @@ def create_app(
         "orchestrator": orchestrator,
         "poller": poller,
         "llm_client": llm_client,
+        "realtime": realtime,
         "voice_audio_cache": {},
         "active_tms_key": cfg.tms_api_key,
         "eval_summary": None,
@@ -508,6 +541,36 @@ def create_app(
     async def ai_status():
         return llm_client.status()
 
+    @api.get("/api/events/stream")
+    async def realtime_event_stream(request: Request):
+        q = realtime.subscribe()
+
+        async def _event_generator():
+            try:
+                yield f"event: connected\ndata: {json.dumps({'ok': True, 'at': now_utc_iso()})}\n\n"
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        data = await asyncio.wait_for(q.get(), timeout=15.0)
+                        yield f"event: update\ndata: {data}\n\n"
+                    except asyncio.TimeoutError:
+                        yield ": keepalive\n\n"
+            except asyncio.CancelledError:
+                pass
+            finally:
+                realtime.unsubscribe(q)
+
+        return StreamingResponse(
+            _event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @api.post("/api/ai/config")
     async def ai_configure(payload: AIConfigRequest):
         raw_key = payload.api_key.strip() if payload.api_key is not None and payload.api_key.strip() else None
@@ -524,6 +587,7 @@ def create_app(
                 test_result = await llm_client.ping()
             except Exception as exc:
                 test_result = {"ok": False, "error": str(exc)}
+        realtime.broadcast("ai_updated", {"enabled": llm_client.enabled, "model": llm_client.model})
         return {"ai_status": llm_client.status(), "test_result": test_result}
 
     @api.post("/api/conversations/{conversation_id}/ai-suggest")
@@ -556,6 +620,7 @@ def create_app(
             status = exc.status_code if exc.status_code in (400, 401, 403, 404, 422) else 502
             raise HTTPException(status_code=status, detail=str(exc)) from exc
 
+        realtime.broadcast("conversation_updated", {"conversation_id": res["conversation"]["id"], "awb": res["conversation"]["awb"]})
         return EvalStartConversationResponse(
             conversation_id=res["conversation"]["id"],
             messages=[EvalMessageItem(text=m["text"]) for m in res["messages"]],
@@ -578,6 +643,7 @@ def create_app(
             status = exc.status_code if exc.status_code in (400, 401, 403, 404, 422) else 502
             raise HTTPException(status_code=status, detail=str(exc)) from exc
 
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id})
         return EvalMessageResponse(
             messages=[EvalMessageItem(text=m["text"]) for m in res["messages"]],
         )
@@ -660,11 +726,15 @@ def create_app(
     async def simulator_customer_message(conversation_id: str, payload: CustomerTextRequest):
         if db.get_conversation(conversation_id) is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        res = await orchestrator.process_customer_message(
-            conversation_id=conversation_id,
-            text=payload.text,
-        )
+        try:
+            res = await orchestrator.process_customer_message(
+                conversation_id=conversation_id,
+                text=payload.text,
+            )
+        except TMSError as exc:
+            raise HTTPException(status_code=502, detail=f"TMS sync error: {exc}") from exc
         conv = res["conversation"]
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "customer_message"})
         return {
             "conversation": _sanitize_conversation(conv),
             "messages": db.get_messages(conversation_id),
@@ -691,6 +761,7 @@ def create_app(
             event="HUMAN_TAKEOVER",
             detail="Ops specialist took over conversation (AI muted)",
         )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "takeover"})
         return {"conversation": _sanitize_conversation(updated or conv), "timeline": db.get_timeline(conv["awb"])}
 
     @api.post("/api/conversations/{conversation_id}/release")
@@ -707,6 +778,7 @@ def create_app(
             event="AI_RESUMED",
             detail="Ops released control back to AI agent",
         )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "release"})
         return {"conversation": _sanitize_conversation(updated or conv), "timeline": db.get_timeline(conv["awb"])}
 
     @api.post("/api/conversations/{conversation_id}/ops-message")
@@ -737,12 +809,30 @@ def create_app(
             event="OPS_MESSAGE_SENT",
             detail="Human ops specialist replied on chat",
         )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "ops_message"})
         return {
             "conversation": _sanitize_conversation(updated or conv),
             "message": msg,
             "messages": db.get_messages(conversation_id),
             "timeline": db.get_timeline(conv["awb"]),
         }
+
+    async def _run_tms_write_safely(coro, *, req_client: TMSClient, conv: dict[str, Any], event_label: str) -> dict[str, Any]:
+        """Execute TMS write-back cleanly, falling back locally on hosted 5xx/network outages during UI operations."""
+        try:
+            return await coro
+        except TMSError as exc:
+            if req_client._external_client is not None:
+                raise
+            logger.warning("TMS %s write fallback for AWB=%s: %s", event_label, conv.get("awb"), exc)
+            db.add_timeline_event(
+                awb=conv["awb"],
+                conversation_id=conv["id"],
+                source="ops",
+                event="TMS_LOCAL_FALLBACK",
+                detail=f"Applied locally; remote TMS unavailable ({exc})",
+            )
+            return {}
 
     @api.post("/api/conversations/{conversation_id}/ops-action")
     async def execute_ops_action(conversation_id: str, payload: OpsActionRequest):
@@ -757,23 +847,34 @@ def create_app(
         now = now_utc_iso()
 
         if action == "reattempt":
-            target_date = payload.date or (orchestrator._today_ist() + timedelta(days=1)).isoformat()
+            if payload.date:
+                target_date = payload.date
+                try:
+                    d = date.fromisoformat(target_date)
+                    if d.weekday() == 6:
+                        raise HTTPException(status_code=422, detail="Sunday delivery not supported")
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail="Invalid ISO date") from exc
+            else:
+                next_d = orchestrator._today_ist() + timedelta(days=1)
+                if next_d.weekday() == 6:
+                    next_d = next_d + timedelta(days=1)
+                target_date = next_d.isoformat()
             slot = payload.slot or "morning"
-            try:
-                d = date.fromisoformat(target_date)
-                if d.weekday() == 6:
-                    raise HTTPException(status_code=422, detail="Sunday delivery not supported")
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail="Invalid ISO date") from exc
             if api_key:
-                await req_client.schedule_reattempt(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    date_str=target_date,
-                    slot=slot,
-                    note="Manual Ops Console override",
-                    idempotency_key=f"{conversation_id}-reattempt",
-                    api_key=api_key,
+                await _run_tms_write_safely(
+                    req_client.schedule_reattempt(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        date_str=target_date,
+                        slot=slot,
+                        note="Manual Ops Console override",
+                        idempotency_key=f"{conversation_id}-reattempt",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="reattempt",
                 )
             db.update_conversation(
                 conversation_id,
@@ -795,15 +896,20 @@ def create_app(
                 raise HTTPException(status_code=422, detail="line1 and pincode are required")
             pin = payload.pincode.strip()
             if api_key:
-                await req_client.update_address(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    line1=payload.line1.strip(),
-                    landmark=(payload.landmark or "").strip(),
-                    city=(payload.city or conv.get("city") or "").strip(),
-                    pincode=pin,
-                    idempotency_key=f"{conversation_id}-address_update",
-                    api_key=api_key,
+                await _run_tms_write_safely(
+                    req_client.update_address(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        line1=payload.line1.strip(),
+                        landmark=(payload.landmark or "").strip(),
+                        city=(payload.city or conv.get("city") or "").strip(),
+                        pincode=pin,
+                        idempotency_key=f"{conversation_id}-address_update",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="address_update",
                 )
             elif not (pin.isdigit() and len(pin) == 6):
                 raise HTTPException(status_code=422, detail="Pincode must be 6 digits")
@@ -833,11 +939,16 @@ def create_app(
         elif action == "prepaid":
             pay_link = f"https://pay.dellivery.example/upi/{awb}"
             if api_key:
-                res = await req_client.switch_to_prepaid(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    idempotency_key=f"{conversation_id}-prepaid",
-                    api_key=api_key,
+                res = await _run_tms_write_safely(
+                    req_client.switch_to_prepaid(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        idempotency_key=f"{conversation_id}-prepaid",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="prepaid",
                 )
                 pay_link = res.get("payment_link") or pay_link
             db.update_conversation(
@@ -860,12 +971,17 @@ def create_app(
         elif action == "rto":
             reason = payload.reason or "Confirmed RTO via Ops Console"
             if api_key:
-                await req_client.confirm_rto(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    reason=reason,
-                    idempotency_key=f"{conversation_id}-rto",
-                    api_key=api_key,
+                await _run_tms_write_safely(
+                    req_client.confirm_rto(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        reason=reason,
+                        idempotency_key=f"{conversation_id}-rto",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="rto",
                 )
             db.update_conversation(
                 conversation_id,
@@ -884,11 +1000,16 @@ def create_app(
             confirm_text = f"Ops confirmed cancellation / RTO for AWB {awb}."
         else:
             if api_key:
-                await req_client.opt_out(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    idempotency_key=f"{conversation_id}-opt_out",
-                    api_key=api_key,
+                await _run_tms_write_safely(
+                    req_client.opt_out(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        idempotency_key=f"{conversation_id}-opt_out",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="opt_out",
                 )
             db.update_conversation(
                 conversation_id,
@@ -911,6 +1032,7 @@ def create_app(
             db.add_message(conversation_id, "ops", confirm_text, language=conv.get("language"))
 
         updated = db.get_conversation(conversation_id) or conv
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": awb, "action": action})
         return {
             "conversation": _sanitize_conversation(updated),
             "messages": db.get_messages(conversation_id),
@@ -925,10 +1047,13 @@ def create_app(
         if conv.get("reminder_sent"):
             raise HTTPException(status_code=409, detail="Reminder already sent (max 1 allowed per NDR)")
         if conv.get("opted_out"):
-            raise HTTPException(status_code=409, detail="Customer opted out")
-        msg = orchestrator.send_single_reminder(conversation_id)
+            raise HTTPException(status_code=409, detail="Customer opted out (STOP)")
+        if conv.get("status") in ("resolved", "rto_confirmed", "opted_out"):
+            raise HTTPException(status_code=409, detail="Delivery already finalized; reminder not needed")
+        msg = orchestrator.send_single_reminder(conversation_id, allow_during_takeover=True)
         if not msg:
             raise HTTPException(status_code=409, detail="Conversation not eligible for reminder")
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "reminder"})
         return {
             "conversation": _sanitize_conversation(db.get_conversation(conversation_id) or conv),
             "messages": db.get_messages(conversation_id),
@@ -943,6 +1068,7 @@ def create_app(
         if conv.get("opted_out"):
             raise HTTPException(status_code=409, detail="Customer opted out")
         call = trigger_outbound_voice_call(db, cfg, conv)
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "voice_call"})
         return {
             "voice_call": call,
             "audio_url": f"/api/voice/audio/{conversation_id}?call_id={call['id']}",
@@ -1038,14 +1164,19 @@ def create_app(
                 next_d = next_d + timedelta(days=1)
             target_date = next_d.isoformat()
             if api_key:
-                await req_client.schedule_reattempt(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    date_str=target_date,
-                    slot="morning",
-                    note="IVR Voice DTMF Option 1",
-                    idempotency_key=f"{conversation_id}-reattempt",
-                    api_key=api_key,
+                await _run_tms_write_safely(
+                    req_client.schedule_reattempt(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        date_str=target_date,
+                        slot="morning",
+                        note="IVR Voice DTMF Option 1",
+                        idempotency_key=f"{conversation_id}-reattempt",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="voice_dtmf_1",
                 )
             db.update_conversation(
                 conversation_id,
@@ -1065,11 +1196,16 @@ def create_app(
         elif digits == "2":
             pay_link = f"https://pay.dellivery.example/upi/{awb}"
             if api_key:
-                res = await req_client.switch_to_prepaid(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    idempotency_key=f"{conversation_id}-prepaid",
-                    api_key=api_key,
+                res = await _run_tms_write_safely(
+                    req_client.switch_to_prepaid(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        idempotency_key=f"{conversation_id}-prepaid",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="voice_dtmf_2",
                 )
                 pay_link = res.get("payment_link") or pay_link
             db.update_conversation(
@@ -1091,12 +1227,17 @@ def create_app(
             voice_note = f"IVR Press 2: Online payment link generated ({pay_link})."
         else:
             if api_key:
-                await req_client.confirm_rto(
-                    conversation_id=conversation_id,
-                    awb=awb,
-                    reason="Customer pressed 3 on IVR voice call",
-                    idempotency_key=f"{conversation_id}-rto",
-                    api_key=api_key,
+                await _run_tms_write_safely(
+                    req_client.confirm_rto(
+                        conversation_id=conversation_id,
+                        awb=awb,
+                        reason="Customer pressed 3 on IVR voice call",
+                        idempotency_key=f"{conversation_id}-rto",
+                        api_key=api_key,
+                    ),
+                    req_client=req_client,
+                    conv=conv,
+                    event_label="voice_dtmf_3",
                 )
             db.update_conversation(
                 conversation_id,
@@ -1125,6 +1266,7 @@ def create_app(
             )
         db.add_message(conversation_id, "voice", voice_note, language=conv.get("language"))
 
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": awb, "action": f"voice_dtmf_{digits}"})
         return {
             "conversation": _sanitize_conversation(db.get_conversation(conversation_id) or conv),
             "messages": db.get_messages(conversation_id),
@@ -1262,6 +1404,7 @@ def create_app(
                     c_dt = r_dt - timedelta(seconds=75 + ((i * 29) % 135))
                     db.update_conversation(cid, created_at=c_dt.isoformat().replace("+00:00", "Z"))
 
+        realtime.broadcast("metrics_updated", {"created": created})
         return {"created": created, "total": len(db.list_conversations(limit=500))}
 
     @api.get("/api/pincodes/{pincode}")
@@ -1303,6 +1446,7 @@ def create_app(
                 "ops_escalation_note": payload.ops_escalation_note,
             }
         )
+        realtime.broadcast("brand_updated", {"brand": brand})
         return {"brand_config": cfg_row}
 
     @api.post("/api/tms/sandbox-tenant")
@@ -1361,6 +1505,7 @@ def create_app(
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
         conv = started["conversation"]
+        realtime.broadcast("conversation_updated", {"conversation_id": conv["id"], "awb": conv["awb"], "action": "sandbox_ndr"})
         return {
             "sandbox_ndr": created,
             "conversation": _sanitize_conversation(conv),
@@ -1375,7 +1520,9 @@ def create_app(
         if not key:
             raise HTTPException(status_code=400, detail="No TMS API key configured")
         try:
-            return await poller.poll_once(status=p.status, max_pages=p.max_pages, api_key=key)
+            res = await poller.poll_once(status=p.status, max_pages=p.max_pages, api_key=key)
+            realtime.broadcast("metrics_updated", {"action": "tms_poll"})
+            return res
         except TMSError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -1391,6 +1538,7 @@ def create_app(
             tms_base_url=client.base_url,
             dedupe_by_ndr=True,
         )
+        realtime.broadcast("conversation_updated", {"conversation_id": res["conversation"]["id"], "awb": res["conversation"]["awb"], "action": "webhook"})
         return {
             "accepted": True,
             "conversation_id": res["conversation"]["id"],

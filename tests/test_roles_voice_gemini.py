@@ -147,3 +147,73 @@ def test_gemini_config_resolution_and_runtime_api():
             assert len(sug.json()["suggestion"]) > 10
 
     asyncio.run(_run())
+
+
+def test_saturday_quick_actions_manual_reminder_and_realtime_stream():
+    async def _run():
+        saturday = date(2026, 12, 26)  # Tomorrow (Dec 27) is Sunday -> must skip to Monday Dec 28
+        sandbox = MockTMSSandbox(today_ist=saturday)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRSAT1",
+                "awb": "DLVSAT01",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "customer": {"name": "Rohan", "phone": "9811122233", "preferred_language": "hinglish"},
+                "address": {"line1": "10 MG Road", "city": "Bengaluru", "pincode": "560001"},
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: saturday)
+        realtime_q = app.state.ctx["realtime"].subscribe()
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                r = await client.post("/api/eval/conversations", json={"awb": "DLVSAT01", "tms_api_key": "k"})
+                cid = r.json()["conversation_id"]
+                assert not realtime_q.empty()
+                _ = realtime_q.get_nowait()
+
+                # Human takeover active, manual Reminder still allowed once, 2nd fails cleanly with 409
+                await client.post(f"/api/conversations/{cid}/takeover")
+                _ = realtime_q.get_nowait()
+
+                r_rem1 = await client.post(f"/api/conversations/{cid}/reminder")
+                assert r_rem1.status_code == 200
+                assert r_rem1.json()["conversation"]["reminder_sent"] is True
+                assert "reminder" in realtime_q.get_nowait()
+
+                r_rem2 = await client.post(f"/api/conversations/{cid}/reminder")
+                assert r_rem2.status_code == 409
+
+                # Quick resolution on Saturday skips Sunday cleanly -> Monday 2026-12-28
+                r_re = await client.post(f"/api/conversations/{cid}/ops-action", json={"action": "reattempt"})
+                assert r_re.status_code == 200
+                assert r_re.json()["conversation"]["outcome_payload"]["date"] == "2026-12-28"
+                assert "reattempt" in realtime_q.get_nowait()
+
+                # Keypad 1/2/3 & UPI / RTO quick actions all succeed and emit realtime events
+                for act in ("prepaid", "rto"):
+                    ra = await client.post(f"/api/conversations/{cid}/ops-action", json={"action": act})
+                    assert ra.status_code == 200
+                    assert not realtime_q.empty()
+                    _ = realtime_q.get_nowait()
+
+                for digit in ("1", "2", "3"):
+                    rg = await client.post(f"/api/voice/gather/{cid}", json={"digits": digit})
+                    assert rg.status_code == 200
+                    assert not realtime_q.empty()
+                    _ = realtime_q.get_nowait()
+        finally:
+            app.state.ctx["realtime"].unsubscribe(realtime_q)
+            await mock_http.aclose()
+
+    asyncio.run(_run())

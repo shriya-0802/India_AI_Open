@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=12">
+  <link rel="stylesheet" href="/static/styles.css?v=13">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -403,6 +403,7 @@
             <div class="header-kicker-row">
               <h1 id="view-title" tabindex="-1">Delivery Recovery Inbox</h1>
               <span class="live-lang-pill"><span class="pulse-dot" aria-hidden="true"></span>4 Languages Active</span>
+              <span class="live-lang-pill realtime-pill" id="realtime-pill"><span class="pulse-dot" aria-hidden="true"></span>Real-Time Sync</span>
             </div>
             <p id="view-subtitle">Help shoppers resolve missed COD deliveries in 4 languages with instant TMS sync</p>
           </div>
@@ -589,7 +590,7 @@
                 <h3>Quick Resolutions</h3>
                 <p class="help-xs">Confirm an outcome cleanly in one click:</p>
                 <div class="resolution-btns">
-                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="reattempt">Reschedule tomorrow morning</button>
+                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="reattempt">Schedule next working morning</button>
                   <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="prepaid">Switch to UPI online pay</button>
                   <button type="button" class="btn btn-sm btn-danger-soft ops-quick-action" data-action="rto">Mark as Return (RTO)</button>
                 </div>
@@ -1161,6 +1162,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=12"></script>
+  <script type="module" src="/static/app.js?v=13"></script>
 </body>
 </html>

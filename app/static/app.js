@@ -24,7 +24,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=12";
+} from "./js/api.js?v=13";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -35,7 +35,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=12";
+} from "./js/charts.js?v=13";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -56,6 +56,9 @@ const state = {
   pendingChatRequests: 0,
   aiStatus: null,
   audioBlobUrls: {},
+  realtimeSource: null,
+  realtimeTimer: null,
+  lastLocalMutationAt: 0,
 };
 
 // ---------- AUTHENTICATION ----------
@@ -245,6 +248,7 @@ function enterWorkspace(user) {
 }
 
 function exitWorkspace() {
+  disconnectRealtimeStream();
   state.user = null;
   state.selectedId = null;
   state.selectedDetail = null;
@@ -480,7 +484,19 @@ function getPortalScopedConversations() {
   return mine.length > 0 ? mine : state.conversations;
 }
 
-  // Fallback helper declaration fix handled below inside loadQueue
+function syncCustomerPortalKpis() {
+  const scopedCust = getPortalScopedConversations();
+  const custOpen = document.getElementById("cust-kpi-open");
+  const custRescued = document.getElementById("cust-kpi-rescued");
+  const custUpi = document.getElementById("cust-kpi-upi");
+  if (custOpen && custRescued && custUpi) {
+    custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
+    custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
+    custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
+  }
+  return scopedCust;
+}
+
 async function loadQueue() {
   const params = new URLSearchParams();
   const q = document.getElementById("filter-search").value.trim();
@@ -500,15 +516,7 @@ async function loadQueue() {
   renderQueueList();
   renderWhatsAppChannelList();
 
-  const scopedCust = getPortalScopedConversations();
-  const custOpen = document.getElementById("cust-kpi-open");
-  const custRescued = document.getElementById("cust-kpi-rescued");
-  const custUpi = document.getElementById("cust-kpi-upi");
-  if (custOpen && custRescued && custUpi) {
-    custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
-    custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
-    custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
-  }
+  const scopedCust = syncCustomerPortalKpis();
 
   const pickList = state.roleProfile?.key === "customer" ? scopedCust : state.conversations;
   if (!state.selectedId && pickList.length > 0) {
@@ -610,6 +618,15 @@ async function selectConversation(convId, syncTms = false) {
 
   const detail = await apiFetch(`/api/conversations/${encodeURIComponent(convId)}?sync_tms=${syncTms ? "true" : "false"}`);
   state.selectedDetail = detail;
+  if (detail?.conversation) {
+    const idx = state.conversations.findIndex((x) => x.id === convId);
+    if (idx >= 0) {
+      state.conversations[idx] = { ...state.conversations[idx], ...detail.conversation };
+      renderQueueList();
+      renderWhatsAppChannelList();
+      syncCustomerPortalKpis();
+    }
+  }
   renderInboxDetail(detail);
   renderWhatsAppView(detail);
 }
@@ -662,8 +679,20 @@ function renderInboxDetail(detail) {
 
   document.getElementById("btn-takeover").hidden = Boolean(c.human_takeover || c.opted_out);
   document.getElementById("btn-release").hidden = Boolean(!c.human_takeover || c.opted_out);
-  document.getElementById("btn-reminder").disabled = Boolean(c.reminder_sent || c.opted_out);
+  const remBtn = document.getElementById("btn-reminder");
+  const isFinal = ["resolved", "rto_confirmed", "opted_out"].includes(c.status);
+  remBtn.disabled = Boolean(c.reminder_sent || c.opted_out || isFinal);
+  remBtn.textContent = c.reminder_sent ? "Reminder sent (1/1)" : isFinal ? "Delivery finalized" : "Send reminder (1 max)";
   document.getElementById("btn-voice-call").disabled = Boolean(c.opted_out);
+
+  document.querySelectorAll(".ops-quick-action").forEach((btn) => {
+    const active = c.outcome_action === btn.dataset.action && ["resolved", "rto_confirmed"].includes(c.status);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const chosenDtmf = voice_calls?.[0]?.dtmf_choice || null;
+  document.querySelectorAll(".dtmf-btn, .portal-dtmf-btn").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(Boolean(chosenDtmf && btn.dataset.digit === String(chosenDtmf))));
+  });
 
   renderStageTracker(document.getElementById("stage-tracker-mount"), c, messages);
 
@@ -884,7 +913,10 @@ async function sendCustomerMessage(text) {
       method: "POST",
       body: JSON.stringify({ text }),
     });
+    state.lastLocalMutationAt = Date.now();
     await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+  } catch (err) {
+    showToast(err.message);
   } finally {
     state.pendingChatRequests = Math.max(0, state.pendingChatRequests - 1);
     if (state.pendingChatRequests === 0) {
@@ -905,39 +937,69 @@ composerForm.addEventListener("submit", async (e) => {
   composerInput.value = "";
   composerInput.style.blockSize = "";
 
-  if (state.composeMode === "customer") {
-    await sendCustomerMessage(text);
-  } else {
-    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-message`, {
-      method: "POST",
-      body: JSON.stringify({ text }),
-    });
-    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    showToast("Specialist reply sent");
+  try {
+    if (state.composeMode === "customer") {
+      await sendCustomerMessage(text);
+    } else {
+      await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-message`, {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      });
+      state.lastLocalMutationAt = Date.now();
+      await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+      showToast("Specialist reply sent");
+    }
+  } catch (err) {
+    showToast(err.message);
   }
 });
 
-document.getElementById("btn-takeover").addEventListener("click", async () => {
+document.getElementById("btn-takeover").addEventListener("click", async (e) => {
   if (!state.selectedId) return;
-  await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/takeover`, { method: "POST" });
-  await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  showToast("Human takeover enabled — automated replies paused");
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/takeover`, { method: "POST" });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+    showToast("Human takeover enabled — automated replies paused");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
-document.getElementById("btn-release").addEventListener("click", async () => {
+document.getElementById("btn-release").addEventListener("click", async (e) => {
   if (!state.selectedId) return;
-  await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/release`, { method: "POST" });
-  await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  showToast("Conversation handed back to assistant");
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/release`, { method: "POST" });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+    showToast("Conversation handed back to assistant");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
-document.getElementById("btn-reminder").addEventListener("click", async () => {
+document.getElementById("btn-reminder").addEventListener("click", async (e) => {
   if (!state.selectedId) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const prevText = btn.textContent;
+  btn.textContent = "Sending…";
   try {
     await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/reminder`, { method: "POST" });
+    state.lastLocalMutationAt = Date.now();
     await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    showToast("Sent 1 reminder message");
+    showToast("Sent 1 reminder message in real time");
   } catch (err) {
+    btn.disabled = false;
+    btn.textContent = prevText;
     showToast(err.message);
   }
 });
@@ -1075,19 +1137,34 @@ document.getElementById("btn-portal-play-voice")?.addEventListener("click", () =
   });
 });
 
-async function handleDtmfDigit(digit) {
+async function handleDtmfDigit(digit, triggerBtn = null) {
   if (!state.selectedId) return;
   playDtmfBeep(digit);
-  await apiFetch(`/api/voice/gather/${encodeURIComponent(state.selectedId)}`, {
-    method: "POST",
-    body: JSON.stringify({ digits: digit }),
-  });
-  await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  showToast(`Recorded keypad press ${digit} and updated delivery`);
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await apiFetch(`/api/voice/gather/${encodeURIComponent(state.selectedId)}`, {
+      method: "POST",
+      body: JSON.stringify({ digits: digit }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+    const act = res?.conversation?.outcome_action || "";
+    const msg =
+      digit === "1"
+        ? `Keypad 1 · Re-attempt scheduled (${res?.conversation?.outcome_payload?.date || "next working morning"})`
+        : digit === "2"
+        ? "Keypad 2 · Switched to online UPI pay link"
+        : `Keypad 3 · Order marked for return (${act || "RTO"})`;
+    showToast(msg);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
 }
 
 document.querySelectorAll(".dtmf-btn, .portal-dtmf-btn").forEach((btn) => {
-  btn.addEventListener("click", () => handleDtmfDigit(btn.dataset.digit));
+  btn.addEventListener("click", () => handleDtmfDigit(btn.dataset.digit, btn));
 });
 
 document.getElementById("btn-ai-suggest")?.addEventListener("click", async (e) => {
@@ -1117,12 +1194,30 @@ document.getElementById("btn-ai-suggest")?.addEventListener("click", async (e) =
 document.querySelectorAll(".ops-quick-action").forEach((btn) => {
   btn.addEventListener("click", async () => {
     if (!state.selectedId) return;
-    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-action`, {
-      method: "POST",
-      body: JSON.stringify({ action: btn.dataset.action }),
-    });
-    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    showToast("Updated delivery status cleanly");
+    btn.disabled = true;
+    const prev = btn.textContent;
+    btn.textContent = "Applying…";
+    try {
+      const res = await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-action`, {
+        method: "POST",
+        body: JSON.stringify({ action: btn.dataset.action }),
+      });
+      state.lastLocalMutationAt = Date.now();
+      await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+      const payload = res?.conversation?.outcome_payload || {};
+      const toastMsg =
+        btn.dataset.action === "reattempt"
+          ? `Re-attempt scheduled for ${payload.date || "next working morning"}`
+          : btn.dataset.action === "prepaid"
+          ? "Switched parcel to UPI online payment link"
+          : "Marked parcel for Return (RTO)";
+      showToast(toastMsg);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
   });
 });
 
@@ -1534,7 +1629,59 @@ document.getElementById("ai-config-form")?.addEventListener("submit", async (e) 
   }
 });
 
+function disconnectRealtimeStream() {
+  if (state.realtimeTimer) {
+    clearTimeout(state.realtimeTimer);
+    state.realtimeTimer = null;
+  }
+  if (state.realtimeSource) {
+    state.realtimeSource.close();
+    state.realtimeSource = null;
+  }
+  document.getElementById("realtime-pill")?.classList.remove("is-live");
+}
+
+function connectRealtimeStream() {
+  if (typeof EventSource === "undefined") return;
+  if (state.realtimeSource) return;
+
+  const rtPill = document.getElementById("realtime-pill");
+  const es = new EventSource("/api/events/stream");
+  state.realtimeSource = es;
+
+  const markLive = () => rtPill?.classList.add("is-live");
+  es.addEventListener("connected", markLive);
+  es.onopen = markLive;
+  es.onerror = () => rtPill?.classList.remove("is-live");
+
+  es.addEventListener("update", (ev) => {
+    let payload = {};
+    try {
+      payload = JSON.parse(ev.data || "{}");
+    } catch {
+      payload = {};
+    }
+    if (Date.now() - state.lastLocalMutationAt < 350) return;
+
+    if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
+    state.realtimeTimer = setTimeout(async () => {
+      try {
+        await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+        if (state.selectedId && (!payload.conversation_id || payload.conversation_id === state.selectedId)) {
+          await selectConversation(state.selectedId);
+        }
+        if (payload.type === "brand_updated" && state.activeView === "view-brands") {
+          await loadBrands();
+        }
+      } catch {
+        // Ignore transient sync error during reconnect
+      }
+    }, 100);
+  });
+}
+
 async function loadInitialWorkspace() {
+  connectRealtimeStream();
   await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
   if (state.roleProfile?.key === "customer" && state.conversations.length === 0) {
     await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) }).catch(() => {});

@@ -1646,3 +1646,44 @@ body[data-role-key="agent"] .eval-grid {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- v13: ACTIVE STATE FEEDBACK & REAL-TIME SYNC PILL ---------- */
+
+.realtime-pill {
+  background: var(--indigo-soft);
+  border-color: #c7d2fe;
+  color: #3730a3;
+}
+
+.realtime-pill .pulse-dot {
+  background: #94a3b8;
+}
+
+.realtime-pill.is-live {
+  background: var(--emerald-soft);
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.realtime-pill.is-live .pulse-dot {
+  background: #10b981;
+}
+
+.ops-quick-action[aria-pressed="true"],
+.dtmf-btn[aria-pressed="true"],
+.portal-dtmf-btn[aria-pressed="true"] {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand-hover);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.ops-quick-action[data-action="rto"][aria-pressed="true"],
+.dtmf-btn[data-digit="3"][aria-pressed="true"],
+.portal-dtmf-btn[data-digit="3"][aria-pressed="true"] {
+  background: var(--rose-soft);
+  border-color: var(--rose);
+  color: var(--rose);
+  box-shadow: inset 0 0 0 1px var(--rose);
+}

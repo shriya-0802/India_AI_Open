@@ -777,12 +777,20 @@ class ConversationOrchestrator:
 
     # --- Reminder & No-Reply Escalation (M3 + Bonus Voice Fallback) ---
 
-    def send_single_reminder(self, conversation_id: str) -> dict[str, Any] | None:
-        """Send at most ONE reminder if customer hasn't replied and isn't opted-out."""
+    def send_single_reminder(
+        self,
+        conversation_id: str,
+        *,
+        allow_during_takeover: bool = False,
+    ) -> dict[str, Any] | None:
+        """Send at most ONE reminder if customer hasn't finalized or opted out."""
         conv = self.db.get_conversation(conversation_id)
-        if not conv or conv["opted_out"] or conv["human_takeover"] or conv["reminder_sent"]:
+        if not conv or conv["opted_out"] or conv["reminder_sent"]:
             return None
-        if conv["status"] not in ("open", "awaiting_confirmation"):
+        if not allow_during_takeover and conv["human_takeover"]:
+            return None
+        allowed_statuses = ("open", "awaiting_confirmation", "escalated") if allow_during_takeover else ("open", "awaiting_confirmation")
+        if conv["status"] not in allowed_statuses:
             return None
 
         lang = conv["language"] or "en"
