@@ -33,7 +33,13 @@ from app.local_tms import LocalTMSRegistry
 from app.pii import configure_safe_logging, mask_pii
 from app.poller import NDRPoller
 from app.tms_client import PerKeyRateLimiter, TMSClient, TMSError
-from app.voice import build_twiml_response, trigger_outbound_voice_call
+from app.voice import (
+    build_fallback_ivr_wav,
+    build_twiml_response,
+    build_voice_script,
+    prepare_safe_tts_text,
+    trigger_outbound_voice_call,
+)
 
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -133,9 +139,55 @@ class DemoLoginRequest(BaseModel):
     email: str = Field(default="fatima@dellivery.in")
 
 
+class AIConfigRequest(BaseModel):
+    api_key: str | None = None
+    provider: str = Field(default="gemini", max_length=32)
+    model: str = Field(default="gemini-3.5-flash-lite", max_length=80)
+    tts_model: str = Field(default="gemini-3.8-flash-lite-tts", max_length=80)
+    test: bool = False
+
+
 # --- Auth & Helpers ---
 
 SESSION_COOKIE_NAME = "dellivery_session"
+
+
+def _resolve_role_profile(role: str | None) -> dict[str, Any]:
+    r = (role or "").lower().strip()
+    if "customer" in r or "shopper" in r:
+        return {
+            "role_key": "customer",
+            "default_view": "view-whatsapp",
+            "allowed_views": ["view-whatsapp", "view-eval"],
+            "portal_label": "Shopper Self-Service",
+        }
+    if "brand" in r:
+        return {
+            "role_key": "brand",
+            "default_view": "view-brands",
+            "allowed_views": ["view-brands", "view-overview", "view-whatsapp"],
+            "portal_label": "Brand Partner Portal",
+        }
+    if "head" in r or "exec" in r or "admin" in r:
+        return {
+            "role_key": "executive",
+            "default_view": "view-overview",
+            "allowed_views": ["view-overview", "view-inbox", "view-whatsapp", "view-brands", "view-eval"],
+            "portal_label": "Executive Command",
+        }
+    if "specialist" in r or r == "agent":
+        return {
+            "role_key": "agent",
+            "default_view": "view-inbox",
+            "allowed_views": ["view-inbox", "view-whatsapp", "view-eval"],
+            "portal_label": "Care Agent Desk",
+        }
+    return {
+        "role_key": "lead",
+        "default_view": "view-inbox",
+        "allowed_views": ["view-inbox", "view-overview", "view-whatsapp", "view-brands", "view-eval"],
+        "portal_label": "Desk Lead Console",
+    }
 
 
 def _hash_password(password: str) -> str:
@@ -160,11 +212,14 @@ def _verify_password(password: str, stored: str) -> bool:
 def _sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
     out = dict(user)
     out.pop("password_hash", None)
+    out.update(_resolve_role_profile(out.get("role")))
     return out
 
 
 def _seed_default_users(db: Database) -> None:
     defaults = [
+        ("USR-ANANYA", "Ananya Nair", "ananya@customer.dellivery.in", "Customer", "Bengaluru Whitefield"),
+        ("USR-KARAN", "Karan Malhotra", "karan@dellivery.in", "Ops Specialist", "Mumbai Bhiwandi Hub"),
         ("USR-FATIMA", "Fatima Khan", "fatima@dellivery.in", "NDR Desk Lead", "Gurugram NDR Desk"),
         ("USR-RITU", "Ritu Malhotra", "ritu@dellivery.in", "Head of Last-Mile Ops", "Gurugram HQ"),
     ]
@@ -381,6 +436,8 @@ def create_app(
         "tms_client": client,
         "orchestrator": orchestrator,
         "poller": poller,
+        "llm_client": llm_client,
+        "voice_audio_cache": {},
         "active_tms_key": cfg.tms_api_key,
         "eval_summary": None,
     }
@@ -431,14 +488,57 @@ def create_app(
 
     @api.get("/api/health")
     async def health():
+        ai_stat = llm_client.status()
         return {
             "status": "ok",
             "tms_base_url": client.base_url,
             "eval_hooks_enabled": cfg.enable_eval_hooks,
             "has_tms_api_key": bool(state["active_tms_key"]),
-            "llm_provider": cfg.llm_provider,
+            "llm_provider": ai_stat["provider"],
+            "llm_enabled": ai_stat["enabled"],
+            "llm_model": ai_stat["model"] if ai_stat["enabled"] else None,
+            "tts_model": ai_stat["tts_model"] if ai_stat["enabled"] else None,
+            "ai_status": ai_stat,
             "last_poll_at": db.get_poller_state("last_poll_at"),
         }
+
+    # --- Runtime Gemini / AI Configuration & Agent Drafting ---
+
+    @api.get("/api/ai/status")
+    async def ai_status():
+        return llm_client.status()
+
+    @api.post("/api/ai/config")
+    async def ai_configure(payload: AIConfigRequest):
+        raw_key = payload.api_key.strip() if payload.api_key is not None and payload.api_key.strip() else None
+        llm_client.configure(
+            provider=payload.provider,
+            api_key=raw_key,
+            model=payload.model,
+            tts_model=payload.tts_model,
+        )
+        state["voice_audio_cache"].clear()
+        test_result: dict[str, Any] | None = None
+        if payload.test:
+            try:
+                test_result = await llm_client.ping()
+            except Exception as exc:
+                test_result = {"ok": False, "error": str(exc)}
+        return {"ai_status": llm_client.status(), "test_result": test_result}
+
+    @api.post("/api/conversations/{conversation_id}/ai-suggest")
+    async def ai_suggest_reply(conversation_id: str):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        brand_cfg = get_effective_brand_config(db, conv["brand"])
+        res = await llm_client.suggest_ops_reply(
+            conversation=conv,
+            history=db.get_messages(conversation_id),
+            tone=brand_cfg["tone"],
+            allowed_actions=brand_cfg["allowed_actions"],
+        )
+        return res
 
     # --- Automated Eval Hooks (M / Automated Test Harness Contract) ---
 
@@ -845,11 +945,58 @@ def create_app(
         call = trigger_outbound_voice_call(db, cfg, conv)
         return {
             "voice_call": call,
+            "audio_url": f"/api/voice/audio/{conversation_id}?call_id={call['id']}",
+            "voice_engine": "gemini" if llm_client.enabled else "web-speech-fallback",
             "conversation": _sanitize_conversation(db.get_conversation(conversation_id) or conv),
             "messages": db.get_messages(conversation_id),
             "timeline": db.get_timeline(conv["awb"]),
             "voice_calls": db.list_voice_calls(conversation_id),
         }
+
+    @api.get("/api/voice/audio/{conversation_id}")
+    async def voice_audio_endpoint(conversation_id: str, call_id: str | None = None):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        calls = db.list_voice_calls(conversation_id)
+        target_call = next((c for c in calls if call_id and c["id"] == call_id), calls[0] if calls else None)
+        script = target_call["script"] if target_call else build_voice_script(conv)
+        safe_tts = prepare_safe_tts_text(script, conv)
+        cache_key = (
+            target_call["id"] if target_call else conversation_id,
+            llm_client.api_key[:6] if llm_client.enabled else "none",
+            llm_client.tts_model,
+            safe_tts,
+        )
+        cached = state["voice_audio_cache"].get(cache_key)
+        if cached:
+            wav_bytes, engine_tag = cached
+            return Response(
+                content=wav_bytes,
+                media_type="audio/wav",
+                headers={"X-Voice-Engine": engine_tag, "Cache-Control": "no-store"},
+            )
+
+        if llm_client.enabled and llm_client.provider == "gemini":
+            tts_out = await llm_client.synthesize_speech_wav(safe_tts, conv.get("language") or "en")
+            if tts_out:
+                wav_bytes, used_model = tts_out
+                engine_tag = f"gemini:{used_model}"
+                if len(state["voice_audio_cache"]) > 80:
+                    state["voice_audio_cache"].clear()
+                state["voice_audio_cache"][cache_key] = (wav_bytes, engine_tag)
+                return Response(
+                    content=wav_bytes,
+                    media_type="audio/wav",
+                    headers={"X-Voice-Engine": engine_tag, "Cache-Control": "no-store"},
+                )
+
+        fallback_wav = build_fallback_ivr_wav()
+        return Response(
+            content=fallback_wav,
+            media_type="audio/wav",
+            headers={"X-Voice-Engine": "web-speech-fallback", "Cache-Control": "no-store"},
+        )
 
     @api.post("/api/voice/twiml/{conversation_id}")
     async def voice_twiml_endpoint(conversation_id: str, request: Request):

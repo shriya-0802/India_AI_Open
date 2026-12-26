@@ -1,5 +1,88 @@
 /** Shared API client, human-friendly formatting, animated counters, toast notifications, and view transitions. */
 
+export const ROLE_PROFILES = {
+  customer: {
+    key: "customer",
+    portalLabel: "Shopper Self-Service",
+    subtitle: "Delivery Care Portal",
+    defaultView: "view-whatsapp",
+    allowedViews: ["view-whatsapp", "view-eval"],
+    navOrder: ["view-whatsapp", "view-eval"],
+    navLabels: {
+      "view-whatsapp": "My Parcel Care",
+      "view-eval": "Check Pincode",
+    },
+    viewMetaOverrides: {
+      "view-whatsapp": {
+        title: "My Parcel Care Portal",
+        subtitle: "Track delayed COD deliveries, answer AI voice calls, reschedule slots, or pay via UPI",
+      },
+      "view-eval": {
+        title: "Pincode Delivery Check",
+        subtitle: "Check if your 6-digit Indian pincode is serviceable for re-delivery",
+      },
+    },
+  },
+  agent: {
+    key: "agent",
+    portalLabel: "Care Agent Desk",
+    subtitle: "Frontline Recovery Desk",
+    defaultView: "view-inbox",
+    allowedViews: ["view-inbox", "view-whatsapp", "view-eval"],
+    navOrder: ["view-inbox", "view-whatsapp", "view-eval"],
+    navLabels: {
+      "view-inbox": "Care Agent Inbox",
+      "view-whatsapp": "Customer Portal",
+      "view-eval": "Check Pincode",
+    },
+  },
+  lead: {
+    key: "lead",
+    portalLabel: "Desk Lead Console",
+    subtitle: "Delivery Recovery Studio",
+    defaultView: "view-inbox",
+    allowedViews: ["view-inbox", "view-overview", "view-whatsapp", "view-brands", "view-eval"],
+    navOrder: ["view-inbox", "view-overview", "view-whatsapp", "view-brands", "view-eval"],
+    navLabels: {},
+  },
+  executive: {
+    key: "executive",
+    portalLabel: "Executive Command",
+    subtitle: "National ROI & Ops Control",
+    defaultView: "view-overview",
+    allowedViews: ["view-overview", "view-inbox", "view-whatsapp", "view-brands", "view-eval"],
+    navOrder: ["view-overview", "view-inbox", "view-whatsapp", "view-brands", "view-eval"],
+    navLabels: {
+      "view-overview": "Executive Overview",
+    },
+  },
+  brand: {
+    key: "brand",
+    portalLabel: "Brand Partner Portal",
+    subtitle: "D2C Brand Experience",
+    defaultView: "view-brands",
+    allowedViews: ["view-brands", "view-overview", "view-whatsapp"],
+    navOrder: ["view-brands", "view-overview", "view-whatsapp"],
+    navLabels: {
+      "view-brands": "Brand Voice & Rules",
+      "view-overview": "Brand ROI & Metrics",
+      "view-whatsapp": "Shopper Preview",
+    },
+  },
+};
+
+export function resolveRoleProfile(user) {
+  if (!user) return ROLE_PROFILES.lead;
+  const k = String(user.role_key || "").toLowerCase();
+  if (ROLE_PROFILES[k]) return ROLE_PROFILES[k];
+  const r = String(user.role || "").toLowerCase();
+  if (r.includes("customer") || r.includes("shopper")) return ROLE_PROFILES.customer;
+  if (r.includes("brand")) return ROLE_PROFILES.brand;
+  if (r.includes("head") || r.includes("exec") || r.includes("admin")) return ROLE_PROFILES.executive;
+  if (r.includes("specialist") || r === "agent") return ROLE_PROFILES.agent;
+  return ROLE_PROFILES.lead;
+}
+
 export const VIEW_META = {
   "view-inbox": {
     title: "Delivery Recovery Inbox",
@@ -193,9 +276,15 @@ export function runWithViewTransition(updateFn, focusTarget = null) {
     return;
   }
   const transition = document.startViewTransition(() => updateFn());
-  if (focusTarget) {
-    transition.finished.finally(() => focusTarget.focus({ preventScroll: true }));
-  }
+  transition.ready?.catch(() => {});
+  transition.updateCallbackDone?.catch(() => {});
+  transition.finished
+    .catch(() => {})
+    .finally(() => {
+      if (focusTarget && !focusTarget.closest("[hidden]")) {
+        focusTarget.focus({ preventScroll: true });
+      }
+    });
 }
 
 export function announce(msg) {
@@ -271,4 +360,121 @@ export function attachImeSafeEnter(textarea, form) {
       form.requestSubmit();
     }
   });
+}
+
+let sharedAudioCtx = null;
+function getAudioCtx() {
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx) sharedAudioCtx = new Ctor();
+  if (sharedAudioCtx.state === "suspended") {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+/** Play a subtle Web Audio ringback chime when initiating an IVR call. */
+export function playRingbackChime() {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.34].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(440, now + offset);
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + offset + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.26);
+    });
+  } catch {
+    // Ignore autoplay blocks
+  }
+}
+
+/** Play authentic dual-tone DTMF keypad beep for digits 1, 2, or 3. */
+export function playDtmfBeep(digit) {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const freqs = {
+      "1": [697, 1209],
+      "2": [697, 1336],
+      "3": [697, 1477],
+    }[String(digit)] || [697, 1209];
+    const now = ctx.currentTime;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    gain.connect(ctx.destination);
+    freqs.forEach((f) => {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f, now);
+      osc.connect(gain);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    });
+  } catch {
+    // Ignore audio context restriction
+  }
+}
+
+/** Speak text via Web Speech API reliably across Chromium/Safari voice-loading quirks. */
+export function speakTextWithBrowserSpeech(text, langCode = "en", { onStart, onEnd, onError } = {}) {
+  if (!text || !("speechSynthesis" in window)) {
+    onError?.("Browser speech synthesis unavailable");
+    return false;
+  }
+  const synth = window.speechSynthesis;
+  try {
+    synth.cancel();
+    synth.resume();
+  } catch {
+    // Ignore cancel quirks
+  }
+
+  const targetLang = langCode === "ta" ? "ta-IN" : langCode === "hi" ? "hi-IN" : "en-IN";
+  const prefix = targetLang.split("-")[0];
+
+  const speakNow = () => {
+    const voices = synth.getVoices ? synth.getVoices() : [];
+    const exactVoice =
+      voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(prefix)) ||
+      voices.find((v) => v.lang.toLowerCase().includes("en-in")) ||
+      voices[0] ||
+      null;
+
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = exactVoice ? exactVoice.lang : targetLang;
+    if (exactVoice) u.voice = exactVoice;
+    u.rate = 0.98;
+    u.onstart = () => onStart?.();
+    u.onend = () => onEnd?.();
+    u.onerror = (ev) => onError?.(ev?.error || "Speech failed");
+    synth.speak(u);
+  };
+
+  setTimeout(() => {
+    const voices = synth.getVoices ? synth.getVoices() : [];
+    if (voices.length === 0 && "onvoiceschanged" in synth) {
+      let ran = false;
+      const done = () => {
+        if (ran) return;
+        ran = true;
+        speakNow();
+      };
+      synth.addEventListener("voiceschanged", done, { once: true });
+      setTimeout(done, 250);
+    } else {
+      speakNow();
+    }
+  }, 60);
+  return true;
 }

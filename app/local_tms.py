@@ -65,6 +65,45 @@ class LocalTMSRegistry:
                 cloned["awb"] = f"DLV{prefix}{idx:05d}"
                 cloned["attempted_at"] = now_utc_iso()
                 sb.seed_ndr(cloned)
+
+        # Re-hydrate any dynamically created sandbox shipments persisted in SQLite across restarts
+        for conv in self.db.list_conversations(limit=500):
+            if (conv.get("tms_api_key") or "").strip() != api_key:
+                continue
+            awb = conv.get("awb")
+            if not awb or awb in sb.shipments:
+                continue
+            sb.seed_ndr(
+                {
+                    "ndr_id": conv.get("ndr_id") or f"NDR-{awb}",
+                    "awb": awb,
+                    "brand": conv.get("brand", "Dellivery"),
+                    "reason_code": conv.get("reason_code", "CUSTOMER_NOT_REACHABLE"),
+                    "courier_remark": conv.get("courier_remark"),
+                    "attempt_no": conv.get("attempt_no", 1),
+                    "attempted_at": conv.get("attempted_at") or conv.get("created_at") or now_utc_iso(),
+                    "payment_mode": conv.get("payment_mode", "COD"),
+                    "cod_amount": conv.get("cod_amount", 0),
+                    "customer": {
+                        "name": conv.get("customer_name") or "Customer",
+                        "phone": conv.get("customer_phone"),
+                        "preferred_language": conv.get("language") or "en",
+                    },
+                    "address": {
+                        "line1": conv.get("address_line1") or "",
+                        "city": conv.get("city") or "",
+                        "pincode": conv.get("pincode") or "",
+                    },
+                    "items": conv.get("items") or [],
+                }
+            )
+            if conv.get("opted_out"):
+                sb.shipments[awb]["opted_out"] = True
+            elif conv.get("status") == "rto_confirmed":
+                sb.shipments[awb]["status"] = "RTO_CONFIRMED"
+            elif conv.get("outcome_action") == "reattempt" and conv.get("status") == "resolved":
+                sb.shipments[awb]["status"] = "REATTEMPT_SCHEDULED"
+
         self._sandboxes[api_key] = sb
         return sb
 

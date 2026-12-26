@@ -2,6 +2,7 @@
 
 import {
   DOUBLE_CHECK_SVG,
+  ROLE_PROFILES,
   VIEW_META,
   animateCounter,
   apiFetch,
@@ -16,10 +17,14 @@ import {
   humanIssue,
   humanLang,
   humanPayment,
+  playDtmfBeep,
+  playRingbackChime,
+  resolveRoleProfile,
   runWithViewTransition,
   showToast,
+  speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=11";
+} from "./js/api.js?v=12";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -30,7 +35,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=11";
+} from "./js/charts.js?v=12";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -39,6 +44,7 @@ const EYE_OFF_SVG =
 
 const state = {
   user: null,
+  roleProfile: ROLE_PROFILES.lead,
   activeView: "view-inbox",
   composeMode: "ops",
   conversations: [],
@@ -48,6 +54,8 @@ const state = {
   brands: [],
   selectedBrand: null,
   pendingChatRequests: 0,
+  aiStatus: null,
+  audioBlobUrls: {},
 };
 
 // ---------- AUTHENTICATION ----------
@@ -123,6 +131,106 @@ if (signupPwInput && pwBar && pwLabel) {
   });
 }
 
+const signupRoleSelect = document.getElementById("signup-role");
+const signupHubLabel = document.getElementById("signup-hub-label");
+if (signupRoleSelect && signupHubLabel) {
+  signupRoleSelect.addEventListener("change", () => {
+    const val = signupRoleSelect.value.toLowerCase();
+    signupHubLabel.textContent = val.includes("customer") ? "Delivery region / city" : "Delivery hub";
+  });
+}
+
+function syncMobileNavClone() {
+  if (!desktopNav || !mobileMount) return;
+  mobileMount.innerHTML = "";
+  const clone = desktopNav.cloneNode(true);
+  clone.querySelectorAll("[id]").forEach((el) => {
+    el.dataset.syncId = el.id;
+    el.removeAttribute("id");
+  });
+  mobileMount.appendChild(clone);
+  bindNavHandlers(mobileMount);
+}
+
+function applyRoleExperience(user, animateSwitch = true) {
+  const profile = resolveRoleProfile(user);
+  state.roleProfile = profile;
+  document.body.dataset.roleKey = profile.key;
+
+  const subEl = document.getElementById("sidebar-portal-subtitle");
+  const pillEl = document.getElementById("sidebar-role-pill");
+  if (subEl) subEl.textContent = profile.subtitle;
+  if (pillEl) pillEl.textContent = profile.portalLabel;
+
+  // Save default nav labels once before role-specific relabeling
+  if (desktopNav) {
+    const buttons = [...desktopNav.querySelectorAll(".nav-item")];
+    buttons.forEach((btn) => {
+      const lbl = btn.querySelector(".nav-label");
+      if (lbl && !btn.dataset.defaultLabel) btn.dataset.defaultLabel = lbl.textContent;
+    });
+
+    const allowed = new Set(profile.allowedViews);
+    const byView = new Map(buttons.map((b) => [b.dataset.view, b]));
+    profile.navOrder.forEach((vId) => {
+      const btn = byView.get(vId);
+      if (btn) desktopNav.appendChild(btn);
+    });
+    buttons.forEach((btn) => {
+      const vId = btn.dataset.view;
+      btn.hidden = !allowed.has(vId);
+      const lbl = btn.querySelector(".nav-label");
+      if (lbl) lbl.textContent = profile.navLabels[vId] || btn.dataset.defaultLabel || lbl.textContent;
+    });
+    syncMobileNavClone();
+  }
+
+  const isCustomer = profile.key === "customer";
+  const isStaff = ["agent", "lead", "executive"].includes(profile.key);
+  const isAdminLead = ["lead", "executive"].includes(profile.key);
+
+  const tmsCard = document.getElementById("sidebar-tms-card");
+  if (tmsCard) tmsCard.hidden = !isAdminLead;
+
+  const aiBtn = document.getElementById("btn-open-ai-modal");
+  if (aiBtn) aiBtn.hidden = isCustomer;
+
+  const custVoiceHdr = document.getElementById("btn-customer-voice-header");
+  if (custVoiceHdr) custVoiceHdr.hidden = !isCustomer;
+
+  const seedBtn = document.getElementById("btn-seed-pilot");
+  if (seedBtn) seedBtn.hidden = !isStaff;
+
+  const custWelcome = document.getElementById("customer-portal-welcome");
+  if (custWelcome) custWelcome.hidden = !isCustomer;
+  const custHeading = document.getElementById("customer-welcome-heading");
+  if (custHeading && user?.full_name) {
+    const first = user.full_name.trim().split(/\s+/)[0];
+    custHeading.textContent = `Welcome back, ${first}! Manage your deliveries`;
+  }
+
+  const waLaunchForm = document.getElementById("wa-quickstart-form");
+  if (waLaunchForm) waLaunchForm.hidden = isCustomer;
+  const toggleWaBtn = document.getElementById("btn-toggle-wa-state");
+  if (toggleWaBtn) toggleWaBtn.hidden = isCustomer;
+  const waDrawer = document.getElementById("wa-state-drawer");
+  if (waDrawer && isCustomer) waDrawer.hidden = true;
+
+  const waListTitle = document.getElementById("wa-list-heading");
+  const waListSub = document.getElementById("wa-list-sub");
+  if (waListTitle) waListTitle.textContent = isCustomer ? "My Delivery Holds" : "Customer Threads";
+  if (waListSub) {
+    waListSub.textContent = isCustomer
+      ? "Select any parcel below to pick a delivery slot or start a call"
+      : "Switch shoppers or start a fresh test conversation";
+  }
+
+  const evalAuditCard = document.getElementById("eval-audit-card");
+  if (evalAuditCard) evalAuditCard.hidden = !isAdminLead;
+
+  switchView(profile.defaultView, animateSwitch);
+}
+
 function enterWorkspace(user) {
   runWithViewTransition(() => {
     state.user = user;
@@ -131,12 +239,17 @@ function enterWorkspace(user) {
     document.getElementById("user-initials").textContent = getInitials(user.full_name);
     document.getElementById("user-display-name").textContent = user.full_name || "Operator";
     document.getElementById("user-display-sub").textContent = `${user.role || "Ops"} · ${user.hub || "Gurugram"}`;
+    applyRoleExperience(user, false);
   }, document.getElementById("view-title"));
   loadInitialWorkspace().catch((err) => console.error(err));
 }
 
 function exitWorkspace() {
   state.user = null;
+  state.selectedId = null;
+  state.selectedDetail = null;
+  state.roleProfile = ROLE_PROFILES.lead;
+  delete document.body.dataset.roleKey;
   appShell.hidden = true;
   authScreen.hidden = false;
   setAuthMode("signin", false);
@@ -216,7 +329,7 @@ const mobileDrawer = document.getElementById("mobile-nav-drawer");
 const mobileMount = document.getElementById("mobile-nav-mount");
 const desktopNav = document.querySelector(".sidebar-nav");
 
-function switchView(viewId) {
+function switchView(viewId, animate = true) {
   const apply = () => {
     state.activeView = viewId;
     document.querySelectorAll(".app-view").forEach((v) => {
@@ -226,13 +339,15 @@ function switchView(viewId) {
       if (btn.dataset.view === viewId) btn.setAttribute("aria-current", "page");
       else btn.removeAttribute("aria-current");
     });
-    const meta = VIEW_META[viewId] || VIEW_META["view-inbox"];
+    const roleMeta = state.roleProfile?.viewMetaOverrides?.[viewId];
+    const meta = roleMeta || VIEW_META[viewId] || VIEW_META["view-inbox"];
     document.getElementById("view-title").textContent = meta.title;
     document.getElementById("view-subtitle").textContent = meta.subtitle;
   };
 
   if (mobileDrawer.open) mobileDrawer.close();
-  runWithViewTransition(apply, document.getElementById("view-title"));
+  if (animate) runWithViewTransition(apply, document.getElementById("view-title"));
+  else apply();
 
   if (viewId === "view-overview" && state.metrics) renderOverview(state.metrics);
   if (viewId === "view-brands" && state.brands.length === 0) loadBrands();
@@ -247,19 +362,37 @@ function bindNavHandlers(container) {
 
 if (desktopNav) {
   bindNavHandlers(desktopNav);
-  const clone = desktopNav.cloneNode(true);
-  clone.querySelectorAll("[id]").forEach((el) => {
-    el.dataset.syncId = el.id;
-    el.removeAttribute("id");
-  });
-  mobileMount.appendChild(clone);
-  bindNavHandlers(mobileMount);
+  syncMobileNavClone();
 }
 
 document.getElementById("btn-open-mobile-nav").addEventListener("click", () => mobileDrawer.showModal());
 document.getElementById("btn-close-mobile-nav").addEventListener("click", () => mobileDrawer.close());
 
 // ---------- HEALTH, METRICS & OVERVIEW ----------
+
+function updateAiStatusUI(aiStatus) {
+  state.aiStatus = aiStatus || {};
+  const pillBtn = document.getElementById("btn-open-ai-modal");
+  const pillLabel = document.getElementById("ai-pill-label");
+  const curText = document.getElementById("ai-current-status");
+  const modelSel = document.getElementById("ai-chat-model");
+  const ttsSel = document.getElementById("ai-tts-model");
+  const enabled = Boolean(aiStatus?.enabled);
+
+  if (pillBtn) pillBtn.classList.toggle("is-live", enabled);
+  if (pillLabel) pillLabel.textContent = enabled ? `Gemini AI · ${aiStatus.model || "Active"}` : "Connect Gemini AI";
+  if (curText) {
+    curText.textContent = enabled
+      ? `Connected (${aiStatus.provider} · ${aiStatus.model} · Voice: ${aiStatus.tts_model}) Key ${aiStatus.key_masked}`
+      : "No active Gemini API key — deterministic engine + browser voice active.";
+  }
+  if (modelSel && aiStatus?.model && [...modelSel.options].some((o) => o.value === aiStatus.model)) {
+    modelSel.value = aiStatus.model;
+  }
+  if (ttsSel && aiStatus?.tts_model && [...ttsSel.options].some((o) => o.value === aiStatus.tts_model)) {
+    ttsSel.value = aiStatus.tts_model;
+  }
+}
 
 async function refreshHealthAndMetrics() {
   const [health, metrics] = await Promise.all([apiFetch("/api/health"), apiFetch("/api/metrics")]);
@@ -274,6 +407,8 @@ async function refreshHealthAndMetrics() {
     dot.classList.remove("is-live");
     pill.textContent = "Local Pilot Mode";
   }
+
+  updateAiStatusUI(health.ai_status);
 
   document.querySelectorAll('#nav-badge-open, [data-sync-id="nav-badge-open"]').forEach((badgeEl) => {
     badgeEl.textContent = metrics.total_conversations;
@@ -337,6 +472,15 @@ function renderOverview(m) {
 
 // ---------- QUEUE LIST & CONVERSATION INBOX ----------
 
+function getPortalScopedConversations() {
+  if (state.roleProfile?.key !== "customer") return state.conversations;
+  const firstName = (state.user?.full_name || "").trim().split(/\s+/)[0]?.toLowerCase();
+  if (!firstName) return state.conversations;
+  const mine = state.conversations.filter((c) => (c.customer_name || "").toLowerCase().includes(firstName));
+  return mine.length > 0 ? mine : state.conversations;
+}
+
+  // Fallback helper declaration fix handled below inside loadQueue
 async function loadQueue() {
   const params = new URLSearchParams();
   const q = document.getElementById("filter-search").value.trim();
@@ -356,11 +500,22 @@ async function loadQueue() {
   renderQueueList();
   renderWhatsAppChannelList();
 
-  if (!state.selectedId && state.conversations.length > 0) {
-    await selectConversation(state.conversations[0].id);
-  } else if (state.selectedId && !state.conversations.some((c) => c.id === state.selectedId) && state.conversations.length > 0) {
-    await selectConversation(state.conversations[0].id);
-  } else if (state.conversations.length === 0) {
+  const scopedCust = getPortalScopedConversations();
+  const custOpen = document.getElementById("cust-kpi-open");
+  const custRescued = document.getElementById("cust-kpi-rescued");
+  const custUpi = document.getElementById("cust-kpi-upi");
+  if (custOpen && custRescued && custUpi) {
+    custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
+    custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
+    custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
+  }
+
+  const pickList = state.roleProfile?.key === "customer" ? scopedCust : state.conversations;
+  if (!state.selectedId && pickList.length > 0) {
+    await selectConversation(pickList[0].id);
+  } else if (state.selectedId && !pickList.some((c) => c.id === state.selectedId) && pickList.length > 0) {
+    await selectConversation(pickList[0].id);
+  } else if (pickList.length === 0) {
     showEmptyInboxSelection();
   }
 }
@@ -415,11 +570,12 @@ function renderQueueList() {
 function renderWhatsAppChannelList() {
   const listEl = document.getElementById("wa-thread-list");
   if (!listEl) return;
-  if (state.conversations.length === 0) {
-    listEl.innerHTML = '<div class="empty-list-msg">Launch a simulated thread above to test the WhatsApp channel.</div>';
+  const rows = getPortalScopedConversations();
+  if (rows.length === 0) {
+    listEl.innerHTML = '<div class="empty-list-msg">No delivery holds found right now.</div>';
     return;
   }
-  listEl.innerHTML = state.conversations
+  listEl.innerHTML = rows
     .map((c) => {
       const selected = c.id === state.selectedId ? "true" : "false";
       const cname = c.customer_name || "Customer";
@@ -542,13 +698,23 @@ function renderInboxDetail(detail) {
 
   const voicePanel = document.getElementById("voice-panel");
   const voiceEq = document.getElementById("voice-eq");
+  const voiceBadge = document.getElementById("voice-status-badge");
+  const voiceAudioEl = document.getElementById("voice-audio-player");
   if (voice_calls && voice_calls.length > 0) {
     voicePanel.hidden = false;
     document.getElementById("voice-script-preview").textContent = voice_calls[0].script;
     voiceEq.classList.toggle("is-playing", voice_calls[0].status === "initiated");
+    if (voiceBadge) {
+      voiceBadge.textContent = voice_calls[0].status === "completed" ? `DTMF ${voice_calls[0].dtmf_choice || "OK"}` : "Ready";
+      voiceBadge.className = `badge ${voice_calls[0].status === "completed" ? "badge-resolved" : "badge-awaiting"}`;
+    }
+    if (voiceAudioEl) {
+      voiceAudioEl.src = `/api/voice/audio/${encodeURIComponent(c.id)}?call_id=${encodeURIComponent(voice_calls[0].id)}`;
+    }
   } else {
     voicePanel.hidden = true;
     voiceEq.classList.remove("is-playing");
+    if (voiceAudioEl) voiceAudioEl.removeAttribute("src");
   }
 
   document.getElementById("det-timeline").innerHTML = (timeline || [])
@@ -567,7 +733,7 @@ function renderInboxDetail(detail) {
 }
 
 function renderWhatsAppView(detail) {
-  const { conversation: c, messages } = detail;
+  const { conversation: c, messages, voice_calls } = detail;
   const brandTag = document.getElementById("portal-brand-tag");
   const orderTitle = document.getElementById("portal-order-title");
   const orderSub = document.getElementById("portal-order-sub");
@@ -579,6 +745,27 @@ function renderWhatsAppView(detail) {
   if (orderSub) orderSub.textContent = `${humanIssue(c.reason_code)} · ${c.city || "Last-mile hub"} ${c.pincode || ""} · Waybill ${c.awb}`;
   if (statusEl) statusEl.innerHTML = statusBadge(c);
   renderStageTracker(document.getElementById("wa-stage-mount"), c, messages);
+
+  // Sync interactive Customer Portal Voice IVR panel
+  const pScript = document.getElementById("portal-voice-script");
+  const pStatus = document.getElementById("portal-voice-status");
+  const pAudio = document.getElementById("portal-voice-audio");
+  const pEq = document.getElementById("portal-voice-eq");
+  const latestCall = voice_calls && voice_calls.length > 0 ? voice_calls[0] : null;
+  if (pScript) {
+    pScript.textContent = latestCall
+      ? latestCall.script
+      : `Tap Call Me Now to receive an automated voice call for your ${c.brand} order (${c.awb}).`;
+  }
+  if (pStatus) {
+    pStatus.textContent = latestCall ? (latestCall.status === "completed" ? `DTMF ${latestCall.dtmf_choice || "OK"}` : "Call Active") : "Available";
+    pStatus.className = `badge ${latestCall?.status === "completed" ? "badge-resolved" : latestCall ? "badge-awaiting" : "badge-neutral"}`;
+  }
+  if (pEq) pEq.classList.toggle("is-playing", latestCall?.status === "initiated");
+  if (pAudio) {
+    const cidParam = latestCall ? `?call_id=${encodeURIComponent(latestCall.id)}` : "";
+    pAudio.src = `/api/voice/audio/${encodeURIComponent(c.id)}${cidParam}`;
+  }
 
   document.getElementById("wa-contact-name").textContent = `${c.brand} Support · ${c.customer_name || c.awb}`;
   document.getElementById("wa-contact-sub").textContent = `${humanIssue(c.reason_code)} · ${humanLang(c.language)} · Waybill ${c.awb}`;
@@ -716,6 +903,7 @@ composerForm.addEventListener("submit", async (e) => {
   const text = composerInput.value.trim();
   if (!text) return;
   composerInput.value = "";
+  composerInput.style.blockSize = "";
 
   if (state.composeMode === "customer") {
     await sendCustomerMessage(text);
@@ -754,11 +942,103 @@ document.getElementById("btn-reminder").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("btn-voice-call").addEventListener("click", async () => {
+async function playInteractiveVoiceAudio({ convId, callId, script, lang, audioEl, eqEl, statusEl }) {
+  if (!convId || !audioEl) return;
+  playRingbackChime();
+  if (eqEl) eqEl.classList.add("is-playing");
+  if (statusEl) {
+    statusEl.textContent = "Connecting AI Voice…";
+    statusEl.className = "badge badge-awaiting";
+  }
+  try {
+    const qs = callId ? `?call_id=${encodeURIComponent(callId)}&t=${Date.now()}` : `?t=${Date.now()}`;
+    const resp = await fetch(`/api/voice/audio/${encodeURIComponent(convId)}${qs}`, { credentials: "same-origin" });
+    if (!resp.ok) throw new Error(`Voice audio error (${resp.status})`);
+    const engine = resp.headers.get("X-Voice-Engine") || "web-speech-fallback";
+    const blob = await resp.blob();
+    const key = audioEl.id || "default";
+    if (state.audioBlobUrls[key]) URL.revokeObjectURL(state.audioBlobUrls[key]);
+    const blobUrl = URL.createObjectURL(blob);
+    state.audioBlobUrls[key] = blobUrl;
+
+    audioEl.src = blobUrl;
+    audioEl.onplay = () => eqEl?.classList.add("is-playing");
+    audioEl.onpause = () => eqEl?.classList.remove("is-playing");
+    audioEl.onended = () => {
+      eqEl?.classList.remove("is-playing");
+      if (statusEl && engine.startsWith("gemini:")) statusEl.textContent = "Gemini Voice Played";
+    };
+
+    if (engine.startsWith("gemini:")) {
+      if (statusEl) {
+        statusEl.textContent = "Gemini AI Voice";
+        statusEl.className = "badge badge-resolved";
+      }
+      await audioEl.play().catch(() => {});
+    } else {
+      if (statusEl) {
+        statusEl.textContent = "Browser Voice + IVR Tone";
+        statusEl.className = "badge badge-awaiting";
+      }
+      await audioEl.play().catch(() => {});
+      setTimeout(() => {
+        speakTextWithBrowserSpeech(script, lang, {
+          onStart: () => eqEl?.classList.add("is-playing"),
+          onEnd: () => {
+            eqEl?.classList.remove("is-playing");
+            if (statusEl) statusEl.textContent = "Voice Played";
+          },
+          onError: () => {
+            eqEl?.classList.remove("is-playing");
+          },
+        });
+      }, 360);
+    }
+  } catch (err) {
+    eqEl?.classList.remove("is-playing");
+    if (statusEl) {
+      statusEl.textContent = "Fallback Speech";
+      statusEl.className = "badge badge-neutral";
+    }
+    speakTextWithBrowserSpeech(script, lang);
+    showToast(err.message);
+  }
+}
+
+async function triggerAndPlayVoiceCall(targetSurface = "inbox") {
   if (!state.selectedId) return;
-  await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/voice-call`, { method: "POST" });
-  await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-  showToast("Outbound voice IVR call queued");
+  try {
+    const res = await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/voice-call`, { method: "POST" });
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+    const call = res.voice_call;
+    const isPortal = targetSurface === "portal";
+    const panel = document.getElementById(isPortal ? "portal-voice-panel" : "voice-panel");
+    const audioEl = document.getElementById(isPortal ? "portal-voice-audio" : "voice-audio-player");
+    const eqEl = document.getElementById(isPortal ? "portal-voice-eq" : "voice-eq");
+    const statusEl = document.getElementById(isPortal ? "portal-voice-status" : "voice-status-badge");
+    if (targetSurface === "inbox") {
+      panel?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    showToast("Outbound voice IVR call connected");
+    await playInteractiveVoiceAudio({
+      convId: state.selectedId,
+      callId: call?.id,
+      script: call?.script || "",
+      lang: state.selectedDetail?.conversation?.language || "en",
+      audioEl,
+      eqEl,
+      statusEl,
+    });
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+document.getElementById("btn-voice-call").addEventListener("click", () => triggerAndPlayVoiceCall("inbox"));
+document.getElementById("btn-portal-trigger-voice")?.addEventListener("click", () => triggerAndPlayVoiceCall("portal"));
+document.getElementById("btn-customer-voice-header")?.addEventListener("click", () => {
+  switchView("view-whatsapp");
+  triggerAndPlayVoiceCall("portal");
 });
 
 document.getElementById("btn-sync-tms").addEventListener("click", async () => {
@@ -769,27 +1049,69 @@ document.getElementById("btn-sync-tms").addEventListener("click", async () => {
 
 document.getElementById("btn-speak-voice").addEventListener("click", () => {
   const txt = document.getElementById("voice-script-preview").textContent;
-  const eq = document.getElementById("voice-eq");
-  if (!txt || !("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(txt);
-  const lang = state.selectedDetail?.conversation?.language;
-  u.lang = lang === "ta" ? "ta-IN" : lang === "hi" ? "hi-IN" : "en-IN";
-  eq.classList.add("is-playing");
-  u.onend = () => eq.classList.remove("is-playing");
-  window.speechSynthesis.speak(u);
+  const callId = state.selectedDetail?.voice_calls?.[0]?.id || null;
+  playInteractiveVoiceAudio({
+    convId: state.selectedId,
+    callId,
+    script: txt,
+    lang: state.selectedDetail?.conversation?.language || "en",
+    audioEl: document.getElementById("voice-audio-player"),
+    eqEl: document.getElementById("voice-eq"),
+    statusEl: document.getElementById("voice-status-badge"),
+  });
 });
 
-document.querySelectorAll(".dtmf-btn").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    if (!state.selectedId) return;
-    await apiFetch(`/api/voice/gather/${encodeURIComponent(state.selectedId)}`, {
-      method: "POST",
-      body: JSON.stringify({ digits: btn.dataset.digit }),
-    });
-    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
-    showToast(`Recorded keypad press ${btn.dataset.digit}`);
+document.getElementById("btn-portal-play-voice")?.addEventListener("click", () => {
+  const txt = document.getElementById("portal-voice-script")?.textContent || "";
+  const callId = state.selectedDetail?.voice_calls?.[0]?.id || null;
+  playInteractiveVoiceAudio({
+    convId: state.selectedId,
+    callId,
+    script: txt,
+    lang: state.selectedDetail?.conversation?.language || "en",
+    audioEl: document.getElementById("portal-voice-audio"),
+    eqEl: document.getElementById("portal-voice-eq"),
+    statusEl: document.getElementById("portal-voice-status"),
   });
+});
+
+async function handleDtmfDigit(digit) {
+  if (!state.selectedId) return;
+  playDtmfBeep(digit);
+  await apiFetch(`/api/voice/gather/${encodeURIComponent(state.selectedId)}`, {
+    method: "POST",
+    body: JSON.stringify({ digits: digit }),
+  });
+  await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+  showToast(`Recorded keypad press ${digit} and updated delivery`);
+}
+
+document.querySelectorAll(".dtmf-btn, .portal-dtmf-btn").forEach((btn) => {
+  btn.addEventListener("click", () => handleDtmfDigit(btn.dataset.digit));
+});
+
+document.getElementById("btn-ai-suggest")?.addEventListener("click", async (e) => {
+  if (!state.selectedId) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const prevLabel = btn.textContent;
+  btn.textContent = "Drafting…";
+  try {
+    const res = await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ai-suggest`, { method: "POST" });
+    state.composeMode = "ops";
+    document.querySelectorAll("[data-compose-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.composeMode === "ops"));
+    quickWrap.hidden = true;
+    if (btnTogglePresets) btnTogglePresets.hidden = true;
+    composerInput.value = res.suggestion || "";
+    composerInput.style.blockSize = (res.suggestion || "").length > 90 ? "76px" : "";
+    composerInput.focus();
+    showToast(res.source === "gemini" ? `Drafted reply with Gemini (${res.model})` : "Loaded localized reply template");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
 });
 
 document.querySelectorAll(".ops-quick-action").forEach((btn) => {
@@ -1158,10 +1480,66 @@ document.getElementById("sandbox-ndr-form").addEventListener("submit", async (e)
   }
 });
 
-// ---------- BOOTSTRAP ----------
+// ---------- GEMINI AI CONFIG DIALOG & BOOTSTRAP ----------
+
+const aiModal = document.getElementById("ai-modal");
+document.getElementById("btn-open-ai-modal")?.addEventListener("click", async () => {
+  try {
+    const st = await apiFetch("/api/ai/status");
+    updateAiStatusUI(st);
+  } catch {
+    // Ignore transient fetch
+  }
+  const fb = document.getElementById("ai-test-feedback");
+  if (fb) fb.hidden = true;
+  aiModal?.showModal();
+});
+document.getElementById("btn-close-ai-modal")?.addEventListener("click", () => aiModal?.close());
+
+document.getElementById("ai-config-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("btn-save-ai-config");
+  const fb = document.getElementById("ai-test-feedback");
+  btn.disabled = true;
+  if (fb) fb.hidden = true;
+  try {
+    const apiKey = document.getElementById("ai-key-input").value.trim() || null;
+    const model = document.getElementById("ai-chat-model").value;
+    const ttsModel = document.getElementById("ai-tts-model").value;
+    const res = await apiFetch("/api/ai/config", {
+      method: "POST",
+      body: JSON.stringify({ api_key: apiKey, provider: "gemini", model, tts_model: ttsModel, test: true }),
+    });
+    updateAiStatusUI(res.ai_status);
+    document.getElementById("ai-key-input").value = "";
+    if (fb) {
+      fb.hidden = false;
+      if (res.test_result?.ok) {
+        fb.className = "inline-alert badge-resolved";
+        fb.textContent = `Gemini connected and verified (${res.test_result.model}).`;
+      } else {
+        fb.className = "inline-alert inline-alert-error";
+        fb.textContent = `Saved config, but test returned: ${res.test_result?.error || "Unavailable"}`;
+      }
+    }
+    showToast(res.test_result?.ok ? `Gemini verified (${res.test_result.model})` : "Updated AI settings");
+  } catch (err) {
+    if (fb) {
+      fb.hidden = false;
+      fb.className = "inline-alert inline-alert-error";
+      fb.textContent = err.message;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 async function loadInitialWorkspace() {
   await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+  if (state.roleProfile?.key === "customer" && state.conversations.length === 0) {
+    await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) }).catch(() => {});
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+  }
 }
 
 (async function bootstrap() {

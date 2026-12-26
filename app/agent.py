@@ -302,6 +302,14 @@ class ConversationOrchestrator:
                     parsed.target_date = d.isoformat()
                     parsed.is_sunday_requested = d.weekday() == 6
                     parsed.slot = llm_res.slot
+                elif llm_res.intent == "address_update" and (llm_res.line1 or llm_res.landmark or llm_res.pincode):
+                    parsed.intent = "address_update"
+                    if llm_res.line1:
+                        parsed.line1 = str(llm_res.line1).strip()
+                    if llm_res.landmark:
+                        parsed.landmark = str(llm_res.landmark).strip()
+                    if llm_res.pincode:
+                        parsed.pincode = str(llm_res.pincode).strip()
                 else:
                     llm_reply_override = llm_res.reply
 

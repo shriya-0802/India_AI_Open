@@ -29,14 +29,38 @@ class Settings(BaseSettings):
     voice_fallback_delay_seconds: int = 600
 
     # Optional external LLM (always PII-masked before dispatch)
-    llm_provider: str = "none"  # none | openai | gemini | anthropic
+    llm_provider: str = "auto"  # auto | none | openai | gemini | anthropic
+    gemini_api_key: str = ""
+    google_api_key: str = ""
     llm_api_key: str = ""
-    llm_model: str = ""
+    llm_model: str = "gemini-3.5-flash-lite"
+    gemini_tts_model: str = "gemini-3.8-flash-lite-tts"
 
     # Unit economics (INR)
     whatsapp_session_cost_inr: float = 0.78
     voice_call_cost_inr: float = 1.80
     avg_rto_cost_inr: float = 175.0
+
+    @property
+    def effective_llm_provider(self) -> str:
+        """Resolve active LLM provider while honoring explicit opt-out ('none')."""
+        prov = (self.llm_provider or "auto").lower().strip()
+        if prov == "none":
+            return "none"
+        if prov in {"gemini", "openai", "anthropic"}:
+            return prov
+        # Auto mode selects Gemini when GEMINI_API_KEY / GOOGLE_API_KEY / LLM_API_KEY is supplied
+        if self.effective_llm_api_key:
+            return "gemini"
+        return "none"
+
+    @property
+    def effective_llm_api_key(self) -> str:
+        """Resolve API key preferring GEMINI_API_KEY / GOOGLE_API_KEY for Gemini."""
+        prov = (self.llm_provider or "auto").lower().strip()
+        if prov in {"openai", "anthropic"}:
+            return self.llm_api_key.strip()
+        return (self.gemini_api_key or self.google_api_key or self.llm_api_key or "").strip()
 
 
 @lru_cache(maxsize=1)
