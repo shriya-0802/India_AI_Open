@@ -1,4 +1,4 @@
-import { apiFetch, attachImeSafeEnter, esc, formatTime, getInitials } from "/static/js/api.js?v=14";
+import { apiFetch, attachImeSafeEnter, esc, formatTime, getInitials } from "/static/js/api.js?v=15";
 
 const state = {
   user: null,

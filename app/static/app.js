@@ -24,7 +24,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=14";
+} from "./js/api.js?v=15";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -35,7 +35,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=14";
+} from "./js/charts.js?v=15";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -361,6 +361,9 @@ function switchView(viewId, animate = true) {
   if (viewId === "view-overview" && state.metrics) renderOverview(state.metrics);
   if (viewId === "view-brands" && state.brands.length === 0) loadBrands();
   if (viewId === "view-whatsapp") renderWhatsAppChannelList();
+  if (viewId === "view-inbox" && !state.selectedDetail && state.conversations.length > 0) {
+    selectConversation(state.selectedId || state.conversations[0].id).catch((err) => showToast(err.message));
+  }
 }
 
 function bindNavHandlers(container) {
@@ -489,7 +492,19 @@ function getPortalScopedConversations() {
   return mine.length > 0 ? mine : state.conversations;
 }
 
-// Fallback helper declaration fix handled below inside loadQueue
+function syncCustomerPortalKpis() {
+  const scopedCust = getPortalScopedConversations();
+  const custOpen = document.getElementById("cust-kpi-open");
+  const custRescued = document.getElementById("cust-kpi-rescued");
+  const custUpi = document.getElementById("cust-kpi-upi");
+  if (custOpen && custRescued && custUpi) {
+    custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
+    custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
+    custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
+  }
+  return scopedCust;
+}
+
 async function loadQueue() {
   const params = new URLSearchParams();
   const q = document.getElementById("filter-search").value.trim();
@@ -508,19 +523,6 @@ async function loadQueue() {
   state.conversations = data.conversations || [];
   renderQueueList();
   renderWhatsAppChannelList();
-
-  function syncCustomerPortalKpis() {
-    const scopedCust = getPortalScopedConversations();
-    const custOpen = document.getElementById("cust-kpi-open");
-    const custRescued = document.getElementById("cust-kpi-rescued");
-    const custUpi = document.getElementById("cust-kpi-upi");
-    if (custOpen && custRescued && custUpi) {
-      custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
-      custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
-      custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
-    }
-    return scopedCust;
-  }
 
   const scopedCust = syncCustomerPortalKpis();
 
@@ -577,7 +579,7 @@ function renderQueueList() {
     .join("");
 
   listEl.querySelectorAll(".queue-row").forEach((btn) => {
-    btn.addEventListener("click", () => selectConversation(btn.dataset.convId));
+    btn.addEventListener("click", () => selectConversation(btn.dataset.convId).catch((err) => showToast(err.message)));
   });
 }
 
@@ -613,7 +615,7 @@ function renderWhatsAppChannelList() {
     })
     .join("");
   listEl.querySelectorAll(".queue-row").forEach((btn) => {
-    btn.addEventListener("click", () => selectConversation(btn.dataset.convId));
+    btn.addEventListener("click", () => selectConversation(btn.dataset.convId).catch((err) => showToast(err.message)));
   });
 }
 
