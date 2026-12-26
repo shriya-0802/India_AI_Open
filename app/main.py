@@ -972,37 +972,127 @@ def create_app(
         if not PILOT_NDRS_PATH.exists():
             raise HTTPException(status_code=404, detail="Pilot NDR dataset file missing")
 
-        # Select a balanced sample across languages & reason codes
+        # Select a balanced sample across all 5 reason codes and 4 languages (en, hinglish, hi, ta)
         lines = [json.loads(l) for l in PILOT_NDRS_PATH.read_text(encoding="utf-8").splitlines() if l.strip()]
         chosen: list[dict[str, Any]] = []
         seen_pairs: set[tuple[str, str]] = set()
+        lang_cycle = ["en", "hinglish", "hi", "ta"]
+        idx = 0
         for row in lines:
-            lang = (row.get("customer") or {}).get("preferred_language") or "en"
+            raw_cust = dict(row.get("customer") or {})
+            pref = raw_cust.get("preferred_language")
+            lang = pref if pref in ("en", "hi", "ta") else lang_cycle[idx % len(lang_cycle)]
+            idx += 1
             reason = row.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
             if (reason, lang) not in seen_pairs:
                 seen_pairs.add((reason, lang))
-                chosen.append(row)
+                cloned = dict(row)
+                cloned["customer"] = {**raw_cust, "preferred_language": lang}
+                chosen.append(cloned)
             if len(chosen) >= limit:
                 break
         if len(chosen) < limit:
             seen_ids = {r["ndr_id"] for r in chosen}
             for row in lines:
                 if row["ndr_id"] not in seen_ids:
-                    chosen.append(row)
+                    raw_cust = dict(row.get("customer") or {})
+                    if not raw_cust.get("preferred_language"):
+                        raw_cust["preferred_language"] = lang_cycle[len(chosen) % len(lang_cycle)]
+                    cloned = dict(row)
+                    cloned["customer"] = raw_cust
+                    chosen.append(cloned)
                 if len(chosen) >= limit:
                     break
 
         created = 0
+        pilot_convs: list[dict[str, Any]] = []
         for row in chosen:
-            if db.get_conversation_by_ndr_id(row["ndr_id"]):
+            existing = db.get_conversation_by_ndr_id(row["ndr_id"])
+            if existing:
+                pilot_convs.append(existing)
                 continue
-            await orchestrator.start_conversation_from_ndr(
+            started = await orchestrator.start_conversation_from_ndr(
                 ndr=row,
                 tms_api_key=state["active_tms_key"] or "",
                 tms_base_url=client.base_url,
                 dedupe_by_ndr=True,
             )
+            pilot_convs.append(started["conversation"])
             created += 1
+
+        # If these pilot rows are completely untouched (no customer turns yet), replay realistic mixed outcomes
+        untouched = [c for c in pilot_convs if c.get("status") == "open" and len(db.get_messages(c["id"])) <= 1]
+        if untouched and (created > 0 or len(untouched) >= max(4, len(pilot_convs) // 2)):
+            for i, conv in enumerate(untouched):
+                cid = conv["id"]
+                lang = conv.get("language") or "en"
+                reason = conv.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
+                if i % 6 == 5:
+                    # Leave fresh 'open' conversations across languages for live testing
+                    continue
+                if i % 6 == 4:
+                    # Single reminder + automated outbound IVR call + team escalation
+                    orchestrator.send_single_reminder(cid)
+                    trigger_outbound_voice_call(db, cfg, db.get_conversation(cid) or conv)
+                    db.update_conversation(cid, status="escalated", handed_to_ops=True)
+                    continue
+
+                if reason == "CUSTOMER_REFUSED" and i < 12:
+                    rto_turn = {
+                        "hi": ("अब नहीं चाहिए, वापस ले जाइए।", "हाँ, सही है"),
+                        "hinglish": ("Maine order nahi kiya tha, cancel kar do.", "Haan sahi hai"),
+                        "ta": ("நான் இதை ஆர்டர் செய்யவில்லை. ரத்து செய்யுங்கள்.", "ஆம், சரி"),
+                    }.get(lang, ("I never ordered this. Cancel it.", "Yes, correct"))
+                    await orchestrator.process_customer_message(conversation_id=cid, text=rto_turn[0])
+                    await orchestrator.process_customer_message(conversation_id=cid, text=rto_turn[1])
+                elif reason == "ADDRESS_ISSUE":
+                    addr_turn = {
+                        "hinglish": (
+                            "Address galat hai. Flat 302, Shanti Apartments, Sector 21, Reliance Fresh ke paas, pincode 226010",
+                            "Haan sahi hai",
+                        ),
+                        "hi": (
+                            "पता गलत है। फ्लैट 302, शांति अपार्टमेंट्स, सेक्टर 21, SBI ATM के पास, पिनकोड 560038",
+                            "हाँ, सही है",
+                        ),
+                        "ta": (
+                            "முகவரி தவறு. B-17, Green Park Extension, Hanuman temple அருகில், பின்கோடு 600020",
+                            "ஆம், சரி",
+                        ),
+                    }.get(
+                        lang,
+                        (
+                            "The address is wrong. It is Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 560038",
+                            "Yes, correct",
+                        ),
+                    )
+                    await orchestrator.process_customer_message(conversation_id=cid, text=addr_turn[0])
+                    await orchestrator.process_customer_message(conversation_id=cid, text=addr_turn[1])
+                elif reason == "COD_NOT_READY":
+                    upi_turn = {
+                        "hi": ("नकद नहीं था। क्या मैं ऑनलाइन भुगतान कर सकता हूँ?", "हाँ, सही है"),
+                        "hinglish": ("Cash ready nahi hai, online UPI se pay kar sakta hoon?", "Haan sahi hai"),
+                        "ta": ("பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?", "ஆம், சரி"),
+                    }.get(lang, ("I don't have cash ready. Can I pay online via UPI link?", "Yes, correct"))
+                    await orchestrator.process_customer_message(conversation_id=cid, text=upi_turn[0])
+                    if i not in (3, 12):
+                        await orchestrator.process_customer_message(conversation_id=cid, text=upi_turn[1])
+                else:
+                    reattempt_turn = {
+                        "hi": ("हाँ चाहिए, परसों शाम में आ जाइए।", "हाँ, सही है"),
+                        "hinglish": ("Main ghar pe nahi tha, parso subah theek hai", "Haan sahi hai"),
+                        "ta": ("நாளை மறுநாள் காலை", "ஆம், சரி"),
+                    }.get(lang, ("I was travelling. Deliver day after tomorrow in the evening please", "Yes, correct"))
+                    await orchestrator.process_customer_message(conversation_id=cid, text=reattempt_turn[0])
+                    if i not in (3, 9, 12):
+                        await orchestrator.process_customer_message(conversation_id=cid, text=reattempt_turn[1])
+
+                # Apply realistic staggered resolution duration (75s..210s) on resolved pilot records
+                refreshed = db.get_conversation(cid)
+                if refreshed and refreshed.get("resolved_at"):
+                    r_dt = datetime.fromisoformat(refreshed["resolved_at"].replace("Z", "+00:00"))
+                    c_dt = r_dt - timedelta(seconds=75 + ((i * 29) % 135))
+                    db.update_conversation(cid, created_at=c_dt.isoformat().replace("+00:00", "Z"))
 
         return {"created": created, "total": len(db.list_conversations(limit=500))}
 

@@ -1,6 +1,6 @@
-/** Modular interactive SVG graphics, connected stepper rails, and data visualizations. */
+/** Modular interactive SVG graphics, connected stepper rails, and crisp non-distorting data visualizations. */
 
-import { esc, humanIssue, humanLang } from "./api.js?v=8";
+import { esc, formatSignedInr, humanIssue, humanLang } from "./api.js?v=9";
 
 const STAGE_ICONS = {
   check: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -69,7 +69,7 @@ export function updateOverviewRing(rescuedPct) {
   }
 }
 
-/** Render segmented distribution bars with accessible proportions. */
+/** Render segmented outcome bars + channel resolution bar inside Overview. */
 export function renderOutcomeBreakdown(container, metrics) {
   if (!container || !metrics) return;
   const total = Math.max(1, metrics.total_conversations);
@@ -80,7 +80,7 @@ export function renderOutcomeBreakdown(container, metrics) {
       cls: "fill-emerald",
     },
     {
-      label: "Active threads (Awaiting customer confirmation)",
+      label: "Active threads (Open / Awaiting confirmation)",
       count: metrics.open_count + metrics.awaiting_confirmation_count,
       cls: "fill-blue",
     },
@@ -96,69 +96,173 @@ export function renderOutcomeBreakdown(container, metrics) {
     },
   ];
 
-  container.innerHTML = rows
-    .map((r) => {
-      const share = Math.round((r.count / total) * 100);
-      return `
-        <div>
-          <div class="dist-row-head">
-            <span>${esc(r.label)}</span>
-            <strong class="mono-num">${r.count} (${share}%)</strong>
+  const chatRescued = Math.max(0, (metrics.rescued_count || 0) - (metrics.voice_calls_count || 0));
+  const voiceCalls = metrics.voice_calls_count || 0;
+  const humanOps = metrics.escalated_count || 0;
+  const chTotal = Math.max(1, chatRescued + voiceCalls + humanOps);
+
+  container.innerHTML =
+    rows
+      .map((r) => {
+        const share = Math.round((r.count / total) * 100);
+        return `
+          <div>
+            <div class="dist-row-head">
+              <span>${esc(r.label)}</span>
+              <strong class="mono-num">${r.count} (${share}%)</strong>
+            </div>
+            <div class="dist-track"><div class="dist-fill ${r.cls}" style="inline-size:${share}%"></div></div>
           </div>
-          <div class="dist-track"><div class="dist-fill ${r.cls}" style="inline-size:${share}%"></div></div>
+        `;
+      })
+      .join("") +
+    `
+      <div class="channel-mix-box">
+        <div class="dist-row-head">
+          <span>Outreach Channel Mix</span>
+          <span class="muted-xs mono-num">${chatRescued} chat · ${voiceCalls} voice IVR · ${humanOps} specialist</span>
+        </div>
+        <div class="stacked-track stacked-track-sm">
+          <div class="seg-fill seg-emerald" style="inline-size:${(chatRescued / chTotal) * 100}%"></div>
+          <div class="seg-fill seg-blue" style="inline-size:${(voiceCalls / chTotal) * 100}%"></div>
+          <div class="seg-fill seg-amber" style="inline-size:${(humanOps / chTotal) * 100}%"></div>
+        </div>
+      </div>
+    `;
+}
+
+/** Render smooth non-distorted vector trajectory spline (no SVG text scaling) + Freight ROI strip. */
+export function renderRecoveryTrajectory(container, metrics) {
+  if (!container || !metrics) return;
+  const total = Math.max(1, metrics.total_conversations || 0);
+  const rescued = metrics.rescued_count || 0;
+  const pct = Math.round((rescued / total) * 100);
+
+  // Build progressive funnel heights from Alert -> First Reply -> Confirmed -> Synced (0..100 scale -> y=104..18)
+  const pts = [
+    { x: 10, y: 98 },
+    { x: 112, y: 104 - Math.round(Math.min(100, (total - (metrics.open_count || 0)) / total * 78)) },
+    { x: 214, y: 104 - Math.round(Math.min(100, ((rescued + (metrics.awaiting_confirmation_count || 0)) / total) * 78)) },
+    { x: 316, y: 104 - Math.round(Math.min(100, (rescued / total) * 82)) },
+    { x: 410, y: 104 - Math.round(Math.min(100, (rescued / total) * 86)) },
+  ];
+
+  const pathD = `M ${pts[0].x} ${pts[0].y} C 60 ${pts[0].y}, 68 ${pts[1].y}, ${pts[1].x} ${pts[1].y} S 164 ${pts[2].y}, ${pts[2].x} ${pts[2].y} S 266 ${pts[3].y}, ${pts[3].x} ${pts[3].y} L ${pts[4].x} ${pts[4].y}`;
+  const areaD = `${pathD} L ${pts[4].x} 112 L ${pts[0].x} 112 Z`;
+
+  container.innerHTML = `
+    <div class="trajectory-frame">
+      <svg viewBox="0 0 420 116" preserveAspectRatio="none" class="trajectory-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="trajArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0d7a69" stop-opacity="0.26"/>
+            <stop offset="100%" stop-color="#0d7a69" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+        <line x1="0" y1="28" x2="420" y2="28" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1"/>
+        <line x1="0" y1="68" x2="420" y2="68" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1"/>
+        <path d="${areaD}" fill="url(#trajArea)"/>
+        <path d="${pathD}" fill="none" stroke="#0d7a69" stroke-width="3" stroke-linecap="round" class="traj-line-anim"/>
+        ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#ffffff" stroke="#0d7a69" stroke-width="2.5"/>`).join("")}
+      </svg>
+      <div class="trajectory-axis-labels">
+        <span>NDR Alert</span>
+        <span>Reached</span>
+        <span>Confirmed</span>
+        <span>TMS Sync (${pct}%)</span>
+      </div>
+    </div>
+    <div class="roi-mini-grid">
+      <div class="roi-mini-tile">
+        <span class="muted-xs">Gross RTO Avoided</span>
+        <strong class="mono-num text-emerald">${formatSignedInr(metrics.gross_rto_savings_inr)}</strong>
+      </div>
+      <div class="roi-mini-tile">
+        <span class="muted-xs">Chat &amp; Voice Cost</span>
+        <strong class="mono-num">${formatSignedInr(metrics.total_cost_inr)}</strong>
+      </div>
+      <div class="roi-mini-tile roi-mini-accent">
+        <span class="muted-xs">Net Savings</span>
+        <strong class="mono-num text-emerald">${formatSignedInr(metrics.net_savings_inr)}</strong>
+      </div>
+    </div>
+  `;
+}
+
+/** Render crisp HTML/CSS stacked bar chart (never distorts typography across screen sizes). */
+export function renderStackedComparisonList(containerEl, dataMap, isLang = true) {
+  if (!containerEl) return;
+  const entries = Object.entries(dataMap || {});
+  if (entries.length === 0) {
+    containerEl.innerHTML = '<p class="muted-xs">Load sample deliveries from the header to view visual analytics.</p>';
+    return;
+  }
+
+  const maxTotal = Math.max(1, ...entries.map(([, v]) => v.total || 0));
+
+  containerEl.innerHTML = entries
+    .map(([key, v]) => {
+      const label = isLang ? humanLang(key) : humanIssue(key);
+      const total = v.total || 0;
+      const rescued = v.rescued || 0;
+      const escalated = v.escalated || 0;
+      const rto = v.rto || 0;
+      const active = Math.max(0, total - rescued - escalated - rto);
+
+      const scale = (n) => ((n / maxTotal) * 100).toFixed(1);
+      const rescuePct = total ? Math.round((rescued / total) * 100) : 0;
+
+      return `
+        <div class="stacked-viz-row" title="${esc(label)}: ${rescued} rescued, ${active} active, ${escalated} escalated, ${rto} RTO">
+          <div class="stacked-viz-label">${esc(label)}</div>
+          <div class="stacked-track">
+            <span class="track-tick" style="inset-inline-start:25%" aria-hidden="true"></span>
+            <span class="track-tick" style="inset-inline-start:50%" aria-hidden="true"></span>
+            <span class="track-tick" style="inset-inline-start:75%" aria-hidden="true"></span>
+            ${rescued ? `<div class="seg-fill seg-emerald" style="inline-size:${scale(rescued)}%"></div>` : ""}
+            ${active ? `<div class="seg-fill seg-blue" style="inline-size:${scale(active)}%"></div>` : ""}
+            ${escalated ? `<div class="seg-fill seg-amber" style="inline-size:${scale(escalated)}%"></div>` : ""}
+            ${rto ? `<div class="seg-fill seg-rose" style="inline-size:${scale(rto)}%"></div>` : ""}
+          </div>
+          <div class="stacked-viz-val mono-num">${rescued}/${total} <span class="muted-xs">(${rescuePct}%)</span></div>
         </div>
       `;
     })
     .join("");
 }
 
-/** Render horizontal SVG stacked bar chart comparing languages or failure reasons. */
-export function renderMiniComparisonBars(svgEl, dataMap, isLang = true) {
-  if (!svgEl) return;
-  const entries = Object.entries(dataMap || {});
+/** Render partner brand recovery cards grid. */
+export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, initialsFn, assumedRto = 175) {
+  if (!containerEl) return;
+  const entries = Object.entries(byBrand || {}).sort((a, b) => (b[1].rescued || 0) - (a[1].rescued || 0) || (b[1].total || 0) - (a[1].total || 0));
   if (entries.length === 0) {
-    svgEl.setAttribute("viewBox", "0 0 460 56");
-    svgEl.innerHTML = '<text x="12" y="32" fill="#64748b" font-size="12">Load sample deliveries to visualize volume & rescue rates.</text>';
+    containerEl.innerHTML = '<p class="muted-xs">Load sample deliveries to compare partner brand performance.</p>';
     return;
   }
 
-  const rowHeight = 36;
-  const height = Math.max(92, entries.length * rowHeight + 16);
-  svgEl.setAttribute("viewBox", `0 0 460 ${height}`);
-  const maxTotal = Math.max(1, ...entries.map(([, v]) => v.total || 0));
-  const xStart = 152;
-  const barMax = 196;
-
-  const gridLines = [0.25, 0.5, 0.75, 1]
-    .map((frac) => {
-      const x = xStart + frac * barMax;
-      return `<line x1="${x}" y1="6" x2="${x}" y2="${height - 8}" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1"/>`;
-    })
-    .join("");
-
-  const rowsHtml = entries
-    .map(([key, v], idx) => {
-      const y = idx * rowHeight + 10;
-      const label = isLang ? humanLang(key) : humanIssue(key);
-      const wRescued = ((v.rescued || 0) / maxTotal) * barMax;
-      const wEsc = ((v.escalated || 0) / maxTotal) * barMax;
-      const wRto = ((v.rto || 0) / maxTotal) * barMax;
-      const wTotal = ((v.total || 0) / maxTotal) * barMax;
+  containerEl.innerHTML = entries
+    .map(([brand, v]) => {
+      const pct = v.total ? Math.round((v.rescued / v.total) * 100) : 0;
+      const saved = (v.rescued || 0) * assumedRto;
       return `
-        <g transform="translate(0,${y})">
-          <text x="0" y="15" font-size="11.5" font-weight="600" fill="#0f172a">${esc(label)}</text>
-          <rect x="${xStart}" y="4" width="${barMax}" height="14" rx="7" fill="#f1f5f9"/>
-          <rect x="${xStart}" y="4" width="${Math.max(0, wTotal)}" height="14" rx="7" fill="#93c5fd"/>
-          <rect x="${xStart}" y="4" width="${Math.max(0, wRescued)}" height="14" rx="7" fill="#0d7a69"/>
-          <rect x="${xStart + wRescued}" y="4" width="${Math.max(0, wEsc)}" height="14" fill="#d97706"/>
-          <rect x="${xStart + wRescued + wEsc}" y="4" width="${Math.max(0, wRto)}" height="14" fill="#dc2626"/>
-          <text x="454" y="15" text-anchor="end" font-size="11" font-family="ui-monospace, monospace" fill="#475569">${v.rescued}/${v.total} rescued</text>
-        </g>
+        <article class="brand-perf-card">
+          <div class="brand-perf-top">
+            <span class="avatar-circle ${avatarClassFn(brand)}" aria-hidden="true">${esc(initialsFn(brand))}</span>
+            <div class="brand-perf-meta">
+              <strong>${esc(brand)}</strong>
+              <span class="muted-xs">${v.rescued}/${v.total} deliveries rescued</span>
+            </div>
+            <span class="mono-num brand-perf-pct">${pct}%</span>
+          </div>
+          <div class="dist-track"><div class="dist-fill fill-emerald" style="inline-size:${pct}%"></div></div>
+          <div class="brand-perf-foot muted-xs">
+            <span>Saved: <strong class="text-emerald mono-num">₹${saved.toLocaleString("en-IN")}</strong></span>
+            <span>RTO: <strong class="mono-num">${v.rto || 0}</strong></span>
+          </div>
+        </article>
       `;
     })
     .join("");
-
-  svgEl.innerHTML = gridLines + rowsHtml;
 }
 
 /** Render compact SVG donut chart for 300-conversation benchmark accuracy. */

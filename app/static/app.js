@@ -18,14 +18,16 @@ import {
   runWithViewTransition,
   showToast,
   statusBadge,
-} from "./js/api.js?v=8";
+} from "./js/api.js?v=9";
 import {
   renderAccuracyGaugeSvg,
-  renderMiniComparisonBars,
+  renderBrandLeaderboard,
   renderOutcomeBreakdown,
+  renderRecoveryTrajectory,
+  renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=8";
+} from "./js/charts.js?v=9";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -288,8 +290,16 @@ function renderOverview(m) {
 
   updateOverviewRing(m.rescued_pct);
   renderOutcomeBreakdown(document.getElementById("dist-bars"), m);
-  renderMiniComparisonBars(document.getElementById("chart-by-lang"), m.by_language, true);
-  renderMiniComparisonBars(document.getElementById("chart-by-reason"), m.by_reason, false);
+  renderRecoveryTrajectory(document.getElementById("trajectory-mount"), m);
+  renderStackedComparisonList(document.getElementById("chart-by-lang"), m.by_language, true);
+  renderStackedComparisonList(document.getElementById("chart-by-reason"), m.by_reason, false);
+  renderBrandLeaderboard(
+    document.getElementById("brand-perf-grid"),
+    m.by_brand,
+    avatarColorClass,
+    getInitials,
+    m.assumed_rto_cost_inr || 175
+  );
 
   const renderTable = (elId, map, labelFn) => {
     const el = document.getElementById(elId);

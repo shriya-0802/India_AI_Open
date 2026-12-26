@@ -214,3 +214,21 @@ def test_auth_signup_login_demo_and_logout():
             assert "password_hash" not in demo.json()["user"]
 
     asyncio.run(_run())
+
+
+def test_seed_pilot_populates_multilingual_outcomes():
+    async def _run():
+        settings = Settings(database_path=":memory:", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            seeded = await client.post("/api/conversations/seed-pilot", json={"limit": 18})
+            assert seeded.status_code == 200
+            assert seeded.json()["created"] == 18
+
+            metrics = (await client.get("/api/metrics")).json()
+            assert metrics["total_conversations"] == 18
+            assert metrics["rescued_count"] >= 8
+            assert metrics["net_savings_inr"] > 0
+            assert set(metrics["by_language"].keys()) >= {"en", "hinglish", "hi", "ta"}
+
+    asyncio.run(_run())

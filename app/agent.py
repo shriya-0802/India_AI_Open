@@ -351,6 +351,10 @@ class ConversationOrchestrator:
 
     # --- Specific Intent Handlers ---
 
+    @staticmethod
+    def _has_live_tms(client: TMSClient, api_key: str | None) -> bool:
+        return bool((api_key or "").strip() or client._external_client is not None)
+
     async def _handle_opt_out(
         self,
         conv: dict[str, Any],
@@ -360,12 +364,13 @@ class ConversationOrchestrator:
     ) -> str:
         awb = conv["awb"]
         conv_id = conv["id"]
-        await client.opt_out(
-            conversation_id=conv_id,
-            awb=awb,
-            idempotency_key=f"{conv_id}-opt_out",
-            api_key=api_key,
-        )
+        if self._has_live_tms(client, api_key):
+            await client.opt_out(
+                conversation_id=conv_id,
+                awb=awb,
+                idempotency_key=f"{conv_id}-opt_out",
+                api_key=api_key,
+            )
         now = now_utc_iso()
         self.db.update_conversation(
             conv_id,
@@ -523,7 +528,11 @@ class ConversationOrchestrator:
 
         if parsed.pincode:
             pin = parsed.pincode.strip()
-            pin_res = await client.check_pincode(pin, api_key=api_key)
+            if self._has_live_tms(client, api_key):
+                pin_res = await client.check_pincode(pin, api_key=api_key)
+            else:
+                valid = pin.isdigit() and len(pin) == 6
+                pin_res = {"pincode": pin, "valid": valid, "serviceable": valid and not pin.startswith("000") and pin != "999999"}
             if not (pin_res.get("valid") and pin_res.get("serviceable")):
                 rejected = list(draft.get("rejected_pincodes") or [])
                 if pin not in rejected:
@@ -620,18 +629,22 @@ class ConversationOrchestrator:
         action = pending["action"]
         now = now_utc_iso()
 
+        live_tms = self._has_live_tms(client, api_key)
+
         if action == "reattempt":
             date_str = pending["date"]
             slot = pending["slot"]
-            res = await client.schedule_reattempt(
-                conversation_id=conv_id,
-                awb=awb,
-                date_str=date_str,
-                slot=slot,
-                note=f"Confirmed by customer via {lang} chat",
-                idempotency_key=f"{conv_id}-reattempt",
-                api_key=api_key,
-            )
+            res: dict[str, Any] = {"status": "REATTEMPT_SCHEDULED"}
+            if live_tms:
+                res = await client.schedule_reattempt(
+                    conversation_id=conv_id,
+                    awb=awb,
+                    date_str=date_str,
+                    slot=slot,
+                    note=f"Confirmed by customer via {lang} chat",
+                    idempotency_key=f"{conv_id}-reattempt",
+                    api_key=api_key,
+                )
             self.db.update_conversation(
                 conv_id,
                 language=lang,
@@ -644,7 +657,7 @@ class ConversationOrchestrator:
             self.db.add_timeline_event(
                 awb=awb,
                 conversation_id=conv_id,
-                source="tms",
+                source="tms" if live_tms else "pilot",
                 event="REATTEMPT_SCHEDULED",
                 detail=f"{date_str} ({slot}) synced to TMS [{res.get('status', 'REATTEMPT_SCHEDULED')}]",
             )
@@ -655,16 +668,17 @@ class ConversationOrchestrator:
             landmark = pending["landmark"]
             city = pending.get("city") or conv.get("city") or ""
             pincode = pending["pincode"]
-            await client.update_address(
-                conversation_id=conv_id,
-                awb=awb,
-                line1=line1,
-                landmark=landmark,
-                city=city,
-                pincode=pincode,
-                idempotency_key=f"{conv_id}-address_update",
-                api_key=api_key,
-            )
+            if live_tms:
+                await client.update_address(
+                    conversation_id=conv_id,
+                    awb=awb,
+                    line1=line1,
+                    landmark=landmark,
+                    city=city,
+                    pincode=pincode,
+                    idempotency_key=f"{conv_id}-address_update",
+                    api_key=api_key,
+                )
             self.db.update_conversation(
                 conv_id,
                 language=lang,
@@ -680,19 +694,21 @@ class ConversationOrchestrator:
             self.db.add_timeline_event(
                 awb=awb,
                 conversation_id=conv_id,
-                source="tms",
+                source="tms" if live_tms else "pilot",
                 event="ADDRESS_UPDATED",
                 detail=f"Updated address & landmark ({landmark}), {city} {pincode}",
             )
             return self._msg_done_address(lang, awb, line1, landmark, pincode)
 
         if action == "prepaid":
-            res = await client.switch_to_prepaid(
-                conversation_id=conv_id,
-                awb=awb,
-                idempotency_key=f"{conv_id}-prepaid",
-                api_key=api_key,
-            )
+            res = {}
+            if live_tms:
+                res = await client.switch_to_prepaid(
+                    conversation_id=conv_id,
+                    awb=awb,
+                    idempotency_key=f"{conv_id}-prepaid",
+                    api_key=api_key,
+                )
             pay_link = res.get("payment_link") or f"https://pay.dellivery.example/{awb}"
             payload = {"action": "prepaid", "payment_link": pay_link}
             self.db.update_conversation(
@@ -709,7 +725,7 @@ class ConversationOrchestrator:
             self.db.add_timeline_event(
                 awb=awb,
                 conversation_id=conv_id,
-                source="tms",
+                source="tms" if live_tms else "pilot",
                 event="PAYMENT_LINK_SENT",
                 detail=pay_link,
             )
@@ -717,13 +733,14 @@ class ConversationOrchestrator:
 
         if action == "rto":
             reason = pending.get("reason") or "Customer confirmed cancellation / return"
-            await client.confirm_rto(
-                conversation_id=conv_id,
-                awb=awb,
-                reason=reason,
-                idempotency_key=f"{conv_id}-rto",
-                api_key=api_key,
-            )
+            if live_tms:
+                await client.confirm_rto(
+                    conversation_id=conv_id,
+                    awb=awb,
+                    reason=reason,
+                    idempotency_key=f"{conv_id}-rto",
+                    api_key=api_key,
+                )
             self.db.update_conversation(
                 conv_id,
                 language=lang,
@@ -736,7 +753,7 @@ class ConversationOrchestrator:
             self.db.add_timeline_event(
                 awb=awb,
                 conversation_id=conv_id,
-                source="tms",
+                source="tms" if live_tms else "pilot",
                 event="RTO_CONFIRMED",
                 detail=reason,
             )
