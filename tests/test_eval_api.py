@@ -232,3 +232,56 @@ def test_seed_pilot_populates_multilingual_outcomes():
             assert set(metrics["by_language"].keys()) >= {"en", "hinglish", "hi", "ta"}
 
     asyncio.run(_run())
+
+
+def test_local_tms_sandbox_v1_endpoints_and_ui_fallback():
+    async def _run():
+        settings = Settings(
+            tms_base_url="http://127.0.0.1:9",  # Unreachable upstream forces fallback
+            database_path=":memory:",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # 1. Direct Postman-style /v1/sandbox/tenants mints a tms_local_ key
+            r_ten = await client.post("/v1/sandbox/tenants", json={"name": "postman-demo"})
+            assert r_ten.status_code == 200
+            ten_data = r_ten.json()
+            key = ten_data["api_key"]
+            assert key.startswith("tms_local_")
+            assert ten_data["seeded_ndrs"] > 0
+
+            # 2. Missing Bearer rejected with 401; valid Bearer accesses /v1/ndr & /v1/pincodes
+            assert (await client.get("/v1/ndr")).status_code == 401
+            headers = {"Authorization": f"Bearer {key}"}
+            r_ndr = await client.get("/v1/ndr", headers=headers, params={"status": "open", "per_page": 5})
+            assert r_ndr.status_code == 200
+            assert len(r_ndr.json()["data"]) == 5
+
+            r_pin = await client.get("/v1/pincodes/560038", headers=headers)
+            assert r_pin.status_code == 200 and r_pin.json()["serviceable"] is True
+
+            # 3. /api/tms/sandbox-tenant automatically falls back to local sandbox
+            r_ui_ten = await client.post("/api/tms/sandbox-tenant", json={"name": "ui-fallback"})
+            assert r_ui_ten.status_code == 200
+            ui_key = r_ui_ten.json()["api_key"]
+            assert ui_key.startswith("tms_local_")
+
+            # 4. Creating an NDR + polling + eval conversation all work end-to-end with local key
+            r_new = await client.post(
+                "/api/tms/sandbox-ndr",
+                json={"reason_code": "CUSTOMER_NOT_REACHABLE", "language": "en", "customer_name": "Kavya", "tms_api_key": ui_key},
+            )
+            assert r_new.status_code == 200
+            awb = r_new.json()["sandbox_ndr"]["awb"]
+
+            r_eval = await client.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": ui_key})
+            assert r_eval.status_code == 200
+            assert "conversation_id" in r_eval.json()
+
+            r_poll = await client.post("/api/tms/poll", json={"tms_api_key": ui_key, "max_pages": 1})
+            assert r_poll.status_code == 200
+            assert r_poll.json()["fetched"] >= 1
+
+    asyncio.run(_run())

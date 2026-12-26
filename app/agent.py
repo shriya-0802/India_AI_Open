@@ -37,12 +37,14 @@ class ConversationOrchestrator:
         tms_client: TMSClient,
         llm_client: PIISafeLLMClient | None = None,
         today_fn: Callable[[], date] | None = None,
+        client_resolver: Callable[[str | None, str | None], TMSClient] | None = None,
     ) -> None:
         self.db = db
         self.settings = settings
         self.tms_client = tms_client
         self.llm_client = llm_client or PIISafeLLMClient(settings)
         self._today_fn = today_fn or get_ist_today
+        self._client_resolver = client_resolver
 
     def _today_ist(self) -> date:
         return self._today_fn()
@@ -201,6 +203,10 @@ class ConversationOrchestrator:
         }
 
     def _client_for(self, tms_api_key: str | None = None, tms_base_url: str | None = None) -> TMSClient:
+        if self._client_resolver is not None:
+            resolved = self._client_resolver(tms_api_key, tms_base_url)
+            if resolved is not None:
+                return resolved
         base = (tms_base_url or self.tms_client.base_url).rstrip("/")
         if base == self.tms_client.base_url:
             return self.tms_client

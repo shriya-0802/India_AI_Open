@@ -61,7 +61,8 @@ class NDRPoller:
                 "status": "skipped_no_api_key",
             }
 
-        ndrs = await self.tms_client.fetch_all_ndrs(
+        poll_client = self.orchestrator._client_for(key, None)
+        ndrs = await poll_client.fetch_all_ndrs(
             status=status,
             per_page=per_page,
             max_pages=max_pages,

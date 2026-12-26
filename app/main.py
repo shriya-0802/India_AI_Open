@@ -18,8 +18,9 @@ import uuid
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+import httpx
 from pydantic import BaseModel, Field
 
 from app.agent import ConversationOrchestrator
@@ -28,6 +29,7 @@ from app.config import Settings, get_ist_today, get_settings, now_utc_iso
 from app.db import Database
 from app.eval_harness import run_300_eval
 from app.llm_client import PIISafeLLMClient
+from app.local_tms import LocalTMSRegistry
 from app.pii import configure_safe_logging, mask_pii
 from app.poller import NDRPoller
 from app.tms_client import PerKeyRateLimiter, TMSClient, TMSError
@@ -339,6 +341,24 @@ def create_app(
     if client.db is None:
         client.db = db
 
+    local_tms = LocalTMSRegistry(db=db, pilot_ndrs_path=PILOT_NDRS_PATH)
+
+    def _resolve_tms_client(api_key: str | None = None, base_url: str | None = None) -> TMSClient:
+        if client._external_client is None and local_tms.is_local_key(api_key):
+            resolved = local_tms.client_for_key(str(api_key), rate_limiter=rate_limiter)
+            if resolved is not None:
+                return resolved
+        target_base = (base_url or client.base_url).rstrip("/")
+        if target_base == client.base_url:
+            return client
+        return TMSClient(
+            base_url=target_base,
+            api_key=api_key or client.api_key,
+            db=db,
+            rate_limiter=rate_limiter,
+            http_client=client._external_client,
+        )
+
     llm_client = PIISafeLLMClient(cfg)
     orchestrator = ConversationOrchestrator(
         db=db,
@@ -346,6 +366,7 @@ def create_app(
         tms_client=client,
         llm_client=llm_client,
         today_fn=today_fn,
+        client_resolver=_resolve_tms_client,
     )
     poller = NDRPoller(
         db=db,
@@ -1102,8 +1123,9 @@ def create_app(
         clean = pincode.strip()
         if key:
             try:
-                res = await client.check_pincode(clean, api_key=key)
-                res["source"] = "tms_sandbox"
+                pin_client = _resolve_tms_client(key)
+                res = await pin_client.check_pincode(clean, api_key=key)
+                res["source"] = "local_tms_sandbox" if local_tms.is_local_key(key) else "tms_sandbox"
                 return res
             except TMSError as exc:
                 logger.warning("TMS pincode lookup failed (%s), falling back to format check", exc)
@@ -1139,10 +1161,23 @@ def create_app(
     @api.post("/api/tms/sandbox-tenant")
     async def create_live_sandbox_tenant(payload: SandboxTenantRequest | None = None):
         name = payload.name if payload else "dellivery-ops-console"
-        try:
+        if client._external_client is not None:
             data = await client.create_sandbox_tenant(name)
-        except TMSError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        else:
+            fast_remote = TMSClient(
+                base_url=client.base_url,
+                rate_limiter=rate_limiter,
+                max_retries=2,
+                base_backoff=0.1,
+                timeout_seconds=3.5,
+            )
+            try:
+                data = await fast_remote.create_sandbox_tenant(name)
+            except TMSError as exc:
+                logger.warning("Upstream TMS tenant endpoint failed (%s); falling back to built-in local TMS sandbox", exc)
+                data = local_tms.create_tenant(name)
+                data["fallback_reason"] = str(exc)
+
         if data.get("api_key"):
             state["active_tms_key"] = data["api_key"]
             client.api_key = data["api_key"]
@@ -1154,12 +1189,23 @@ def create_app(
         if not key:
             raise HTTPException(status_code=400, detail="Create/provide a tms_api_key first")
         try:
-            created = await client.create_sandbox_ndr(
-                reason_code=payload.reason_code,
-                language=payload.language,
-                customer_name=payload.customer_name,
-                api_key=key,
-            )
+            if client._external_client is None and local_tms.is_local_key(key):
+                created = local_tms.create_ndr(
+                    key,
+                    reason_code=payload.reason_code,
+                    language=payload.language,
+                    customer_name=payload.customer_name,
+                )
+                if not created:
+                    raise HTTPException(status_code=401, detail="Invalid local TMS API key")
+            else:
+                req_client = _resolve_tms_client(key)
+                created = await req_client.create_sandbox_ndr(
+                    reason_code=payload.reason_code,
+                    language=payload.language,
+                    customer_name=payload.customer_name,
+                    api_key=key,
+                )
             awb = created.get("awb")
             if not awb:
                 raise HTTPException(status_code=502, detail=f"Unexpected sandbox NDR response: {created}")
@@ -1261,6 +1307,99 @@ def create_app(
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(SESSION_COOKIE_NAME)
         return resp
+
+    # --- Built-in Local TMS Sandbox Server (/v1/*) for Postman & Offline Resilience ---
+
+    def _bearer_sandbox(request: Request):
+        auth = request.headers.get("Authorization", "")
+        token = auth.split(" ", 1)[1].strip() if auth.lower().startswith("bearer ") else ""
+        sb = local_tms.ensure_sandbox(token)
+        if not sb:
+            raise HTTPException(
+                status_code=401,
+                detail="Missing or invalid Bearer TMS_API_KEY. Create one via POST /v1/sandbox/tenants.",
+            )
+        return token, sb
+
+    @api.get("/v1", include_in_schema=False)
+    @api.get("/v1/", include_in_schema=False)
+    async def local_tms_docs():
+        return PlainTextResponse(
+            "Dellivery Local TMS API Sandbox (compatible with Postman & TMS_BASE_URL=http://127.0.0.1:8000)\n"
+            "Auth: Authorization: Bearer <api_key>\n"
+            "POST /v1/sandbox/tenants {\"name\": \"my-app\"}          Create local TMS API key (tms_local_...)\n"
+            "GET  /v1/ndr?status=open&page=1&per_page=50            List paginated NDR events\n"
+            "GET  /v1/shipments/{awb}                               Get shipment & timeline\n"
+            "POST /v1/shipments/{awb}/reattempt                     {\"date\":\"YYYY-MM-DD\",\"slot\":\"morning|afternoon|evening\",\"note\"}\n"
+            "POST /v1/shipments/{awb}/address                       {\"line1\",\"landmark\",\"city\",\"pincode\"}\n"
+            "POST /v1/shipments/{awb}/payment-mode                  {\"mode\":\"prepaid\"}\n"
+            "POST /v1/shipments/{awb}/rto                           {\"reason\"}\n"
+            "POST /v1/shipments/{awb}/opt-out                       {}\n"
+            "GET  /v1/pincodes/{pincode}                            Pincode serviceability\n"
+            "POST /v1/sandbox/ndr                                   {\"reason_code\",\"language\",\"customer_name\"}\n"
+            "POST /v1/webhooks                                      {\"url\"}\n"
+        )
+
+    @api.post("/v1/sandbox/tenants")
+    async def local_tms_create_tenant(request: Request):
+        name = "dellivery-postman-tenant"
+        try:
+            raw = await request.body()
+            if raw:
+                body = json.loads(raw.decode("utf-8"))
+                if isinstance(body, dict) and body.get("name"):
+                    name = str(body["name"])
+        except Exception:
+            pass
+        return local_tms.create_tenant(name)
+
+    @api.post("/v1/sandbox/ndr")
+    async def local_tms_create_ndr(request: Request):
+        token, _sb = _bearer_sandbox(request)
+        body: dict[str, Any] = {}
+        try:
+            raw = await request.body()
+            if raw:
+                body = json.loads(raw.decode("utf-8"))
+        except Exception:
+            body = {}
+        created = local_tms.create_ndr(
+            token,
+            reason_code=str(body.get("reason_code") or "CUSTOMER_NOT_REACHABLE"),
+            language=body.get("language") or "en",
+            customer_name=str(body.get("customer_name") or "Ananya Nair"),
+        )
+        return created
+
+    @api.post("/v1/webhooks")
+    async def local_tms_register_webhook(request: Request):
+        _token, _sb = _bearer_sandbox(request)
+        body: dict[str, Any] = {}
+        try:
+            raw = await request.body()
+            if raw:
+                body = json.loads(raw.decode("utf-8"))
+        except Exception:
+            body = {}
+        return {"registered": True, "url": body.get("url", ""), "events": ["ndr.created"]}
+
+    @api.api_route("/v1/{subpath:path}", methods=["GET", "POST"])
+    async def local_tms_dispatch(subpath: str, request: Request):
+        _token, sb = _bearer_sandbox(request)
+        raw_body = await request.body()
+        query = f"?{request.url.query}" if request.url.query else ""
+        hx_req = httpx.Request(
+            request.method,
+            f"http://local-tms.internal/v1/{subpath}{query}",
+            headers=dict(request.headers),
+            content=raw_body,
+        )
+        hx_resp = sb.handler(hx_req)
+        return Response(
+            content=hx_resp.content,
+            status_code=hx_resp.status_code,
+            media_type=hx_resp.headers.get("content-type", "application/json"),
+        )
 
     return api
 

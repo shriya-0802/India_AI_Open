@@ -18,7 +18,7 @@ import {
   runWithViewTransition,
   showToast,
   statusBadge,
-} from "./js/api.js?v=9";
+} from "./js/api.js?v=10";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -27,7 +27,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=9";
+} from "./js/charts.js?v=10";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -1030,6 +1030,8 @@ async function checkPincode(rawPin) {
   const sourceLabel =
     res.source === "local_format_validator"
       ? "Local 6-digit PIN format check"
+      : res.source === "local_tms_sandbox"
+      ? "Local TMS Sandbox Registry"
       : res.source === "tms_sandbox"
       ? "Live TMS serviceability registry"
       : res.source;
@@ -1062,14 +1064,22 @@ const tmsModal = document.getElementById("tms-modal");
 document.getElementById("btn-open-tms-modal").addEventListener("click", () => tmsModal.showModal());
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
 
-document.getElementById("btn-create-tenant").addEventListener("click", async () => {
+document.getElementById("btn-create-tenant").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
   try {
     const data = await apiFetch("/api/tms/sandbox-tenant", { method: "POST", body: JSON.stringify({ name: "dellivery-ops-ui" }) });
     if (data.api_key) document.getElementById("modal-tms-key").value = data.api_key;
     await refreshHealthAndMetrics();
-    showToast("Connected to live TMS sandbox tenant");
+    showToast(
+      data.mode === "local_sandbox"
+        ? `Local TMS key activated (${data.api_key})`
+        : `Connected to hosted TMS (${data.api_key})`
+    );
   } catch (err) {
     showToast(err.message);
+  } finally {
+    btn.disabled = false;
   }
 });
 
