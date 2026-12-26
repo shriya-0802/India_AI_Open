@@ -12,6 +12,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import statistics
 from typing import Any, Callable
@@ -19,7 +20,7 @@ import uuid
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 from pydantic import BaseModel, Field
@@ -140,6 +141,11 @@ class CustomerAddressRequest(BaseModel):
 
 class CustomerCallChoiceRequest(BaseModel):
     digit: str = Field(..., pattern="^[123]$")
+
+
+class CustomerCompletePaymentRequest(BaseModel):
+    app: str = Field(default="gpay", pattern="^(gpay|phonepe|paytm|bhim|upi)$")
+    vpa: str | None = Field(default=None, max_length=120)
 
 
 class SignupRequest(BaseModel):
@@ -356,7 +362,14 @@ def _next_working_dates(base_date: date, count: int = 5) -> list[dict[str, str]]
     cursor = base_date + timedelta(days=1)
     while len(days) < count:
         if cursor.weekday() != 6:
-            days.append({"date": cursor.isoformat(), "label": cursor.strftime("%a, %d %b")})
+            days.append(
+                {
+                    "date": cursor.isoformat(),
+                    "label": cursor.strftime("%a, %d %b"),
+                    "day_short": cursor.strftime("%a"),
+                    "date_short": cursor.strftime("%d %b"),
+                }
+            )
         cursor += timedelta(days=1)
     return days
 
@@ -388,11 +401,22 @@ def _to_customer_parcel_dto(
     )
 
     pay_mode = conv.get("payment_mode") or "COD"
+    is_paid = pay_mode == "PREPAID"
+    upi_pending = pay_mode == "PREPAID_PENDING"
     pay_label = {
-        "COD": "Cash on Delivery",
+        "COD": "Pay on Delivery (COD)",
         "PREPAID": "Paid Online",
-        "PREPAID_PENDING": "UPI Payment Link Ready",
-    }.get(pay_mode, "Cash on Delivery")
+        "PREPAID_PENDING": "Pay Online via UPI",
+    }.get(pay_mode, "Pay on Delivery (COD)")
+    checkout_url = f"/pay/{conv['awb']}"
+    brand_palette = {
+        "boat": "#1C1C1C",
+        "mamaearth": "#2E7D32",
+        "bewakoof": "#2563EB",
+        "wakefit": "#6D28D9",
+        "sugar cosmetics": "#BE185D",
+    }
+    brand_color = brand_palette.get((conv.get("brand") or "").lower(), "#FC8019")
 
     status = conv.get("status") or "open"
     action = conv.get("outcome_action")
@@ -475,18 +499,25 @@ def _to_customer_parcel_dto(
         "id": conv["id"],
         "awb": conv["awb"],
         "brand": conv["brand"],
+        "brand_color": brand_color,
         "item_title": item_title,
         "items": clean_items,
         "amount_inr": round(float(conv.get("cod_amount") or 0), 2),
+        "amount_due_inr": 0.0 if is_paid else round(float(conv.get("cod_amount") or 0), 2),
         "payment_mode": pay_mode,
+        "is_paid": is_paid,
+        "upi_pending": upi_pending,
         "payment_status_label": pay_label,
-        "payment_link": conv.get("payment_link"),
+        "payment_link": checkout_url if conv.get("payment_link") else None,
+        "checkout_url": checkout_url,
         "status_key": status_key,
         "status_label": status_label,
         "issue_summary": _CUSTOMER_ISSUE_SUMMARIES.get(
             conv.get("reason_code") or "",
             "Your delivery needs a quick confirmation.",
         ),
+        "attempt_no": int(conv.get("attempt_no") or 1),
+        "hub_label": f"{city} Express Hub" if city else "Dellivery Express Hub",
         "address_line1": line1,
         "city": city,
         "pincode": pin,
@@ -1235,7 +1266,7 @@ def create_app(
             else:
                 confirm_text = f"Ops updated delivery address for AWB {awb} (Pincode {pin})."
         elif action == "prepaid":
-            pay_link = f"https://pay.dellivery.example/upi/{awb}"
+            pay_link = f"/pay/{awb}"
             if api_key:
                 res = await _run_tms_write_safely(
                     req_client.switch_to_prepaid(
@@ -1248,7 +1279,9 @@ def create_app(
                     conv=conv,
                     event_label="prepaid",
                 )
-                pay_link = res.get("payment_link") or pay_link
+                remote_link = res.get("payment_link") or ""
+                if remote_link and ".example" not in remote_link:
+                    pay_link = remote_link
             db.update_conversation(
                 conversation_id,
                 status="resolved",
@@ -1266,7 +1299,7 @@ def create_app(
                 detail=f"{'Customer' if is_customer else 'Ops'} switched to UPI link: {pay_link}",
             )
             if is_customer:
-                confirm_text = f"Your UPI online payment link for order {awb} is ready: {pay_link}"
+                confirm_text = f"UPI payment option enabled for order {awb}. Tap Pay Now to finish paying ₹{round(float(conv.get('cod_amount') or 0))} online."
             else:
                 confirm_text = f"Ops sent an online payment link for AWB {awb}: {pay_link}"
         elif action == "rto":
@@ -1506,7 +1539,7 @@ def create_app(
             )
             voice_note = f"IVR Press 1: Re-attempt scheduled for {target_date} (Morning)."
         elif digits == "2":
-            pay_link = f"https://pay.dellivery.example/upi/{awb}"
+            pay_link = f"/pay/{awb}"
             if api_key:
                 res = await _run_tms_write_safely(
                     req_client.switch_to_prepaid(
@@ -1519,7 +1552,9 @@ def create_app(
                     conv=conv,
                     event_label="voice_dtmf_2",
                 )
-                pay_link = res.get("payment_link") or pay_link
+                remote_link = res.get("payment_link") or ""
+                if remote_link and ".example" not in remote_link:
+                    pay_link = remote_link
             db.update_conversation(
                 conversation_id,
                 status="resolved",
@@ -1971,6 +2006,172 @@ def create_app(
         conv = _verify_customer_access(user, conversation_id)
         updated = await _apply_resolution_action(conv, OpsActionRequest(action="prepaid"), actor="customer")
         return {"order": _build_customer_dto(updated)}
+
+    async def _complete_upi_checkout(
+        conv: dict[str, Any],
+        *,
+        app_id: str = "gpay",
+        vpa: str | None = None,
+    ) -> tuple[dict[str, Any], str]:
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Order notifications are paused.")
+        if conv.get("status") == "rto_confirmed":
+            raise HTTPException(status_code=409, detail="Cannot pay for a cancelled/returned order.")
+        clean_vpa = (vpa or "").strip()
+        if clean_vpa and not re.match(r"^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$", clean_vpa):
+            raise HTTPException(status_code=422, detail="Enter a valid UPI ID such as name@okhdfcbank.")
+
+        app_labels = {
+            "gpay": "Google Pay",
+            "phonepe": "PhonePe",
+            "paytm": "Paytm",
+            "bhim": "BHIM UPI",
+            "upi": "UPI",
+        }
+        app_label = app_labels.get(app_id, "UPI")
+        awb = conv["awb"]
+        cid = conv["id"]
+        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
+        if api_key and conv.get("payment_mode") != "PREPAID":
+            await _run_tms_write_safely(
+                req_client.switch_to_prepaid(
+                    conversation_id=cid,
+                    awb=awb,
+                    idempotency_key=f"{cid}-prepaid",
+                    api_key=api_key,
+                ),
+                req_client=req_client,
+                conv=conv,
+                event_label="prepaid_paid",
+            )
+
+        txn_id = f"TXN{uuid.uuid4().hex[:10].upper()}"
+        amount = round(float(conv.get("cod_amount") or 0))
+        now = now_utc_iso()
+        updated = db.update_conversation(
+            cid,
+            status="resolved",
+            payment_mode="PREPAID",
+            payment_link=f"/pay/{awb}",
+            outcome_action="prepaid",
+            outcome_payload={
+                "action": "prepaid",
+                "payment_link": f"/pay/{awb}",
+                "paid": True,
+                "txn_id": txn_id,
+                "app": app_id,
+                "paid_at": now,
+            },
+            resolved_at=conv.get("resolved_at") or now,
+        ) or conv
+        db.add_timeline_event(
+            awb=awb,
+            conversation_id=cid,
+            source="customer",
+            event="PAYMENT_RECEIVED",
+            detail=f"Paid ₹{amount} via {app_label} ({txn_id})",
+        )
+        db.add_message(
+            cid,
+            "agent",
+            f"Payment received! ₹{amount} paid via {app_label} (Ref {txn_id}). ₹0 due at your doorstep for order {awb}.",
+            language=conv.get("language"),
+        )
+        refreshed = db.get_conversation(cid) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": cid, "awb": awb, "action": "payment_completed", "txn_id": txn_id},
+        )
+        return refreshed, txn_id
+
+    @api.post("/api/customer/orders/{conversation_id}/complete-payment")
+    async def customer_complete_payment(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerCompletePaymentRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated, txn_id = await _complete_upi_checkout(conv, app_id=payload.app, vpa=payload.vpa)
+        return {"order": _build_customer_dto(updated), "txn_id": txn_id}
+
+    @api.get("/pay/{awb}", include_in_schema=False)
+    async def express_upi_checkout_page(awb: str):
+        conv = db.get_latest_conversation_by_awb(awb.strip().upper()) or db.get_latest_conversation_by_awb(awb.strip())
+        if not conv:
+            return HTMLResponse(
+                "<!doctype html><meta charset='utf-8'><title>Payment Link Not Found</title>"
+                "<body style='font-family:sans-serif;padding:40px;text-align:center'><h2>Order not found</h2>"
+                "<p>Return to <a href='/customer'>Customer Portal</a></p></body>",
+                status_code=404,
+            )
+        amt = round(float(conv.get("cod_amount") or 0))
+        is_paid = conv.get("payment_mode") == "PREPAID"
+        brand_safe = str(conv.get("brand") or "Dellivery Partner").replace("<", "&lt;")
+        awb_safe = str(conv["awb"]).replace("<", "&lt;")
+        return HTMLResponse(f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Pay ₹{amt} · {brand_safe} UPI Checkout</title>
+  <style>
+    body {{ margin:0; font-family:"Plus Jakarta Sans",-apple-system,sans-serif; background:#f4f4f6; color:#02060c; display:grid; place-items:center; min-height:100dvh; padding:20px; }}
+    .sheet {{ background:#fff; width:100%; max-width:420px; border-radius:20px; padding:24px; border:1px solid #e7e7ec; box-shadow:0 12px 32px rgba(2,6,12,.08); }}
+    .pill {{ display:inline-block; background:#ecfdf5; color:#0c831f; font-weight:700; font-size:12px; padding:4px 10px; border-radius:999px; }}
+    h1 {{ margin:10px 0 4px; font-size:24px; }}
+    p {{ margin:0 0 18px; color:#5e646e; font-size:14px; }}
+    .apps {{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }}
+    label.app {{ border:1.5px solid #e2e4e8; border-radius:12px; padding:12px; font-weight:700; font-size:14px; cursor:pointer; display:flex; align-items:center; gap:8px; }}
+    label.app:has(input:checked) {{ border-color:#0c831f; background:#f0fdf4; }}
+    button {{ width:100%; min-height:48px; border:0; border-radius:12px; background:#0c831f; color:#fff; font-weight:700; font-size:16px; cursor:pointer; }}
+    button:disabled {{ opacity:.6; cursor:not-allowed; }}
+    .back {{ display:block; margin-top:16px; text-align:center; color:#fc8019; font-weight:700; text-decoration:none; font-size:14px; }}
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    <span class="pill">{'PAID ONLINE ✓' if is_paid else 'ZERO CONVENIENCE FEE'}</span>
+    <h1>Pay ₹{amt} to {brand_safe}</h1>
+    <p>Waybill <strong style="font-family:monospace">{awb_safe}</strong> · Switch Cash on Delivery to instant UPI</p>
+    <div id="status-area">
+      {'<p style="color:#0c831f;font-weight:700;background:#f0fdf4;padding:12px;border-radius:12px">Payment already completed! ₹0 due at your doorstep.</p>' if is_paid else '''
+      <div class="apps">
+        <label class="app"><input type="radio" name="app" value="gpay" checked> Google Pay</label>
+        <label class="app"><input type="radio" name="app" value="phonepe"> PhonePe</label>
+        <label class="app"><input type="radio" name="app" value="paytm"> Paytm</label>
+        <label class="app"><input type="radio" name="app" value="bhim"> BHIM UPI</label>
+      </div>
+      <button id="pay-btn" type="button">Complete Payment · ₹''' + str(amt) + '''</button>
+      '''}
+    </div>
+    <a class="back" href="/customer">← Back to My Deliveries</a>
+  </main>
+  <script>
+    const btn = document.getElementById('pay-btn');
+    if (btn) btn.addEventListener('click', async () => {{
+      btn.disabled = true; btn.textContent = 'Processing UPI…';
+      const app = document.querySelector('input[name="app"]:checked')?.value || 'gpay';
+      const r = await fetch('/api/pay/{awb_safe}/complete', {{ method:'POST', headers:{{'Content-Type':'application/json'}}, body: JSON.stringify({{ app }}) }});
+      const data = await r.json();
+      if (r.ok) {{
+        document.getElementById('status-area').innerHTML = '<p style="color:#0c831f;font-weight:700;background:#f0fdf4;padding:14px;border-radius:12px">Payment Successful ✓ (' + data.txn_id + '). Cash due at doorstep: ₹0.</p>';
+      }} else {{
+        btn.disabled = false; btn.textContent = 'Retry Payment · ₹{amt}';
+        alert(data.detail || 'Payment error');
+      }}
+    }});
+  </script>
+</body>
+</html>""")
+
+    @api.post("/api/pay/{awb}/complete")
+    async def express_upi_complete(awb: str, payload: CustomerCompletePaymentRequest):
+        conv = db.get_latest_conversation_by_awb(awb.strip().upper()) or db.get_latest_conversation_by_awb(awb.strip())
+        if not conv:
+            raise HTTPException(status_code=404, detail="Parcel not found")
+        updated, txn_id = await _complete_upi_checkout(conv, app_id=payload.app, vpa=payload.vpa)
+        return {"ok": True, "txn_id": txn_id, "payment_mode": updated.get("payment_mode")}
 
     @api.post("/api/customer/orders/{conversation_id}/cancel")
     async def customer_cancel_order(request: Request, conversation_id: str):

@@ -25,21 +25,21 @@ export const ROLE_PROFILES = {
   },
   agent: {
     key: "agent",
-    portalLabel: "Care Agent Desk",
-    subtitle: "Frontline Recovery Desk",
+    portalLabel: "Partner Care",
+    subtitle: "Delivery Care Desk",
     defaultView: "view-inbox",
     allowedViews: ["view-inbox", "view-whatsapp", "view-eval"],
     navOrder: ["view-inbox", "view-whatsapp", "view-eval"],
     navLabels: {
-      "view-inbox": "Care Agent Inbox",
-      "view-whatsapp": "Shopper Simulator",
+      "view-inbox": "Orders Inbox",
+      "view-whatsapp": "Shopper View",
       "view-eval": "Check Pincode",
     },
   },
   lead: {
     key: "lead",
-    portalLabel: "Desk Lead Console",
-    subtitle: "Delivery Recovery Studio",
+    portalLabel: "Partner Desk",
+    subtitle: "Delivery Partner Hub",
     defaultView: "view-inbox",
     allowedViews: ["view-inbox", "view-overview", "view-whatsapp", "view-brands", "view-eval"],
     navOrder: ["view-inbox", "view-overview", "view-whatsapp", "view-brands", "view-eval"],
@@ -47,26 +47,26 @@ export const ROLE_PROFILES = {
   },
   executive: {
     key: "executive",
-    portalLabel: "Executive Command",
-    subtitle: "National ROI & Ops Control",
+    portalLabel: "Ops Command",
+    subtitle: "National Delivery Ops",
     defaultView: "view-overview",
     allowedViews: ["view-overview", "view-inbox", "view-whatsapp", "view-brands", "view-eval"],
     navOrder: ["view-overview", "view-inbox", "view-whatsapp", "view-brands", "view-eval"],
     navLabels: {
-      "view-overview": "Executive Overview",
+      "view-overview": "Business Summary",
     },
   },
   brand: {
     key: "brand",
-    portalLabel: "Brand Partner Portal",
-    subtitle: "D2C Brand Experience",
+    portalLabel: "Brand Partner",
+    subtitle: "D2C Partner Store",
     defaultView: "view-brands",
     allowedViews: ["view-brands", "view-overview", "view-whatsapp"],
     navOrder: ["view-brands", "view-overview", "view-whatsapp"],
     navLabels: {
-      "view-brands": "Brand Voice & Rules",
-      "view-overview": "Brand ROI & Metrics",
-      "view-whatsapp": "Shopper Preview",
+      "view-brands": "Brand Rules",
+      "view-overview": "Partner Summary",
+      "view-whatsapp": "Shopper View",
     },
   },
 };
@@ -85,24 +85,24 @@ export function resolveRoleProfile(user) {
 
 export const VIEW_META = {
   "view-inbox": {
-    title: "Delivery Recovery Inbox",
-    subtitle: "Help shoppers resolve missed COD deliveries in 4 languages with instant TMS sync",
+    title: "Delivery Orders Inbox",
+    subtitle: "Resolve missed Cash on Delivery orders across 4 Indian languages with instant dispatch sync",
   },
   "view-overview": {
-    title: "Impact Overview",
-    subtitle: "Live rescue velocity, Indian hub coverage, language conversion, and freight savings",
+    title: "Partner Business Summary",
+    subtitle: "Order rescue rate, regional hub dispatch coverage, language conversion, and freight savings",
   },
   "view-whatsapp": {
-    title: "Customer Self-Service Portal",
-    subtitle: "Experience the shopper's WhatsApp journey & one-tap delivery care options live",
+    title: "Shopper View Simulator",
+    subtitle: "Preview and test the live shopper self-service flow across WhatsApp, UPI, and Voice",
   },
   "view-brands": {
-    title: "Brand Voice & Rules",
-    subtitle: "Customize brand personality, permitted shopper self-service actions, and voice fallback",
+    title: "Brand Partner Rules",
+    subtitle: "Configure tone, permitted customer options, languages, and automated call fallback",
   },
   "view-eval": {
-    title: "Serviceability & Quality",
-    subtitle: "Check Indian pincode coverage live and audit 300 customer recovery conversations",
+    title: "Pincode Serviceability & Audit",
+    subtitle: "Check Indian pincode delivery coverage live and audit 300 customer recovery conversations",
   },
 };
 
@@ -149,7 +149,7 @@ export const EVAL_ACTION_LABELS = {
   no_promise: "Policy guard (no discount)",
 };
 
-const AVATAR_CLASSES = ["avatar-teal", "avatar-indigo", "avatar-amber", "avatar-rose", "avatar-violet"];
+const AVATAR_CLASSES = ["avatar-orange", "avatar-green", "avatar-dark", "avatar-red", "avatar-amber"];
 
 export const DOUBLE_CHECK_SVG =
   '<svg aria-hidden="true" class="msg-tick" viewBox="0 0 16 11" width="14" height="10" fill="none"><path d="M1.2 5.6L4.2 8.6L10.2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.4 8.6L7.4 8.6L13.6 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -276,10 +276,10 @@ export function runWithViewTransition(updateFn, focusTarget = null) {
     return;
   }
   const transition = document.startViewTransition(() => updateFn());
-  transition.ready?.catch(() => {});
-  transition.updateCallbackDone?.catch(() => {});
+  transition.ready?.catch(() => { });
+  transition.updateCallbackDone?.catch(() => { });
   transition.finished
-    .catch(() => {})
+    .catch(() => { })
     .finally(() => {
       if (focusTarget && !focusTarget.closest("[hidden]")) {
         focusTarget.focus({ preventScroll: true });
@@ -299,6 +299,10 @@ export function announce(msg) {
 export function showToast(message) {
   const toastRegion = document.getElementById("toast-region");
   if (!toastRegion) return;
+
+  while (toastRegion.children.length >= 2) {
+    toastRegion.firstElementChild?.remove();
+  }
 
   const item = document.createElement("div");
   item.className = "toast-item";
@@ -368,7 +372,7 @@ function getAudioCtx() {
   if (!Ctor) return null;
   if (!sharedAudioCtx) sharedAudioCtx = new Ctor();
   if (sharedAudioCtx.state === "suspended") {
-    sharedAudioCtx.resume().catch(() => {});
+    sharedAudioCtx.resume().catch(() => { });
   }
   return sharedAudioCtx;
 }

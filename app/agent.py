@@ -723,7 +723,7 @@ class ConversationOrchestrator:
                     idempotency_key=f"{conv_id}-prepaid",
                     api_key=api_key,
                 )
-            pay_link = res.get("payment_link") or f"https://pay.dellivery.example/{awb}"
+            pay_link = res.get("payment_link") or f"/pay/{awb}"
             payload = {"action": "prepaid", "payment_link": pay_link}
             self.db.update_conversation(
                 conv_id,

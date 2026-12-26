@@ -74,7 +74,7 @@ def test_customer_portal_isolation_and_data_minimization():
                 # Portal HTML routes serve cleanly
                 r_page = await client.get("/customer")
                 assert r_page.status_code == 200
-                assert "My Parcel Portal" in r_page.text
+                assert "My Deliveries" in r_page.text
 
                 # Unauthenticated customer order listing is rejected
                 assert (await client.get("/api/customer/orders")).status_code == 401
@@ -211,10 +211,30 @@ def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
                 assert r_good_pin.json()["order"]["pincode"] == "560034"
                 _ = realtime_q.get_nowait()
 
-                # UPI link + voice call + choice + message + cancellation
+                # UPI link + real interactive complete-payment + /pay/{awb} hosted page
                 r_upi = await client.post(f"/api/customer/orders/{cid}/pay-upi")
                 assert r_upi.status_code == 200
-                assert r_upi.json()["order"]["payment_link"]
+                assert r_upi.json()["order"]["checkout_url"] == "/pay/DLVACT01"
+                _ = realtime_q.get_nowait()
+
+                r_pay_page = await client.get("/pay/DLVACT01")
+                assert r_pay_page.status_code == 200
+                assert "Complete Payment" in r_pay_page.text
+
+                r_bad_vpa = await client.post(
+                    f"/api/customer/orders/{cid}/complete-payment",
+                    json={"app": "gpay", "vpa": "not-a-vpa"},
+                )
+                assert r_bad_vpa.status_code == 422
+
+                r_paid = await client.post(
+                    f"/api/customer/orders/{cid}/complete-payment",
+                    json={"app": "gpay", "vpa": "ananya@okhdfcbank"},
+                )
+                assert r_paid.status_code == 200
+                assert r_paid.json()["order"]["is_paid"] is True
+                assert r_paid.json()["order"]["amount_due_inr"] == 0.0
+                assert r_paid.json()["txn_id"].startswith("TXN")
                 _ = realtime_q.get_nowait()
 
                 r_call = await client.post(f"/api/customer/orders/{cid}/call-me")

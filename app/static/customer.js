@@ -1,11 +1,10 @@
-import { apiFetch, attachImeSafeEnter, esc, formatTime, getInitials } from "/static/js/api.js?v=15";
+import { apiFetch, attachImeSafeEnter, esc, formatTime, getInitials } from "/static/js/api.js?v=16";
 
 const state = {
   user: null,
   orders: [],
   selectedId: null,
   selectedOrder: null,
-  activeTabId: "panel-act-slot",
   realtimeSource: null,
   realtimeTimer: null,
   lastLocalMutationAt: 0,
@@ -36,6 +35,29 @@ function showAuthAlert(msg) {
   el.hidden = false;
 }
 
+// Fallback light-dismiss for browsers without <dialog closedby>
+if (!("closedBy" in HTMLDialogElement.prototype)) {
+  const isOutside = (ev, dlg) => {
+    const r = dlg.getBoundingClientRect();
+    return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+  };
+  document.querySelectorAll('dialog[closedby="any"]').forEach((dlg) => {
+    let downOut = false;
+    dlg.addEventListener("pointerdown", (ev) => {
+      downOut = isOutside(ev, dlg);
+    });
+    dlg.addEventListener("pointerup", (ev) => {
+      if (downOut && isOutside(ev, dlg)) dlg.close();
+    });
+  });
+}
+
+document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.getElementById(btn.dataset.closeDialog)?.close();
+  });
+});
+
 // ---------- AUTH HANDLING ----------
 
 function setAuthMode(mode) {
@@ -47,7 +69,7 @@ function setAuthMode(mode) {
   showAuthAlert("");
 }
 
-document.querySelectorAll("#cust-auth-screen .auth-tab").forEach((btn) => {
+document.querySelectorAll("#cust-auth-screen .seg-tab").forEach((btn) => {
   btn.addEventListener("click", () => setAuthMode(btn.dataset.authMode));
 });
 
@@ -135,8 +157,7 @@ async function enterCustomerPortal(user) {
 
   const first = (user.full_name || "Shopper").trim().split(/\s+/)[0];
   document.getElementById("cust-user-initials").textContent = getInitials(user.full_name);
-  document.getElementById("cust-user-name").textContent = user.full_name || "Customer";
-  document.getElementById("customer-main-heading").textContent = `Hi ${first}, manage your deliveries`;
+  document.getElementById("cust-user-name").textContent = first;
 
   connectRealtimeStream();
   await loadCustomerOrders({ allowDemoSeed: true });
@@ -171,14 +192,15 @@ async function loadCustomerOrders({ allowDemoSeed = false } = {}) {
 
 function applyOrdersList(orders) {
   state.orders = orders || [];
+  document.getElementById("cust-parcel-total").textContent = String(state.orders.length);
   renderParcelList();
-  renderTopStats();
 
   if (state.orders.length === 0) {
     state.selectedId = null;
     state.selectedOrder = null;
     document.getElementById("cust-empty-state").hidden = false;
     document.getElementById("cust-parcel-detail").hidden = true;
+    document.getElementById("hdr-addr-text").textContent = "Enter waybill to track";
     return;
   }
 
@@ -204,17 +226,9 @@ function upsertOrderInState(order) {
   state.selectedOrder = order;
   document.getElementById("cust-empty-state").hidden = true;
   document.getElementById("cust-parcel-detail").hidden = false;
-  renderParcelList();
-  renderTopStats();
-  renderOrderDetail(order);
-}
-
-function renderTopStats() {
-  const actionCount = state.orders.filter((o) => ["action_needed", "confirming"].includes(o.status_key)).length;
-  const schedCount = state.orders.filter((o) => o.status_key === "scheduled").length;
-  document.getElementById("cust-count-action").textContent = String(actionCount);
-  document.getElementById("cust-count-scheduled").textContent = String(schedCount);
   document.getElementById("cust-parcel-total").textContent = String(state.orders.length);
+  renderParcelList();
+  renderOrderDetail(order);
 }
 
 function renderParcelList() {
@@ -226,17 +240,19 @@ function renderParcelList() {
   list.innerHTML = state.orders
     .map((o) => {
       const current = o.id === state.selectedId ? 'aria-current="true"' : "";
+      const brandBg = esc(o.brand_color || "#1c1c1c");
+      const statusText = o.is_paid ? `${o.status_label} · Paid` : o.status_label;
       return `
         <li>
-          <button type="button" class="cust-parcel-card" data-order-id="${esc(o.id)}" ${current}>
-            <span class="parcel-card-top">
-              <span class="parcel-brand">${esc(o.brand)}</span>
-              <span class="status-pill status-${esc(o.status_key)}">${esc(o.status_label)}</span>
-            </span>
-            <span class="parcel-item">${esc(o.item_title)}</span>
-            <span class="parcel-meta-row">
-              <span>₹${Math.round(o.amount_inr || 0)} · ${esc(o.payment_status_label)}</span>
-              <span class="mono-num">${esc(o.awb)}</span>
+          <button type="button" class="order-row-btn" data-order-id="${esc(o.id)}" ${current}>
+            <span class="brand-chip-sq" style="background:${brandBg}" aria-hidden="true">${esc(getInitials(o.brand))}</span>
+            <span class="order-row-copy">
+              <span class="order-row-top">
+                <strong>${esc(o.item_title)}</strong>
+                <span class="mono-num">₹${Math.round(o.amount_inr || 0)}</span>
+              </span>
+              <span class="order-row-brand">${esc(o.brand)} · <span class="mono-num">${esc(o.awb)}</span></span>
+              <span class="order-row-status is-${esc(o.status_key)}">${esc(statusText)}</span>
             </span>
           </button>
         </li>
@@ -244,7 +260,7 @@ function renderParcelList() {
     })
     .join("");
 
-  list.querySelectorAll(".cust-parcel-card").forEach((btn) => {
+  list.querySelectorAll(".order-row-btn").forEach((btn) => {
     btn.addEventListener("click", () => selectParcel(btn.dataset.orderId));
   });
 }
@@ -258,50 +274,95 @@ function selectParcel(orderId) {
 }
 
 function renderOrderDetail(order) {
-  document.getElementById("det-brand-pill").textContent = order.brand;
-  const stPill = document.getElementById("det-status-pill");
-  stPill.textContent = order.status_label;
-  stPill.className = `status-pill status-${order.status_key}`;
-  document.getElementById("det-item-title").textContent = order.item_title;
-  document.getElementById("det-issue-summary").textContent = order.issue_summary;
+  // Location header
+  document.getElementById("hdr-addr-text").textContent = order.address_display || "Update delivery address";
 
-  // 4-step progress tracker
-  const stepList = document.getElementById("cust-progress-steps");
-  stepList.innerHTML = (order.progress_steps || [])
-    .map((label, i) => {
-      const num = i + 1;
-      const cls = num < order.progress_step ? "is-done" : num === order.progress_step ? "is-current" : "";
+  // Map Hero Status Banner
+  const statusBar = document.getElementById("cust-status-bar");
+  statusBar.className = `map-status-banner is-${order.status_key}`;
+  document.getElementById("cust-banner-kicker").textContent =
+    order.status_key === "scheduled"
+      ? `CONFIRMED · WAYBILL ${order.awb}`
+      : order.status_key === "returned"
+        ? `CANCELLED · WAYBILL ${order.awb}`
+        : `ATTEMPT #${order.attempt_no || 1} · ACTION NEEDED`;
+
+  const headingEl = document.getElementById("cust-order-heading");
+  const copyEl = document.getElementById("cust-issue-copy");
+  if (order.status_key === "scheduled") {
+    headingEl.textContent = order.scheduled_summary || "Delivery confirmed!";
+    copyEl.textContent = order.is_paid
+      ? "Paid online via UPI — ₹0 cash required at your doorstep."
+      : `Delivery scheduled cleanly for ${order.awb}.`;
+  } else if (order.status_key === "returned") {
+    headingEl.textContent = "Order cancelled & returning";
+    copyEl.textContent = "No further delivery attempts will be scheduled for this parcel.";
+  } else {
+    headingEl.textContent = "Pick a delivery slot or pay via UPI";
+    copyEl.textContent = order.issue_summary;
+  }
+  document.getElementById("det-status-pill").textContent = order.status_label;
+
+  // Map Labels & Brand Strip
+  document.getElementById("map-hub-pill").textContent = order.hub_label || "Express Hub";
+  document.getElementById("map-pin-pill").textContent = `${order.pincode || "IN"} · ${order.awb}`;
+  const chip = document.getElementById("det-brand-chip");
+  chip.textContent = getInitials(order.brand);
+  chip.style.background = order.brand_color || "#1c1c1c";
+  document.getElementById("det-item-title").textContent = `${order.item_title} · ${order.brand}`;
+  document.getElementById("det-partner-meta").textContent = `${order.hub_label || "Local Hub"} · ${order.payment_status_label}`;
+
+  // Pay Online Card (Swiggy/Blinkit UPI strip)
+  const payCard = document.getElementById("cust-pay-card");
+  const unpaidBox = document.getElementById("cust-pay-unpaid");
+  const paidBox = document.getElementById("cust-pay-paid");
+  const allowed = new Set(order.allowed_actions || []);
+  const amt = Math.round(order.amount_inr || 0);
+
+  if (order.status_key === "returned" || order.opted_out || (!order.is_paid && !allowed.has("prepaid"))) {
+    payCard.hidden = true;
+  } else if (order.is_paid) {
+    payCard.hidden = false;
+    unpaidBox.hidden = true;
+    paidBox.hidden = false;
+    document.getElementById("cust-paid-heading").textContent = `Paid ₹${amt} Online via UPI`;
+  } else {
+    payCard.hidden = false;
+    unpaidBox.hidden = false;
+    paidBox.hidden = true;
+    document.getElementById("pay-card-amt").textContent = `₹${amt}`;
+    document.getElementById("cust-btn-open-upi").textContent = `Pay ₹${amt} Now`;
+  }
+
+  // Slot Day Pills
+  const dayMount = document.getElementById("cust-day-pills");
+  const curSelectedDate = document.querySelector('#cust-day-pills input[name="slot_date"]:checked')?.value;
+  const dates = order.working_dates || [];
+  dayMount.innerHTML = dates
+    .map((d, i) => {
+      const checked = curSelectedDate ? d.date === curSelectedDate : i === 0;
       return `
-        <li class="step-node ${cls}">
-          <span class="step-num" aria-hidden="true">${num < order.progress_step ? "✓" : num}</span>
-          <span>${esc(label)}</span>
-        </li>
+        <label class="day-pill-card">
+          <input type="radio" name="slot_date" value="${esc(d.date)}" ${checked ? "checked" : ""}>
+          <strong>${esc(d.day_short || d.label)}</strong>
+          <span>${esc(d.date_short || "")}</span>
+        </label>
       `;
     })
     .join("");
 
-  // Strictly customer-relevant details
-  const facts = [
-    ["Order Amount", `₹${Math.round(order.amount_inr || 0)} · ${order.payment_status_label}`],
-    ["Waybill", order.awb],
-    ["Delivery Address", order.address_display],
-    ["Delivery Slot", order.scheduled_summary || "Select a convenient slot below"],
-  ];
-  document.getElementById("cust-facts-grid").innerHTML = facts
-    .map(([k, v]) => `<div class="fact-cell"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`)
-    .join("");
+  document.getElementById("cust-current-slot-chip").textContent = order.scheduled_summary || "Select a slot";
+  document.getElementById("cust-btn-reschedule").disabled = order.opted_out || !allowed.has("reattempt");
+  document.getElementById("cust-btn-edit-addr").disabled = order.opted_out || !allowed.has("address_update");
+  document.getElementById("cust-btn-open-cancel").hidden = order.opted_out || order.status_key === "returned" || !allowed.has("rto");
 
-  // UPI payment link banner if generated
-  const upiBanner = document.getElementById("cust-upi-banner");
-  if (order.payment_link) {
-    upiBanner.hidden = false;
-    document.getElementById("cust-upi-link-text").textContent = order.payment_link;
-    document.getElementById("cust-upi-open").href = order.payment_link;
-  } else {
-    upiBanner.hidden = true;
-  }
+  // Delivery Address & Bill Summary
+  document.getElementById("det-addr-line").textContent = order.address_display;
+  document.getElementById("bill-item-name").textContent = order.item_title;
+  document.getElementById("bill-item-amt").textContent = `₹${amt}`;
+  document.getElementById("bill-due-amt").textContent = order.is_paid ? "₹0 (Paid ✓)" : `₹${amt}`;
 
-  // Simple updates list
+  // Milestones
   document.getElementById("cust-milestones-list").innerHTML = (order.milestones || [])
     .map(
       (m) => `
@@ -316,46 +377,22 @@ function renderOrderDetail(order) {
     )
     .join("");
 
-  // Populate working delivery dates (Mon-Sat, Sunday skipped cleanly by server)
-  const dateSel = document.getElementById("cust-slot-date");
-  if (dateSel) {
-    const dates = order.working_dates || [];
-    dateSel.innerHTML = dates
-      .map((d) => `<option value="${esc(d.date)}">${esc(d.label)}</option>`)
-      .join("");
-  }
-
-  // Pre-fill current address fields safely without wiping user edits on minor updates
-  const addrInput = document.getElementById("cust-addr-line1");
-  const pinInput = document.getElementById("cust-addr-pincode");
-  if (addrInput && document.activeElement !== addrInput) addrInput.value = order.address_line1 || "";
-  if (pinInput && document.activeElement !== pinInput) pinInput.value = order.pincode || "";
-
-  // Payment amount in UPI panel
-  document.getElementById("cust-upi-amount").textContent = `₹${Math.round(order.amount_inr || 0)}`;
-  const upiBtn = document.getElementById("cust-btn-pay-upi");
-  const allowed = new Set(order.allowed_actions || []);
-  upiBtn.disabled = order.opted_out || !allowed.has("prepaid") || order.payment_mode === "PREPAID";
-  upiBtn.textContent = order.payment_link ? "UPI Link Ready ✓" : "Get Instant UPI Link";
-
-  document.getElementById("cust-btn-reschedule").disabled = order.opted_out || !allowed.has("reattempt");
-  document.getElementById("cust-btn-save-addr").disabled = order.opted_out || !allowed.has("address_update");
-  document.getElementById("cust-btn-cancel-order").disabled = order.opted_out || !allowed.has("rto");
-
-  // Audio player source if a voice call exists
+  // Voice IVR Box
+  const voiceBox = document.getElementById("cust-voice-box");
   const audioEl = document.getElementById("cust-voice-audio");
-  if (audioEl) {
-    if (order.voice_call?.audio_url) {
-      audioEl.src = order.voice_call.audio_url;
-    } else {
-      audioEl.removeAttribute("src");
-    }
+  if (order.voice_call?.audio_url) {
+    voiceBox.hidden = false;
+    audioEl.src = order.voice_call.audio_url;
+    document.getElementById("cust-voice-status").textContent = order.voice_call.status_label || "Audio Ready";
+  } else {
+    voiceBox.hidden = true;
+    audioEl.removeAttribute("src");
   }
 
-  // Customer-only chat messages
+  // Live Chat Messages
   document.getElementById("cust-chat-title").textContent = `${order.brand} Delivery Care`;
-  const msgStream = document.getElementById("cust-chat-messages");
-  msgStream.innerHTML = (order.messages || [])
+  const feed = document.getElementById("cust-chat-messages");
+  feed.innerHTML = (order.messages || [])
     .map(
       (m) => `
       <div class="chat-bubble from-${esc(m.role)}" lang="${esc(m.language === "hi" || m.language === "ta" ? m.language : "en")}">
@@ -365,7 +402,7 @@ function renderOrderDetail(order) {
     `
     )
     .join("");
-  msgStream.scrollTop = msgStream.scrollHeight;
+  feed.scrollTop = feed.scrollHeight;
 
   const chatDisabled = Boolean(order.opted_out);
   document.getElementById("cust-chat-input").disabled = chatDisabled;
@@ -375,49 +412,29 @@ function renderOrderDetail(order) {
   });
 }
 
-// ---------- ACTION TABS & HANDLERS ----------
+// ---------- TRACK PARCEL ----------
 
-function activateActionTab(panelId) {
-  state.activeTabId = panelId;
-  document.querySelectorAll(".act-tab").forEach((tab) => {
-    const selected = tab.dataset.panel === panelId;
-    tab.setAttribute("aria-selected", String(selected));
-  });
-  document.querySelectorAll(".act-panel").forEach((panel) => {
-    panel.hidden = panel.id !== panelId;
-  });
-}
-
-document.querySelectorAll(".act-tab").forEach((tab) => {
-  tab.addEventListener("click", () => activateActionTab(tab.dataset.panel));
-});
-
-// Track parcel by waybill (semantic search + post-interaction validation)
 const trackInput = document.getElementById("cust-track-awb");
 const trackErr = document.getElementById("cust-track-error");
 
-function setFieldError(inputEl, errEl, message) {
-  if (!message) {
-    inputEl?.removeAttribute("aria-invalid");
-    if (errEl) {
-      errEl.hidden = true;
-      errEl.textContent = "";
-    }
+function showTrackErr(msg) {
+  if (!msg) {
+    trackInput.removeAttribute("aria-invalid");
+    trackErr.hidden = true;
+    trackErr.textContent = "";
     return;
   }
-  inputEl?.setAttribute("aria-invalid", "true");
-  if (errEl) {
-    errEl.textContent = message;
-    errEl.hidden = false;
-  }
+  trackInput.setAttribute("aria-invalid", "true");
+  trackErr.textContent = msg;
+  trackErr.hidden = false;
 }
 
-trackInput.addEventListener("input", () => setFieldError(trackInput, trackErr, ""));
+trackInput.addEventListener("input", () => showTrackErr(""));
 document.getElementById("cust-track-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const awb = trackInput.value.trim().toUpperCase();
   if (awb.length < 3) {
-    setFieldError(trackInput, trackErr, "Please enter a valid waybill number (e.g. DLV884120).");
+    showTrackErr("Enter a valid waybill number (e.g. DLV884120).");
     trackInput.focus();
     return;
   }
@@ -429,25 +446,108 @@ document.getElementById("cust-track-form").addEventListener("submit", async (e) 
       body: JSON.stringify({ awb }),
     });
     trackInput.value = "";
-    setFieldError(trackInput, trackErr, "");
+    showTrackErr("");
     upsertOrderInState(res.order);
-    showToast(`Added parcel ${res.order.awb} to My Parcels`);
+    showToast(`Added ${res.order.awb} to My Orders`);
   } catch (err) {
-    setFieldError(trackInput, trackErr, err.message);
+    showTrackErr(err.message);
     trackInput.focus();
   } finally {
     btn.disabled = false;
   }
 });
 
-// Pick time slot
+// ---------- REAL INTERACTIVE UPI CHECKOUT ----------
+
+const upiDialog = document.getElementById("upi-checkout-dialog");
+const upiVpaInput = document.getElementById("upi-vpa-input");
+const upiVpaErr = document.getElementById("upi-vpa-err");
+
+function openUpiCheckout() {
+  const o = state.selectedOrder;
+  if (!o) return;
+  const amt = Math.round(o.amount_inr || 0);
+  document.getElementById("upi-dialog-title").textContent = `Pay ₹${amt} to ${o.brand}`;
+  document.getElementById("upi-dialog-sub").textContent = `Waybill ${o.awb} · Instant UPI confirmation with ₹0 cash due at doorstep.`;
+  document.getElementById("upi-confirm-pay-btn").textContent = `Complete Payment · ₹${amt}`;
+  document.getElementById("upi-checkout-body").hidden = false;
+  document.getElementById("upi-success-state").hidden = true;
+  upiVpaErr.hidden = true;
+  upiVpaErr.textContent = "";
+  upiVpaInput.removeAttribute("aria-invalid");
+  upiDialog.showModal();
+}
+
+document.getElementById("cust-btn-open-upi").addEventListener("click", openUpiCheckout);
+
+document.getElementById("cust-btn-copy-paylink").addEventListener("click", async () => {
+  const o = state.selectedOrder;
+  if (!o) return;
+  const url = `${window.location.origin}${o.checkout_url || `/pay/${o.awb}`}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("Payment link copied");
+  } catch {
+    showToast(url);
+  }
+});
+
+upiVpaInput.addEventListener("input", () => {
+  upiVpaErr.hidden = true;
+  upiVpaInput.removeAttribute("aria-invalid");
+});
+
+document.getElementById("upi-checkout-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const app = document.querySelector('#upi-checkout-form input[name="upi_app"]:checked')?.value || "gpay";
+  const vpa = upiVpaInput.value.trim();
+  if (vpa && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(vpa)) {
+    upiVpaErr.textContent = "Enter a valid UPI ID (for example ananya@okhdfcbank) or leave empty.";
+    upiVpaErr.hidden = false;
+    upiVpaInput.setAttribute("aria-invalid", "true");
+    upiVpaInput.focus();
+    return;
+  }
+
+  const btn = document.getElementById("upi-confirm-pay-btn");
+  btn.disabled = true;
+  const prevTxt = btn.textContent;
+  btn.textContent = "Processing UPI Payment…";
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/complete-payment`, {
+      method: "POST",
+      body: JSON.stringify({ app, vpa: vpa || null }),
+    });
+    upsertOrderInState(res.order);
+    const amt = Math.round(res.order.amount_inr || 0);
+    const appNames = { gpay: "Google Pay", phonepe: "PhonePe", paytm: "Paytm", bhim: "BHIM UPI" };
+    document.getElementById("upi-checkout-body").hidden = true;
+    document.getElementById("upi-success-copy").textContent =
+      `₹${amt} paid via ${appNames[app] || "UPI"}. Cash due at doorstep: ₹0.`;
+    document.getElementById("upi-success-txn").textContent = `Ref ${res.txn_id}`;
+    document.getElementById("upi-success-state").hidden = false;
+    showToast(`₹${amt} UPI payment successful!`);
+  } catch (err) {
+    upiVpaErr.textContent = err.message;
+    upiVpaErr.hidden = false;
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevTxt;
+  }
+});
+
+// ---------- SLOT RESCHEDULE ----------
+
 document.getElementById("cust-slot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!state.selectedId) return;
   const btn = document.getElementById("cust-btn-reschedule");
   btn.disabled = true;
   try {
-    const dateVal = document.getElementById("cust-slot-date").value || null;
+    const dateVal = document.querySelector('#cust-day-pills input[name="slot_date"]:checked')?.value || null;
     const slotVal = document.querySelector('#cust-slot-form input[name="slot"]:checked')?.value || "morning";
     state.lastLocalMutationAt = Date.now();
     const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/reschedule`, {
@@ -463,49 +563,73 @@ document.getElementById("cust-slot-form").addEventListener("submit", async (e) =
   }
 });
 
-// Update address & verify pincode (validation strictly on blur-if-edited & submit)
+// ---------- ADDRESS EDITOR MODAL ----------
+
+const addrDialog = document.getElementById("addr-dialog");
 const addrLineEl = document.getElementById("cust-addr-line1");
 const addrLineErr = document.getElementById("cust-addr-line-err");
 const addrPinEl = document.getElementById("cust-addr-pincode");
 const addrPinErr = document.getElementById("cust-addr-pin-err");
 const addrServerErr = document.getElementById("cust-addr-server-err");
 
+function openAddressModal() {
+  const o = state.selectedOrder;
+  if (!o) return;
+  addrLineEl.value = o.address_line1 || "";
+  addrPinEl.value = o.pincode || "";
+  addrLineEl.removeAttribute("aria-invalid");
+  addrPinEl.removeAttribute("aria-invalid");
+  addrLineErr.hidden = true;
+  addrPinErr.hidden = true;
+  addrServerErr.hidden = true;
+  addrDialog.showModal();
+}
+
+document.getElementById("hdr-addr-trigger").addEventListener("click", openAddressModal);
+document.getElementById("cust-btn-edit-addr").addEventListener("click", openAddressModal);
+
 addrLineEl.addEventListener("input", () => {
-  setFieldError(addrLineEl, addrLineErr, "");
-  if (addrServerErr) addrServerErr.hidden = true;
+  addrLineEl.removeAttribute("aria-invalid");
+  addrLineErr.hidden = true;
+  addrServerErr.hidden = true;
 });
 addrLineEl.addEventListener("blur", () => {
   if (addrLineEl.value.trim().length > 0 && addrLineEl.value.trim().length < 5) {
-    setFieldError(addrLineEl, addrLineErr, "Please enter at least 5 characters for your address.");
+    addrLineEl.setAttribute("aria-invalid", "true");
+    addrLineErr.hidden = false;
   }
 });
 
 addrPinEl.addEventListener("input", () => {
-  setFieldError(addrPinEl, addrPinErr, "");
-  if (addrServerErr) addrServerErr.hidden = true;
+  addrPinEl.removeAttribute("aria-invalid");
+  addrPinErr.hidden = true;
+  addrServerErr.hidden = true;
 });
 addrPinEl.addEventListener("blur", () => {
   const v = addrPinEl.value.trim();
   if (v.length > 0 && !/^\d{6}$/.test(v)) {
-    setFieldError(addrPinEl, addrPinErr, "Please enter a valid 6-digit Indian pincode.");
+    addrPinEl.setAttribute("aria-invalid", "true");
+    addrPinErr.hidden = false;
   }
 });
 
 document.getElementById("cust-addr-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!state.selectedId) return;
-  if (addrServerErr) addrServerErr.hidden = true;
+  addrServerErr.hidden = true;
   const line1 = addrLineEl.value.trim();
   const landmark = document.getElementById("cust-addr-landmark").value.trim();
   const pin = addrPinEl.value.trim();
 
   if (line1.length < 5) {
-    setFieldError(addrLineEl, addrLineErr, "Please enter your complete house number and street address.");
+    addrLineEl.setAttribute("aria-invalid", "true");
+    addrLineErr.hidden = false;
     addrLineEl.focus();
     return;
   }
   if (!/^\d{6}$/.test(pin)) {
-    setFieldError(addrPinEl, addrPinErr, "Please enter a valid 6-digit Indian pincode.");
+    addrPinEl.setAttribute("aria-invalid", "true");
+    addrPinErr.hidden = false;
     addrPinEl.focus();
     return;
   }
@@ -518,48 +642,20 @@ document.getElementById("cust-addr-form").addEventListener("submit", async (e) =
       method: "POST",
       body: JSON.stringify({ address_line1: line1, landmark, pincode: pin }),
     });
+    addrDialog.close();
     upsertOrderInState(res.order);
     showToast(`Address updated for pincode ${pin}`);
   } catch (err) {
-    if (addrServerErr) {
-      addrServerErr.textContent = err.message;
-      addrServerErr.hidden = false;
-    }
+    addrServerErr.textContent = err.message;
+    addrServerErr.hidden = false;
     showToast(err.message);
   } finally {
     btn.disabled = false;
   }
 });
 
-// Pay Online (UPI)
-document.getElementById("cust-btn-pay-upi").addEventListener("click", async (e) => {
-  if (!state.selectedId) return;
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  try {
-    state.lastLocalMutationAt = Date.now();
-    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/pay-upi`, { method: "POST" });
-    upsertOrderInState(res.order);
-    showToast("UPI payment link ready!");
-  } catch (err) {
-    showToast(err.message);
-  } finally {
-    btn.disabled = false;
-  }
-});
+// ---------- VOICE ASSISTANCE & CANCELLATION ----------
 
-document.getElementById("cust-upi-copy").addEventListener("click", async () => {
-  const txt = state.selectedOrder?.payment_link;
-  if (!txt) return;
-  try {
-    await navigator.clipboard.writeText(txt);
-    showToast("UPI link copied");
-  } catch {
-    showToast(txt);
-  }
-});
-
-// Automated Voice Call & Simple Phone Options
 document.getElementById("cust-btn-call-me").addEventListener("click", async (e) => {
   if (!state.selectedId) return;
   const btn = e.currentTarget;
@@ -577,7 +673,7 @@ document.getElementById("cust-btn-call-me").addEventListener("click", async (e) 
       audioEl.src = state.audioBlobUrl;
       await audioEl.play().catch(() => { });
     }
-    showToast("Automated voice call ready");
+    showToast("Automated voice assistant ready");
   } catch (err) {
     showToast(err.message);
   } finally {
@@ -596,7 +692,7 @@ document.querySelectorAll(".cust-voice-choice").forEach((btn) => {
         body: JSON.stringify({ digit: btn.dataset.digit }),
       });
       upsertOrderInState(res.order);
-      showToast("Voice option confirmed");
+      showToast("Preference saved");
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -605,24 +701,21 @@ document.querySelectorAll(".cust-voice-choice").forEach((btn) => {
   });
 });
 
-// Cancel Order
-document.getElementById("cust-cancel-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+const cancelDialog = document.getElementById("cancel-dialog");
+document.getElementById("cust-btn-open-cancel").addEventListener("click", () => {
+  if (state.selectedOrder) cancelDialog.showModal();
+});
+
+document.getElementById("cust-btn-cancel-confirm").addEventListener("click", async (e) => {
   if (!state.selectedId) return;
-  const check = document.getElementById("cust-cancel-confirm");
-  if (!check.checked) {
-    showToast("Please tick the confirmation box first to cancel this delivery.");
-    check.focus();
-    return;
-  }
-  const btn = document.getElementById("cust-btn-cancel-order");
+  const btn = e.currentTarget;
   btn.disabled = true;
   try {
     state.lastLocalMutationAt = Date.now();
     const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/cancel`, { method: "POST" });
-    check.checked = false;
+    cancelDialog.close();
     upsertOrderInState(res.order);
-    showToast("Delivery cancellation confirmed");
+    showToast("Parcel cancellation confirmed");
   } catch (err) {
     showToast(err.message);
   } finally {
@@ -630,7 +723,8 @@ document.getElementById("cust-cancel-form").addEventListener("submit", async (e)
   }
 });
 
-// Customer Chat Messaging
+// ---------- LIVE SUPPORT CHAT ----------
+
 const chatForm = document.getElementById("cust-chat-form");
 const chatInput = document.getElementById("cust-chat-input");
 attachImeSafeEnter(chatInput, chatForm);

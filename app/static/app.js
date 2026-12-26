@@ -24,7 +24,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=15";
+} from "./js/api.js?v=16";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -35,7 +35,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=15";
+} from "./js/charts.js?v=16";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -84,7 +84,11 @@ function setAuthMode(mode, animate = true) {
   const focusTarget = mode === "signin" ? document.getElementById("login-email") : document.getElementById("signup-name");
   const apply = () => {
     showAuthAlert("");
-    authTabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.authMode === mode ? "true" : "false"));
+    authTabs.forEach((t) => {
+      const isSelected = t.dataset.authMode === mode;
+      t.setAttribute("aria-selected", isSelected ? "true" : "false");
+      t.classList.toggle("active", isSelected);
+    });
     loginForm.hidden = mode !== "signin";
     signupForm.hidden = mode !== "signup";
   };
@@ -126,7 +130,7 @@ if (signupPwInput && pwBar && pwLabel) {
     if (/[^A-Za-z0-9]/.test(val) || val.length >= 12) score += 1;
 
     const widths = ["0%", "28%", "55%", "80%", "100%"];
-    const colors = ["#cbd5e1", "#dc2626", "#d97706", "#0d9488", "#0d7a69"];
+    const colors = ["#d5d7df", "#e23744", "#d97706", "#fc8019", "#0c831f"];
     const labels = ["Min 8 characters", "Too short / weak", "Fair password", "Strong password", "Excellent password"];
     pwBar.style.inlineSize = val.length === 0 ? "0%" : widths[score];
     pwBar.style.backgroundColor = colors[score];
@@ -345,8 +349,10 @@ function switchView(viewId, animate = true) {
       v.hidden = v.id !== viewId;
     });
     document.querySelectorAll(".nav-item").forEach((btn) => {
-      if (btn.dataset.view === viewId) btn.setAttribute("aria-current", "page");
+      const isCur = btn.dataset.view === viewId;
+      if (isCur) btn.setAttribute("aria-current", "page");
       else btn.removeAttribute("aria-current");
+      btn.classList.toggle("active", isCur);
     });
     const roleMeta = state.roleProfile?.viewMetaOverrides?.[viewId];
     const meta = roleMeta || VIEW_META[viewId] || VIEW_META["view-inbox"];
@@ -718,7 +724,7 @@ function renderInboxDetail(detail) {
     <dt>Issue</dt><dd>${esc(humanIssue(c.reason_code))}</dd>
     <dt>Brand</dt><dd>${esc(c.brand)}</dd>
     <dt>Items</dt><dd>${esc(itemSummary)}</dd>
-    <dt>Payment</dt><dd>₹${Math.round(c.cod_amount || 0)} · ${esc(humanPayment(c.payment_mode))}</dd>
+    <dt>Payment</dt><dd>₹${Math.round(c.cod_amount || 0)} · ${esc(humanPayment(c.payment_mode))}${c.payment_link ? ` <a href="${esc(c.payment_link)}" target="_blank" rel="noopener noreferrer" class="inline-verify-btn">Pay link ↗</a>` : ""}</dd>
     <dt>Address</dt><dd>${esc(c.address_line1 || "—")}</dd>
     <dt>Pincode</dt><dd class="mono-num">${esc(c.pincode || "—")} ${c.pincode ? '<button type="button" id="btn-inline-pin-verify" class="inline-verify-btn">Check</button>' : ""}</dd>
     <dt>Waybill</dt><dd class="mono-num">${esc(c.awb)}</dd>
@@ -1531,6 +1537,21 @@ const tmsModal = document.getElementById("tms-modal");
 document.getElementById("btn-open-tms-modal").addEventListener("click", () => tmsModal.showModal());
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
 
+function attachDialogBackdropDismiss(dlg) {
+  if (!dlg) return;
+  let downOnBackdrop = false;
+  dlg.addEventListener("pointerdown", (e) => {
+    downOnBackdrop = e.target === dlg;
+  });
+  dlg.addEventListener("pointerup", (e) => {
+    if (downOnBackdrop && e.target === dlg && dlg.open) dlg.close();
+    downOnBackdrop = false;
+  });
+}
+
+attachDialogBackdropDismiss(mobileDrawer);
+attachDialogBackdropDismiss(tmsModal);
+
 document.getElementById("btn-create-tenant").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;
@@ -1586,6 +1607,7 @@ document.getElementById("sandbox-ndr-form").addEventListener("submit", async (e)
 // ---------- GEMINI AI CONFIG DIALOG & BOOTSTRAP ----------
 
 const aiModal = document.getElementById("ai-modal");
+attachDialogBackdropDismiss(aiModal);
 document.getElementById("btn-open-ai-modal")?.addEventListener("click", async () => {
   try {
     const st = await apiFetch("/api/ai/status");
