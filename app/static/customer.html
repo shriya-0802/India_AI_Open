@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Deliveries | Dellivery Care Customer Portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230d9488'/%3E%3Cpath d='M10 13.5L18 9l8 4.5v9L18 27l-8-4.5v-9z' stroke='%23ffffff' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 13.5L18 18l8-4.5M18 18v9' stroke='%23fbbf24' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/customer.css?v=4">
+</head>
+<body>
+  <a href="#customer-main-heading" class="skip-link visually-hidden">Skip to parcel details</a>
+  <div id="cust-live-announcer" class="visually-hidden" aria-live="polite"></div>
+  <div id="cust-toast-region" role="region" aria-label="Notifications" class="toast-stack"></div>
+
+  <!-- CUSTOMER SIGN IN / SIGN UP VIEW (UNAUTHENTICATED) -->
+  <div id="cust-auth-screen" class="cust-auth-layout" hidden>
+    <main class="cust-auth-form-col">
+      <div class="cust-auth-box">
+        <header class="cust-brand-row">
+          <div class="cust-logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" width="36" height="36" fill="none">
+              <defs>
+                <linearGradient id="custBrandGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#0d9488"/>
+                  <stop offset="100%" stop-color="#4f46e5"/>
+                </linearGradient>
+              </defs>
+              <rect width="36" height="36" rx="10" fill="url(#custBrandGrad)"/>
+              <path d="M10 13.8L18 9.2l8 4.6v8.4L18 26.8l-8-4.6v-8.4z" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>
+              <path d="M10 13.8L18 18.4l8-4.6M18 18.4v8.4" stroke="#fbbf24" stroke-width="1.75" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <span class="cust-brand-title">Dellivery Care</span>
+            <span class="cust-brand-sub">Shopper Delivery Portal</span>
+          </div>
+        </header>
+
+        <div class="auth-tabs" role="tablist" aria-label="Customer account mode">
+          <button type="button" role="tab" id="cust-tab-signin" aria-selected="true" class="auth-tab" data-auth-mode="signin">Sign in</button>
+          <button type="button" role="tab" id="cust-tab-signup" aria-selected="false" class="auth-tab" data-auth-mode="signup">Create account</button>
+        </div>
+
+        <div id="cust-auth-alert" class="inline-alert inline-alert-error" role="alert" hidden></div>
+
+        <form id="cust-login-form" class="cust-form-stack" method="POST" action="/api/auth/login">
+          <div class="cust-auth-intro">
+            <h1>Manage your deliveries</h1>
+            <p>Pick a new time slot, update your landmark or pincode, switch Cash on Delivery to UPI, or chat with us anytime.</p>
+          </div>
+
+          <div class="form-field">
+            <label for="cust-login-email">Your email</label>
+            <input
+              type="email"
+              id="cust-login-email"
+              name="email"
+              autocomplete="username"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="next"
+              placeholder="you@example.com"
+              required
+            >
+          </div>
+
+          <div class="form-field">
+            <label for="cust-login-password">Password</label>
+            <div class="password-field">
+              <input
+                type="password"
+                id="cust-login-password"
+                name="password"
+                autocomplete="current-password"
+                enterkeyhint="done"
+                placeholder="Enter your password"
+                required
+              >
+              <button type="button" class="pw-toggle" data-target="cust-login-password" aria-pressed="false" aria-label="Show password">Show</button>
+            </div>
+          </div>
+
+          <button type="submit" id="cust-btn-login" class="btn btn-brand btn-lg btn-block">Sign in to my parcels</button>
+
+          <div class="demo-shopper-card">
+            <div class="demo-shopper-head">
+              <span>Quick Demo Shopper Access</span>
+              <span class="mono-pill">Ananya Nair</span>
+            </div>
+            <button type="button" id="cust-btn-demo-login" class="demo-shopper-btn">
+              <span class="avatar-circle" aria-hidden="true">AN</span>
+              <span class="demo-shopper-copy">
+                <strong>Ananya Nair</strong>
+                <span>View my pending orders &amp; try rescheduling</span>
+              </span>
+              <span class="arrow-go" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </form>
+
+        <form id="cust-signup-form" class="cust-form-stack" method="POST" action="/api/auth/signup" hidden>
+          <div class="cust-auth-intro">
+            <h1>Create your shopper account</h1>
+            <p>Access and track deliveries linked to your name or waybill number in one calm place.</p>
+          </div>
+
+          <div class="form-field">
+            <label for="cust-signup-name">Full name (as on order)</label>
+            <input type="text" id="cust-signup-name" name="full_name" autocomplete="name" enterkeyhint="next" placeholder="Ananya Nair" required>
+          </div>
+
+          <div class="form-field">
+            <label for="cust-signup-email">Email address</label>
+            <input
+              type="email"
+              id="cust-signup-email"
+              name="email"
+              autocomplete="username"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="next"
+              placeholder="ananya@example.com"
+              required
+            >
+          </div>
+
+          <div class="form-field">
+            <label for="cust-signup-city">City</label>
+            <input type="text" id="cust-signup-city" name="hub" autocomplete="address-level2" enterkeyhint="next" value="Bengaluru" required>
+          </div>
+
+          <div class="form-field">
+            <label for="cust-signup-password">Create password (min 8 characters)</label>
+            <div class="password-field">
+              <input
+                type="password"
+                id="cust-signup-password"
+                name="password"
+                autocomplete="new-password"
+                minlength="8"
+                enterkeyhint="done"
+                placeholder="At least 8 characters"
+                required
+              >
+              <button type="button" class="pw-toggle" data-target="cust-signup-password" aria-pressed="false" aria-label="Show password">Show</button>
+            </div>
+          </div>
+
+          <button type="submit" id="cust-btn-signup" class="btn btn-brand btn-lg btn-block">Create account &amp; continue</button>
+        </form>
+
+        <p class="auth-footer-link">
+          Are you a delivery team member? <a href="/">Switch to Ops Console</a>
+        </p>
+      </div>
+    </main>
+
+    <aside class="cust-auth-visual" aria-label="Parcel self-service overview">
+      <div class="cust-visual-stage">
+        <img
+          src="/static/images/hero-courier.jpg"
+          alt="Courier handing a parcel safely at the doorstep"
+          class="cust-hero-photo"
+          width="1200"
+          height="900"
+          fetchpriority="high"
+        >
+        <div class="cust-hero-scrim" aria-hidden="true"></div>
+        <div class="cust-visual-caption">
+          <span class="caption-badge">Doorstep Self-Service</span>
+          <h2>Missed a delivery? Pick your next slot in 20 seconds.</h2>
+          <p>Update landmarks, switch cash on delivery to UPI, or get an instant call in your preferred language — only your parcels, zero clutter.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- AUTHENTICATED CUSTOMER-ONLY WORKSPACE -->
+  <div id="cust-app-shell" class="cust-shell" hidden>
+    <header class="cust-topbar">
+      <div class="cust-topbar-inner">
+        <div class="cust-topbar-brand">
+          <div class="cust-logo-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+              <defs>
+                <linearGradient id="custHdrGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#0d9488"/>
+                  <stop offset="100%" stop-color="#4f46e5"/>
+                </linearGradient>
+              </defs>
+              <rect width="36" height="36" rx="10" fill="url(#custHdrGrad)"/>
+              <path d="M10 13.8L18 9.2l8 4.6v8.4L18 26.8l-8-4.6v-8.4z" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>
+              <path d="M10 13.8L18 18.4l8-4.6M18 18.4v8.4" stroke="#fbbf24" stroke-width="1.75" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <strong>Dellivery Care</strong>
+            <span>My Parcel Portal</span>
+          </div>
+        </div>
+
+        <div class="cust-topbar-right">
+          <span id="cust-rt-pill" class="live-pill">
+            <span class="live-dot" aria-hidden="true"></span>
+            Live Updates
+          </span>
+          <div class="cust-user-chip">
+            <span id="cust-user-initials" class="avatar-circle avatar-sm" aria-hidden="true">AN</span>
+            <span id="cust-user-name">Ananya Nair</span>
+          </div>
+          <button type="button" id="cust-btn-logout" class="btn btn-outline btn-sm">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="customer-main" class="cust-container">
+      <!-- Greeting & Waybill Search -->
+      <section class="cust-hero-card">
+        <div class="cust-hero-text">
+          <span class="hero-eyebrow">PERSONAL PARCEL CARE</span>
+          <h1 id="customer-main-heading" tabindex="-1">Hi, manage your deliveries</h1>
+          <p>Select one of your parcels below or enter a waybill number to reschedule, pay via UPI, or update your delivery address.</p>
+        </div>
+
+        <div class="cust-hero-side">
+          <div class="cust-kpi-pair">
+            <div class="cust-kpi-box">
+              <span>Needs Your Action</span>
+              <strong id="cust-count-action" class="mono-num">0</strong>
+            </div>
+            <div class="cust-kpi-box is-mint">
+              <span>Scheduled</span>
+              <strong id="cust-count-scheduled" class="mono-num">0</strong>
+            </div>
+          </div>
+
+          <search>
+            <form id="cust-track-form" class="cust-track-form" method="POST" action="/api/customer/orders/track" novalidate>
+              <label for="cust-track-awb">Track another parcel by waybill</label>
+              <div class="track-row">
+                <input
+                  type="text"
+                  id="cust-track-awb"
+                  name="awb"
+                  placeholder="Enter waybill e.g. DLV884120"
+                  autocorrect="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  enterkeyhint="search"
+                  required
+                >
+                <button type="submit" id="cust-track-submit" class="btn btn-brand">Find Parcel</button>
+              </div>
+              <p id="cust-track-error" class="field-error" role="alert" hidden></p>
+            </form>
+          </search>
+        </div>
+      </section>
+
+      <!-- Two-Column Responsive Customer Workspace -->
+      <div class="cust-workspace-grid">
+        <aside class="cust-parcels-col" aria-label="Your deliveries">
+          <div class="col-header">
+            <h2>My Parcels</h2>
+            <span id="cust-parcel-total" class="count-pill mono-num">0</span>
+          </div>
+          <ul id="cust-parcel-list" class="cust-parcel-list" role="list"></ul>
+        </aside>
+
+        <section class="cust-detail-col" aria-label="Selected delivery details">
+          <!-- Empty state when user has 0 claimed orders -->
+          <article id="cust-empty-state" class="cust-card cust-empty-card" hidden>
+            <img
+              src="/static/images/delivery-journey.jpg"
+              alt="Parcel delivery vehicle graphic"
+              class="empty-img"
+              width="340"
+              height="190"
+            >
+            <h2>No parcels linked to your account yet</h2>
+            <p>Enter your <strong>Waybill number</strong> in the box above (found in your SMS or email alert) to manage your delivery slot or payment option.</p>
+          </article>
+
+          <!-- Selected Parcel Workspace -->
+          <div id="cust-parcel-detail" class="cust-detail-stack" hidden>
+            <!-- Summary Card -->
+            <article class="cust-card cust-summary-card">
+              <div class="summary-top">
+                <div class="summary-media">
+                  <img
+                    src="/static/images/delivery-journey.jpg"
+                    alt="Parcel care delivery illustration"
+                    width="340"
+                    height="190"
+                  >
+                </div>
+                <div class="summary-head-copy">
+                  <div class="summary-badges">
+                    <span id="det-brand-pill" class="brand-tag">STORE</span>
+                    <span id="det-status-pill" class="status-pill">Action Needed</span>
+                  </div>
+                  <h2 id="det-item-title">Parcel Order</h2>
+                  <p id="det-issue-summary" class="issue-copy"></p>
+                </div>
+              </div>
+
+              <!-- 4-Step Customer Progress Bar (Zero Internal Jargon) -->
+              <ol id="cust-progress-steps" class="cust-stepper" aria-label="Delivery progress"></ol>
+
+              <!-- Strictly Customer-Relevant Details -->
+              <dl id="cust-facts-grid" class="cust-facts-grid"></dl>
+
+              <!-- UPI Link Banner (Shown only when generated) -->
+              <div id="cust-upi-banner" class="cust-upi-banner" hidden>
+                <div>
+                  <strong>Online UPI Payment Link Ready</strong>
+                  <p id="cust-upi-link-text" class="mono-num"></p>
+                </div>
+                <div class="upi-banner-actions">
+                  <a id="cust-upi-open" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-brand btn-sm">Pay Now</a>
+                  <button type="button" id="cust-upi-copy" class="btn btn-outline btn-sm">Copy Link</button>
+                </div>
+              </div>
+
+              <!-- Simple Updates List -->
+              <div class="cust-milestones-wrap">
+                <h3>Recent Updates</h3>
+                <ul id="cust-milestones-list" class="cust-milestones-list"></ul>
+              </div>
+            </article>
+
+            <!-- Self-Service Controls Card -->
+            <article class="cust-card cust-actions-card" aria-label="Manage your delivery">
+              <div class="actions-head">
+                <h2>What would you like to do?</h2>
+                <p>Changes update your delivery immediately in real time.</p>
+              </div>
+
+              <div class="cust-action-tabs" role="tablist" aria-label="Delivery options">
+                <button type="button" role="tab" id="tab-act-slot" aria-selected="true" aria-controls="panel-act-slot" class="act-tab" data-panel="panel-act-slot">Pick Time Slot</button>
+                <button type="button" role="tab" id="tab-act-addr" aria-selected="false" aria-controls="panel-act-addr" class="act-tab" data-panel="panel-act-addr">Fix Address</button>
+                <button type="button" role="tab" id="tab-act-upi" aria-selected="false" aria-controls="panel-act-upi" class="act-tab" data-panel="panel-act-upi">Pay Online (UPI)</button>
+                <button type="button" role="tab" id="tab-act-call" aria-selected="false" aria-controls="panel-act-call" class="act-tab" data-panel="panel-act-call">Call &amp; Cancel</button>
+              </div>
+
+              <!-- Panel 1: Reschedule Slot -->
+              <div id="panel-act-slot" role="tabpanel" aria-labelledby="tab-act-slot" class="act-panel">
+                <form id="cust-slot-form" class="cust-form-stack" method="POST">
+                  <div class="form-field">
+                    <label for="cust-slot-date">Preferred delivery day (Monday – Saturday)</label>
+                    <select id="cust-slot-date" name="date" class="branded-select"></select>
+                  </div>
+
+                  <fieldset class="slot-radio-group">
+                    <legend>Choose time window</legend>
+                    <div class="radio-cards">
+                      <label class="radio-card">
+                        <input type="radio" name="slot" value="morning" checked>
+                        <span class="radio-card-text">
+                          <strong>Morning</strong>
+                          <span>9:00 AM – 1:00 PM</span>
+                        </span>
+                      </label>
+                      <label class="radio-card">
+                        <input type="radio" name="slot" value="afternoon">
+                        <span class="radio-card-text">
+                          <strong>Afternoon</strong>
+                          <span>1:00 PM – 5:00 PM</span>
+                        </span>
+                      </label>
+                      <label class="radio-card">
+                        <input type="radio" name="slot" value="evening">
+                        <span class="radio-card-text">
+                          <strong>Evening</strong>
+                          <span>5:00 PM – 9:00 PM</span>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <button type="submit" id="cust-btn-reschedule" class="btn btn-brand">Confirm New Delivery Slot</button>
+                </form>
+              </div>
+
+              <!-- Panel 2: Fix Address & Pincode -->
+              <div id="panel-act-addr" role="tabpanel" aria-labelledby="tab-act-addr" class="act-panel" hidden>
+                <form id="cust-addr-form" class="cust-form-stack" method="POST" novalidate>
+                  <div class="form-field">
+                    <label for="cust-addr-line1">Flat / House number, Building &amp; Street</label>
+                    <textarea id="cust-addr-line1" name="address_line1" rows="2" autocomplete="street-address" required placeholder="e.g. Flat 302, Shanti Apartments, Indiranagar"></textarea>
+                    <p id="cust-addr-line-err" class="field-error" hidden>Please enter your complete house number and street address.</p>
+                  </div>
+
+                  <div class="two-col">
+                    <div class="form-field">
+                      <label for="cust-addr-landmark">Nearby landmark (optional)</label>
+                      <input type="text" id="cust-addr-landmark" name="landmark" placeholder="e.g. Near Metro Gate 2">
+                    </div>
+
+                    <div class="form-field">
+                      <label for="cust-addr-pincode">6-digit delivery pincode</label>
+                      <input
+                        type="text"
+                        id="cust-addr-pincode"
+                        name="pincode"
+                        inputmode="numeric"
+                        pattern="\d{6}"
+                        maxlength="6"
+                        autocomplete="postal-code"
+                        placeholder="560038"
+                        required
+                      >
+                      <p id="cust-addr-pin-err" class="field-error" hidden>Please enter a valid 6-digit Indian pincode.</p>
+                    </div>
+                  </div>
+
+                  <div id="cust-addr-server-err" class="inline-alert inline-alert-error" role="alert" hidden></div>
+                  <button type="submit" id="cust-btn-save-addr" class="btn btn-brand">Verify Pincode &amp; Update Address</button>
+                </form>
+              </div>
+
+              <!-- Panel 3: Pay Online (UPI) -->
+              <div id="panel-act-upi" role="tabpanel" aria-labelledby="tab-act-upi" class="act-panel" hidden>
+                <div class="upi-promo-box">
+                  <div>
+                    <h3 id="cust-upi-heading">Switch Cash on Delivery to Online UPI</h3>
+                    <p>No need to keep exact change ready at the door. Receive an instant UPI payment link for <strong id="cust-upi-amount" class="mono-num">₹0</strong>.</p>
+                  </div>
+                  <button type="button" id="cust-btn-pay-upi" class="btn btn-brand">Get Instant UPI Link</button>
+                </div>
+              </div>
+
+              <!-- Panel 4: Automated Voice Call & Order Cancellation -->
+              <div id="panel-act-call" role="tabpanel" aria-labelledby="tab-act-call" class="act-panel" hidden>
+                <div class="voice-help-box">
+                  <div class="voice-help-top">
+                    <div>
+                      <h3>Automated Voice Assistance</h3>
+                      <p>Prefer voice instructions in your own language? Listen now or tap a quick phone choice.</p>
+                    </div>
+                    <button type="button" id="cust-btn-call-me" class="btn btn-brand btn-sm">Call Me Now</button>
+                  </div>
+                  <audio id="cust-voice-audio" class="cust-audio" controls preload="none"></audio>
+                  <div class="voice-choice-row" role="group" aria-label="Voice call quick responses">
+                    <button type="button" class="btn btn-outline btn-sm cust-voice-choice" data-digit="1">Option 1 · Re-attempt Next Day</button>
+                    <button type="button" class="btn btn-outline btn-sm cust-voice-choice" data-digit="2">Option 2 · Send UPI Link</button>
+                    <button type="button" class="btn btn-danger-soft btn-sm cust-voice-choice" data-digit="3">Option 3 · Cancel Order</button>
+                  </div>
+                </div>
+
+                <hr class="subtle-divider">
+
+                <form id="cust-cancel-form" class="cancel-box">
+                  <h3>No longer need this delivery?</h3>
+                  <p class="muted-sm">Confirming cancellation will return this parcel directly to the store so no further attempts are made.</p>
+                  <label class="confirm-check">
+                    <input type="checkbox" id="cust-cancel-confirm">
+                    <span>Yes, cancel this parcel and return it to the seller</span>
+                  </label>
+                  <button type="submit" id="cust-btn-cancel-order" class="btn btn-danger-soft btn-sm">Confirm Cancellation</button>
+                </form>
+              </div>
+            </article>
+
+            <!-- Live Customer Chat -->
+            <article class="cust-card cust-chat-card" aria-label="Chat with delivery care">
+              <div class="chat-card-head">
+                <div class="chat-id">
+                  <span class="avatar-circle avatar-wa" aria-hidden="true">D</span>
+                  <div>
+                    <h2 id="cust-chat-title">Dellivery Care Support</h2>
+                    <span id="cust-chat-sub">Reply in English, Hinglish, हिन्दी, or தமிழ்</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="cust-chat-messages" class="cust-chat-stream" aria-live="polite"></div>
+
+              <div class="chat-suggestions" aria-label="Quick message replies">
+                <button type="button" class="quick-reply-pill" data-msg="Please deliver tomorrow morning">Tomorrow morning works</button>
+                <button type="button" class="quick-reply-pill" data-msg="Can I pay via UPI link?">Send UPI payment link</button>
+                <button type="button" class="quick-reply-pill" data-msg="Please call me when the rider is near">Call when nearby</button>
+              </div>
+
+              <form id="cust-chat-form" class="cust-chat-composer">
+                <label for="cust-chat-input" class="visually-hidden">Write your delivery message</label>
+                <textarea id="cust-chat-input" rows="1" placeholder="Type your message in EN, Hinglish, हिन्दी, or தமிழ்…"></textarea>
+                <button type="submit" id="cust-chat-send" class="btn btn-brand">Send</button>
+              </form>
+            </article>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/static/customer.js?v=2"></script></script>
+</body>
+</html>

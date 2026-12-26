@@ -32,7 +32,7 @@ export const ROLE_PROFILES = {
     navOrder: ["view-inbox", "view-whatsapp", "view-eval"],
     navLabels: {
       "view-inbox": "Care Agent Inbox",
-      "view-whatsapp": "Customer Portal",
+      "view-whatsapp": "Shopper Simulator",
       "view-eval": "Check Pincode",
     },
   },

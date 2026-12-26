@@ -24,7 +24,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=13";
+} from "./js/api.js?v=14";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -35,7 +35,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=13";
+} from "./js/charts.js?v=14";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -235,6 +235,11 @@ function applyRoleExperience(user, animateSwitch = true) {
 }
 
 function enterWorkspace(user) {
+  const profile = resolveRoleProfile(user);
+  if (profile.key === "customer") {
+    window.location.assign(user?.portal_path || "/customer");
+    return;
+  }
   runWithViewTransition(() => {
     state.user = user;
     authScreen.hidden = true;
@@ -323,7 +328,7 @@ document.querySelectorAll(".demo-login-btn").forEach((btn) => {
 });
 
 document.getElementById("btn-logout").addEventListener("click", async () => {
-  await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => { });
   runWithViewTransition(() => exitWorkspace(), document.getElementById("login-email"));
 });
 
@@ -484,19 +489,7 @@ function getPortalScopedConversations() {
   return mine.length > 0 ? mine : state.conversations;
 }
 
-function syncCustomerPortalKpis() {
-  const scopedCust = getPortalScopedConversations();
-  const custOpen = document.getElementById("cust-kpi-open");
-  const custRescued = document.getElementById("cust-kpi-rescued");
-  const custUpi = document.getElementById("cust-kpi-upi");
-  if (custOpen && custRescued && custUpi) {
-    custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
-    custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
-    custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
-  }
-  return scopedCust;
-}
-
+// Fallback helper declaration fix handled below inside loadQueue
 async function loadQueue() {
   const params = new URLSearchParams();
   const q = document.getElementById("filter-search").value.trim();
@@ -515,6 +508,19 @@ async function loadQueue() {
   state.conversations = data.conversations || [];
   renderQueueList();
   renderWhatsAppChannelList();
+
+  function syncCustomerPortalKpis() {
+    const scopedCust = getPortalScopedConversations();
+    const custOpen = document.getElementById("cust-kpi-open");
+    const custRescued = document.getElementById("cust-kpi-rescued");
+    const custUpi = document.getElementById("cust-kpi-upi");
+    if (custOpen && custRescued && custUpi) {
+      custOpen.textContent = scopedCust.filter((c) => ["open", "awaiting_confirmation"].includes(c.status)).length;
+      custRescued.textContent = scopedCust.filter((c) => c.status === "resolved").length;
+      custUpi.textContent = scopedCust.filter((c) => c.payment_mode === "PREPAID_PENDING").length;
+    }
+    return scopedCust;
+  }
 
   const scopedCust = syncCustomerPortalKpis();
 
@@ -639,10 +645,10 @@ function buildMessagesHtml(messages) {
         m.sender === "customer"
           ? "msg-customer"
           : m.sender === "ops"
-          ? "msg-ops"
-          : m.sender === "voice"
-          ? "msg-voice"
-          : "msg-agent";
+            ? "msg-ops"
+            : m.sender === "voice"
+              ? "msg-voice"
+              : "msg-agent";
       const who =
         m.sender === "customer" ? "Customer" : m.sender === "ops" ? "Support Specialist" : m.sender === "voice" ? "Automated Call" : "Dellivery Assistant";
       const ticks = m.sender === "customer" ? "" : DOUBLE_CHECK_SVG;
@@ -1036,13 +1042,13 @@ async function playInteractiveVoiceAudio({ convId, callId, script, lang, audioEl
         statusEl.textContent = "Gemini AI Voice";
         statusEl.className = "badge badge-resolved";
       }
-      await audioEl.play().catch(() => {});
+      await audioEl.play().catch(() => { });
     } else {
       if (statusEl) {
         statusEl.textContent = "Browser Voice + IVR Tone";
         statusEl.className = "badge badge-awaiting";
       }
-      await audioEl.play().catch(() => {});
+      await audioEl.play().catch(() => { });
       setTimeout(() => {
         speakTextWithBrowserSpeech(script, lang, {
           onStart: () => eqEl?.classList.add("is-playing"),
@@ -1153,8 +1159,8 @@ async function handleDtmfDigit(digit, triggerBtn = null) {
       digit === "1"
         ? `Keypad 1 · Re-attempt scheduled (${res?.conversation?.outcome_payload?.date || "next working morning"})`
         : digit === "2"
-        ? "Keypad 2 · Switched to online UPI pay link"
-        : `Keypad 3 · Order marked for return (${act || "RTO"})`;
+          ? "Keypad 2 · Switched to online UPI pay link"
+          : `Keypad 3 · Order marked for return (${act || "RTO"})`;
     showToast(msg);
   } catch (err) {
     showToast(err.message);
@@ -1209,8 +1215,8 @@ document.querySelectorAll(".ops-quick-action").forEach((btn) => {
         btn.dataset.action === "reattempt"
           ? `Re-attempt scheduled for ${payload.date || "next working morning"}`
           : btn.dataset.action === "prepaid"
-          ? "Switched parcel to UPI online payment link"
-          : "Marked parcel for Return (RTO)";
+            ? "Switched parcel to UPI online payment link"
+            : "Marked parcel for Return (RTO)";
       showToast(toastMsg);
     } catch (err) {
       showToast(err.message);
@@ -1490,10 +1496,10 @@ async function checkPincode(rawPin) {
     res.source === "local_format_validator"
       ? "Local 6-digit PIN format check"
       : res.source === "local_tms_sandbox"
-      ? "Local TMS Sandbox Registry"
-      : res.source === "tms_sandbox"
-      ? "Live TMS serviceability registry"
-      : res.source;
+        ? "Local TMS Sandbox Registry"
+        : res.source === "tms_sandbox"
+          ? "Live TMS serviceability registry"
+          : res.source;
   resultEl.className = `pincode-box mt-sm ${res.serviceable ? "is-valid" : "is-invalid"}`;
   resultEl.innerHTML = `
     <strong class="mono-num">Pincode ${esc(res.pincode)}</strong> ·
@@ -1684,7 +1690,7 @@ async function loadInitialWorkspace() {
   connectRealtimeStream();
   await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
   if (state.roleProfile?.key === "customer" && state.conversations.length === 0) {
-    await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) }).catch(() => {});
+    await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) }).catch(() => { });
     await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
   }
 }

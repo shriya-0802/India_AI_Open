@@ -123,6 +123,25 @@ class VoiceGatherRequest(BaseModel):
     call_id: str | None = None
 
 
+class CustomerTrackRequest(BaseModel):
+    awb: str = Field(..., min_length=3, max_length=64)
+
+
+class CustomerRescheduleRequest(BaseModel):
+    date: str | None = None
+    slot: str = Field(default="morning", pattern="^(morning|afternoon|evening)$")
+
+
+class CustomerAddressRequest(BaseModel):
+    address_line1: str = Field(..., min_length=5, max_length=240)
+    landmark: str = Field(default="", max_length=120)
+    pincode: str = Field(..., pattern="^\\d{6}$")
+
+
+class CustomerCallChoiceRequest(BaseModel):
+    digit: str = Field(..., pattern="^[123]$")
+
+
 class SignupRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     email: str = Field(..., min_length=5, max_length=160)
@@ -191,6 +210,7 @@ def _resolve_role_profile(role: str | None) -> dict[str, Any]:
             "default_view": "view-whatsapp",
             "allowed_views": ["view-whatsapp", "view-eval"],
             "portal_label": "Shopper Self-Service",
+            "portal_path": "/customer",
         }
     if "brand" in r:
         return {
@@ -198,6 +218,7 @@ def _resolve_role_profile(role: str | None) -> dict[str, Any]:
             "default_view": "view-brands",
             "allowed_views": ["view-brands", "view-overview", "view-whatsapp"],
             "portal_label": "Brand Partner Portal",
+            "portal_path": "/",
         }
     if "head" in r or "exec" in r or "admin" in r:
         return {
@@ -205,6 +226,7 @@ def _resolve_role_profile(role: str | None) -> dict[str, Any]:
             "default_view": "view-overview",
             "allowed_views": ["view-overview", "view-inbox", "view-whatsapp", "view-brands", "view-eval"],
             "portal_label": "Executive Command",
+            "portal_path": "/",
         }
     if "specialist" in r or r == "agent":
         return {
@@ -212,12 +234,14 @@ def _resolve_role_profile(role: str | None) -> dict[str, Any]:
             "default_view": "view-inbox",
             "allowed_views": ["view-inbox", "view-whatsapp", "view-eval"],
             "portal_label": "Care Agent Desk",
+            "portal_path": "/",
         }
     return {
         "role_key": "lead",
         "default_view": "view-inbox",
         "allowed_views": ["view-inbox", "view-overview", "view-whatsapp", "view-brands", "view-eval"],
         "portal_label": "Desk Lead Console",
+        "portal_path": "/",
     }
 
 
@@ -309,6 +333,181 @@ def _sanitize_conversation(conv: dict[str, Any]) -> dict[str, Any]:
     raw_phone = out.pop("customer_phone", None)
     out["customer_phone_masked"] = _mask_phone_display(raw_phone)
     return out
+
+
+_CUSTOMER_ISSUE_SUMMARIES = {
+    "CUSTOMER_NOT_REACHABLE": "Our delivery partner could not reach you on the previous attempt.",
+    "ADDRESS_ISSUE": "Your delivery address or pincode needs a quick confirmation.",
+    "COD_NOT_READY": "Cash on delivery wasn't ready at the door. Pick a slot or pay online via UPI.",
+    "CUSTOMER_REFUSED": "Delivery was declined at the door. Confirm if you'd like to re-try or cancel.",
+    "FUTURE_DELIVERY_REQUESTED": "You requested delivery on another date. Confirm your preferred slot.",
+}
+
+_SLOT_DISPLAY = {
+    "morning": "Morning (9 AM – 1 PM)",
+    "afternoon": "Afternoon (1 PM – 5 PM)",
+    "evening": "Evening (5 PM – 9 PM)",
+}
+
+
+def _next_working_dates(base_date: date, count: int = 5) -> list[dict[str, str]]:
+    """Return the next `count` non-Sunday working dates starting after `base_date`."""
+    days: list[dict[str, str]] = []
+    cursor = base_date + timedelta(days=1)
+    while len(days) < count:
+        if cursor.weekday() != 6:
+            days.append({"date": cursor.isoformat(), "label": cursor.strftime("%a, %d %b")})
+        cursor += timedelta(days=1)
+    return days
+
+
+def _format_customer_date_label(date_str: str | None) -> str:
+    if not date_str:
+        return "Next working day"
+    try:
+        return date.fromisoformat(date_str).strftime("%a, %d %b")
+    except ValueError:
+        return date_str
+
+
+def _to_customer_parcel_dto(
+    conv: dict[str, Any],
+    messages: list[dict[str, Any]],
+    voice_calls: list[dict[str, Any]],
+    brand_cfg: dict[str, Any],
+    *,
+    today: date,
+) -> dict[str, Any]:
+    """Return strictly customer-necessary parcel data with zero ops/cost/key internals."""
+    raw_items = conv.get("items") or []
+    clean_items = [{"name": str(it.get("name") or "Parcel Item"), "qty": int(it.get("qty") or 1)} for it in raw_items]
+    item_title = (
+        ", ".join(f"{it['name']} ×{it['qty']}" if it["qty"] > 1 else it["name"] for it in clean_items)
+        if clean_items
+        else "Standard Parcel"
+    )
+
+    pay_mode = conv.get("payment_mode") or "COD"
+    pay_label = {
+        "COD": "Cash on Delivery",
+        "PREPAID": "Paid Online",
+        "PREPAID_PENDING": "UPI Payment Link Ready",
+    }.get(pay_mode, "Cash on Delivery")
+
+    status = conv.get("status") or "open"
+    action = conv.get("outcome_action")
+    if conv.get("opted_out") or status == "opted_out":
+        status_key, status_label, progress_step = "unsubscribed", "Updates Paused", 2
+    elif status == "rto_confirmed" or action == "rto":
+        status_key, status_label, progress_step = "returned", "Returning / Cancelled", 4
+    elif status == "resolved":
+        status_key, status_label, progress_step = "scheduled", "Delivery Scheduled", 4
+    elif status == "awaiting_confirmation":
+        status_key, status_label, progress_step = "confirming", "Please Confirm", 3
+    elif len(messages) > 0:
+        status_key, status_label, progress_step = "action_needed", "Action Needed", 2
+    else:
+        status_key, status_label, progress_step = "action_needed", "Action Needed", 1
+
+    payload = conv.get("outcome_payload") or {}
+    scheduled_summary: str | None = None
+    if status == "resolved" and action == "reattempt":
+        d_lbl = _format_customer_date_label(payload.get("date"))
+        slot_lbl = _SLOT_DISPLAY.get(str(payload.get("slot") or "morning"), "Morning (9 AM – 1 PM)")
+        scheduled_summary = f"{d_lbl} · {slot_lbl}"
+    elif status == "resolved" and action == "address_update":
+        scheduled_summary = f"Updated address confirmed for pincode {conv.get('pincode') or ''}".strip()
+    elif status == "resolved" and action == "prepaid":
+        scheduled_summary = "Switched to online UPI payment"
+
+    city = (conv.get("city") or "").strip()
+    pin = (conv.get("pincode") or "").strip()
+    line1 = (conv.get("address_line1") or "").strip()
+    addr_parts = [p for p in (line1, f"{city} {pin}".strip()) if p]
+
+    clean_messages = [
+        {
+            "id": m.get("id"),
+            "role": "shopper" if m.get("sender") == "customer" else "support",
+            "sender_label": "You"
+            if m.get("sender") == "customer"
+            else ("Automated Call" if m.get("sender") == "voice" else "Dellivery Care"),
+            "text": m.get("text") or "",
+            "language": m.get("language") or "en",
+            "created_at": m.get("created_at"),
+        }
+        for m in messages
+    ]
+
+    latest_call = voice_calls[0] if voice_calls else None
+    voice_info = None
+    if latest_call:
+        voice_info = {
+            "id": latest_call["id"],
+            "status_label": "Option selected" if latest_call.get("status") == "completed" else "Ready to listen",
+            "audio_url": f"/api/voice/audio/{conv['id']}?call_id={latest_call['id']}",
+            "choice_digit": latest_call.get("dtmf_choice"),
+        }
+
+    milestones = [
+        {
+            "title": "Previous delivery attempt missed",
+            "detail": _CUSTOMER_ISSUE_SUMMARIES.get(
+                conv.get("reason_code") or "",
+                "Your delivery partner needed quick confirmation before the next dispatch.",
+            ),
+            "done": True,
+        },
+        {
+            "title": "Delivery care chat opened",
+            "detail": "Choose a convenient slot, pay online, or confirm your address here.",
+            "done": len(messages) > 0,
+        },
+    ]
+    if scheduled_summary:
+        milestones.append({"title": "Update confirmed", "detail": scheduled_summary, "done": True})
+    elif status == "rto_confirmed":
+        milestones.append({"title": "Order cancelled", "detail": "Your parcel is being returned to the seller.", "done": True})
+    else:
+        milestones.append({"title": "Next delivery dispatch", "detail": "Waiting for your selection", "done": False})
+
+    return {
+        "id": conv["id"],
+        "awb": conv["awb"],
+        "brand": conv["brand"],
+        "item_title": item_title,
+        "items": clean_items,
+        "amount_inr": round(float(conv.get("cod_amount") or 0), 2),
+        "payment_mode": pay_mode,
+        "payment_status_label": pay_label,
+        "payment_link": conv.get("payment_link"),
+        "status_key": status_key,
+        "status_label": status_label,
+        "issue_summary": _CUSTOMER_ISSUE_SUMMARIES.get(
+            conv.get("reason_code") or "",
+            "Your delivery needs a quick confirmation.",
+        ),
+        "address_line1": line1,
+        "city": city,
+        "pincode": pin,
+        "address_display": ", ".join(addr_parts) if addr_parts else "Address confirmation requested",
+        "language": conv.get("language") or "en",
+        "opted_out": bool(conv.get("opted_out")),
+        "scheduled_summary": scheduled_summary,
+        "working_dates": _next_working_dates(today, count=5),
+        "progress_step": progress_step,
+        "progress_steps": [
+            "Attempted",
+            "Notified",
+            "Verified",
+            "Cancelled" if status_key == "returned" else "Scheduled",
+        ],
+        "milestones": milestones,
+        "messages": clean_messages,
+        "voice_call": voice_info,
+        "allowed_actions": list(brand_cfg.get("allowed_actions") or ["reattempt", "address_update", "prepaid", "rto"]),
+        "updated_at": conv.get("updated_at"),
+    }
 
 
 def _parse_iso(ts: str | None) -> datetime | None:
@@ -504,7 +703,7 @@ def create_app(
     async def no_stale_static_cache(request: Request, call_next):
         response = await call_next(request)
         path = request.url.path
-        if path == "/" or path.endswith((".css", ".js", ".html")):
+        if path in ("/", "/customer", "/portal") or path.endswith((".css", ".js", ".html")):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
             response.headers["Pragma"] = "no-cache"
         return response
@@ -518,6 +717,52 @@ def create_app(
         if index_path.exists():
             return FileResponse(str(index_path))
         return {"service": "dellivery-ndr-rescue", "status": "ok"}
+
+    @api.get("/customer", include_in_schema=False)
+    @api.get("/portal", include_in_schema=False)
+    async def customer_portal_ui():
+        cust_path = STATIC_DIR / "customer.html"
+        if cust_path.exists():
+            return FileResponse(str(cust_path))
+        raise HTTPException(status_code=404, detail="Customer portal unavailable")
+
+    def _session_user(request: Request) -> dict[str, Any] | None:
+        token = _extract_session_token(request)
+        return db.get_session_user(token)
+
+    def _require_session_user(request: Request) -> dict[str, Any]:
+        user = _session_user(request)
+        if not user:
+            raise HTTPException(status_code=401, detail="Please sign in to access your parcels.")
+        return user
+
+    def _reject_customer_session(request: Request) -> None:
+        user = _session_user(request)
+        if user and _resolve_role_profile(user.get("role")).get("role_key") == "customer":
+            raise HTTPException(status_code=403, detail="Ops workspace APIs are restricted for customer accounts.")
+
+    def _verify_customer_access(user: dict[str, Any], conversation_id: str) -> dict[str, Any]:
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Parcel not found")
+        profile = _resolve_role_profile(user.get("role"))
+        if profile["role_key"] == "customer" and not db.customer_owns_conversation(
+            user_id=user["id"],
+            full_name=user.get("full_name") or "",
+            conversation_id=conversation_id,
+        ):
+            raise HTTPException(status_code=403, detail="You can only access your own deliveries.")
+        return conv
+
+    def _build_customer_dto(conv: dict[str, Any]) -> dict[str, Any]:
+        cid = conv["id"]
+        return _to_customer_parcel_dto(
+            conv,
+            db.get_messages(cid),
+            db.list_voice_calls(cid),
+            get_effective_brand_config(db, conv["brand"]),
+            today=orchestrator._today_ist(),
+        )
 
     @api.get("/api/health")
     async def health():
@@ -651,11 +896,13 @@ def create_app(
     # --- Ops Console & Customer Web Simulator APIs ---
 
     @api.get("/api/metrics")
-    async def get_metrics():
+    async def get_metrics(request: Request):
+        _reject_customer_session(request)
         return _compute_metrics(db, cfg)
 
     @api.get("/api/conversations")
     async def list_conversations(
+        request: Request,
         status: str | None = None,
         reason_code: str | None = None,
         brand: str | None = None,
@@ -664,6 +911,7 @@ def create_app(
         search: str | None = None,
         limit: int = Query(default=200, ge=1, le=500),
     ):
+        _reject_customer_session(request)
         rows = db.list_conversations(
             status=status,
             reason_code=reason_code,
@@ -688,7 +936,8 @@ def create_app(
         return {"conversations": items, "total": len(items)}
 
     @api.get("/api/conversations/{conversation_id}")
-    async def get_conversation_detail(conversation_id: str, sync_tms: bool = False):
+    async def get_conversation_detail(request: Request, conversation_id: str, sync_tms: bool = False):
+        _reject_customer_session(request)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -834,17 +1083,52 @@ def create_app(
             )
             return {}
 
-    @api.post("/api/conversations/{conversation_id}/ops-action")
-    async def execute_ops_action(conversation_id: str, payload: OpsActionRequest):
-        conv = db.get_conversation(conversation_id)
-        if not conv:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+    async def _check_pincode_serviceable(pincode: str, api_key: str | None = None) -> dict[str, Any]:
+        key = (api_key or state["active_tms_key"] or "").strip()
+        clean = pincode.strip()
+        if key:
+            try:
+                pin_client = _resolve_tms_client(key)
+                res = await pin_client.check_pincode(clean, api_key=key)
+                res["source"] = "local_tms_sandbox" if local_tms.is_local_key(key) else "tms_sandbox"
+                return res
+            except TMSError as exc:
+                logger.warning("TMS pincode lookup failed (%s), falling back to format check", exc)
+
+        valid = clean.isdigit() and len(clean) == 6
+        serviceable = valid and not clean.startswith("000") and clean != "999999"
+        return {
+            "pincode": clean,
+            "valid": valid,
+            "serviceable": serviceable,
+            "source": "local_format_validator",
+        }
+
+    async def _apply_resolution_action(
+        conv: dict[str, Any],
+        payload: OpsActionRequest,
+        *,
+        actor: str = "ops",
+    ) -> dict[str, Any]:
+        conversation_id = conv["id"]
+        if conv.get("opted_out") and payload.action != "opt_out":
+            raise HTTPException(status_code=409, detail="Order notifications are paused (STOP).")
+
+        if actor == "customer" and payload.action in ("reattempt", "address_update", "prepaid", "rto"):
+            brand_cfg = get_effective_brand_config(db, conv["brand"])
+            if payload.action not in (brand_cfg.get("allowed_actions") or []):
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"This option is not enabled for {conv['brand']} shipments.",
+                )
 
         api_key = conv.get("tms_api_key") or state["active_tms_key"]
         req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
         awb = conv["awb"]
         action = payload.action
         now = now_utc_iso()
+        is_customer = actor == "customer"
+        msg_sender = "agent" if is_customer else "ops"
 
         if action == "reattempt":
             if payload.date:
@@ -852,7 +1136,7 @@ def create_app(
                 try:
                     d = date.fromisoformat(target_date)
                     if d.weekday() == 6:
-                        raise HTTPException(status_code=422, detail="Sunday delivery not supported")
+                        raise HTTPException(status_code=422, detail="Sunday delivery is not supported; pick a working day.")
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail="Invalid ISO date") from exc
             else:
@@ -868,7 +1152,7 @@ def create_app(
                         awb=awb,
                         date_str=target_date,
                         slot=slot,
-                        note="Manual Ops Console override",
+                        note="Customer Self-Service Portal" if is_customer else "Manual Ops Console override",
                         idempotency_key=f"{conversation_id}-reattempt",
                         api_key=api_key,
                     ),
@@ -886,22 +1170,35 @@ def create_app(
             db.add_timeline_event(
                 awb=awb,
                 conversation_id=conversation_id,
-                source="tms" if api_key else "ops",
+                source="tms" if api_key else ("customer" if is_customer else "ops"),
                 event="REATTEMPT_SCHEDULED",
-                detail=f"Ops scheduled {target_date} ({slot})",
+                detail=f"{'Customer' if is_customer else 'Ops'} scheduled {target_date} ({slot})",
             )
-            confirm_text = f"Our ops specialist scheduled delivery for AWB {awb} on {target_date} ({slot})."
+            if is_customer:
+                d_lbl = _format_customer_date_label(target_date)
+                confirm_text = f"Confirmed! Your delivery for order {awb} is scheduled for {d_lbl} ({_SLOT_DISPLAY.get(slot, slot)})."
+            else:
+                confirm_text = f"Our ops specialist scheduled delivery for AWB {awb} on {target_date} ({slot})."
         elif action == "address_update":
             if not (payload.line1 and payload.pincode):
-                raise HTTPException(status_code=422, detail="line1 and pincode are required")
+                raise HTTPException(status_code=422, detail="Delivery address and pincode are required")
             pin = payload.pincode.strip()
+            pin_check = await _check_pincode_serviceable(pin, api_key)
+            if not pin_check.get("valid"):
+                raise HTTPException(status_code=422, detail="Please enter a valid 6-digit Indian pincode.")
+            if is_customer and not pin_check.get("serviceable"):
+                raise HTTPException(status_code=422, detail=f"Sorry, pincode {pin} is not currently serviceable.")
+            full_line1 = payload.line1.strip()
+            landmark_clean = (payload.landmark or "").strip()
+            if landmark_clean and landmark_clean.lower() not in full_line1.lower():
+                full_line1 = f"{full_line1} (Near {landmark_clean})"
             if api_key:
                 await _run_tms_write_safely(
                     req_client.update_address(
                         conversation_id=conversation_id,
                         awb=awb,
-                        line1=payload.line1.strip(),
-                        landmark=(payload.landmark or "").strip(),
+                        line1=full_line1,
+                        landmark=landmark_clean,
                         city=(payload.city or conv.get("city") or "").strip(),
                         pincode=pin,
                         idempotency_key=f"{conversation_id}-address_update",
@@ -911,19 +1208,17 @@ def create_app(
                     conv=conv,
                     event_label="address_update",
                 )
-            elif not (pin.isdigit() and len(pin) == 6):
-                raise HTTPException(status_code=422, detail="Pincode must be 6 digits")
             db.update_conversation(
                 conversation_id,
                 status="resolved",
-                address_line1=payload.line1.strip(),
+                address_line1=full_line1,
                 pincode=pin,
                 city=(payload.city or conv.get("city") or "").strip(),
                 outcome_action="address_update",
                 outcome_payload={
                     "action": "address_update",
-                    "line1": payload.line1.strip(),
-                    "landmark": (payload.landmark or "").strip(),
+                    "line1": full_line1,
+                    "landmark": landmark_clean,
                     "pincode": pin,
                 },
                 resolved_at=now,
@@ -931,11 +1226,14 @@ def create_app(
             db.add_timeline_event(
                 awb=awb,
                 conversation_id=conversation_id,
-                source="tms" if api_key else "ops",
+                source="tms" if api_key else ("customer" if is_customer else "ops"),
                 event="ADDRESS_UPDATED",
-                detail=f"Ops updated address & pincode {pin}",
+                detail=f"{'Customer' if is_customer else 'Ops'} updated address & pincode {pin}",
             )
-            confirm_text = f"Ops updated delivery address for AWB {awb} (Pincode {pin})."
+            if is_customer:
+                confirm_text = f"Address updated! We will deliver order {awb} to {full_line1}, pincode {pin}."
+            else:
+                confirm_text = f"Ops updated delivery address for AWB {awb} (Pincode {pin})."
         elif action == "prepaid":
             pay_link = f"https://pay.dellivery.example/upi/{awb}"
             if api_key:
@@ -963,13 +1261,16 @@ def create_app(
             db.add_timeline_event(
                 awb=awb,
                 conversation_id=conversation_id,
-                source="tms" if api_key else "ops",
+                source="tms" if api_key else ("customer" if is_customer else "ops"),
                 event="PAYMENT_LINK_SENT",
-                detail=f"Ops sent prepaid link: {pay_link}",
+                detail=f"{'Customer' if is_customer else 'Ops'} switched to UPI link: {pay_link}",
             )
-            confirm_text = f"Ops sent an online payment link for AWB {awb}: {pay_link}"
+            if is_customer:
+                confirm_text = f"Your UPI online payment link for order {awb} is ready: {pay_link}"
+            else:
+                confirm_text = f"Ops sent an online payment link for AWB {awb}: {pay_link}"
         elif action == "rto":
-            reason = payload.reason or "Confirmed RTO via Ops Console"
+            reason = payload.reason or ("Cancelled via Customer Portal" if is_customer else "Confirmed RTO via Ops Console")
             if api_key:
                 await _run_tms_write_safely(
                     req_client.confirm_rto(
@@ -993,11 +1294,14 @@ def create_app(
             db.add_timeline_event(
                 awb=awb,
                 conversation_id=conversation_id,
-                source="tms" if api_key else "ops",
+                source="tms" if api_key else ("customer" if is_customer else "ops"),
                 event="RTO_CONFIRMED",
                 detail=reason,
             )
-            confirm_text = f"Ops confirmed cancellation / RTO for AWB {awb}."
+            if is_customer:
+                confirm_text = f"Your cancellation request for order {awb} is confirmed. No further delivery attempt will be made."
+            else:
+                confirm_text = f"Ops confirmed cancellation / RTO for AWB {awb}."
         else:
             if api_key:
                 await _run_tms_write_safely(
@@ -1029,14 +1333,22 @@ def create_app(
             confirm_text = "Customer opted out; future messages blocked."
 
         if not conv.get("opted_out"):
-            db.add_message(conversation_id, "ops", confirm_text, language=conv.get("language"))
+            db.add_message(conversation_id, msg_sender, confirm_text, language=conv.get("language"))
 
         updated = db.get_conversation(conversation_id) or conv
         realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": awb, "action": action})
+        return updated
+
+    @api.post("/api/conversations/{conversation_id}/ops-action")
+    async def execute_ops_action(conversation_id: str, payload: OpsActionRequest):
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        updated = await _apply_resolution_action(conv, payload, actor="ops")
         return {
             "conversation": _sanitize_conversation(updated),
             "messages": db.get_messages(conversation_id),
-            "timeline": db.get_timeline(awb),
+            "timeline": db.get_timeline(conv["awb"]),
         }
 
     @api.post("/api/conversations/{conversation_id}/reminder")
@@ -1409,32 +1721,15 @@ def create_app(
 
     @api.get("/api/pincodes/{pincode}")
     async def check_pincode_endpoint(pincode: str, tms_api_key: str | None = None):
-        key = (tms_api_key or state["active_tms_key"] or "").strip()
-        clean = pincode.strip()
-        if key:
-            try:
-                pin_client = _resolve_tms_client(key)
-                res = await pin_client.check_pincode(clean, api_key=key)
-                res["source"] = "local_tms_sandbox" if local_tms.is_local_key(key) else "tms_sandbox"
-                return res
-            except TMSError as exc:
-                logger.warning("TMS pincode lookup failed (%s), falling back to format check", exc)
-
-        valid = clean.isdigit() and len(clean) == 6
-        serviceable = valid and not clean.startswith("000") and clean != "999999"
-        return {
-            "pincode": clean,
-            "valid": valid,
-            "serviceable": serviceable,
-            "source": "local_format_validator",
-        }
+        return await _check_pincode_serviceable(pincode, tms_api_key)
 
     @api.get("/api/brands")
     async def list_brands():
         return {"brands": db.list_brand_configs()}
 
     @api.put("/api/brands/{brand}")
-    async def update_brand_config(brand: str, payload: BrandConfigUpdateRequest):
+    async def update_brand_config(brand: str, request: Request, payload: BrandConfigUpdateRequest):
+        _reject_customer_session(request)
         cfg_row = db.upsert_brand_config(
             {
                 "brand": brand,
@@ -1546,10 +1841,192 @@ def create_app(
         }
 
     @api.get("/api/eval/summary")
-    async def eval_summary(refresh: bool = False):
+    async def eval_summary(request: Request, refresh: bool = False):
+        _reject_customer_session(request)
         if state["eval_summary"] is None or refresh:
             state["eval_summary"] = await run_300_eval(db_path=":memory:")
         return state["eval_summary"]
+
+    # --- Customer-Only Self-Service APIs (Strictly Scoped & Minimized DTOs) ---
+
+    @api.get("/api/customer/orders")
+    async def customer_list_orders(request: Request):
+        user = _require_session_user(request)
+        profile = _resolve_role_profile(user.get("role"))
+        if profile["role_key"] == "customer":
+            rows = db.list_customer_conversations(
+                user_id=user["id"],
+                full_name=user.get("full_name") or "",
+                limit=100,
+            )
+        else:
+            # Ops previewing Customer Portal can inspect claimed parcels only (or track by AWB)
+            rows = db.list_customer_conversations(
+                user_id=user["id"],
+                full_name="__staff_claims_only__",
+                limit=100,
+            )
+        orders = [_build_customer_dto(c) for c in rows]
+        return {"orders": orders, "total": len(orders)}
+
+    @api.post("/api/customer/demo-seed")
+    async def customer_seed_demo_orders(request: Request):
+        user = _require_session_user(request)
+        if user.get("email", "").lower() != "ananya@customer.dellivery.in":
+            raise HTTPException(status_code=403, detail="Sample parcels are only preloaded for the demo shopper account.")
+        samples = [
+            {
+                "ndr_id": "NDR-CUST-ANANYA-1",
+                "awb": "DLV884120",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "attempt_no": 1,
+                "payment_mode": "COD",
+                "cod_amount": 799,
+                "customer": {"name": "Ananya Nair", "phone": "9840012345", "preferred_language": "en"},
+                "address": {"line1": "12 Indiranagar 100ft Rd", "city": "Bengaluru", "pincode": "560038"},
+                "items": [{"sku": "BOAT-EAR1", "name": "Wireless Earbuds", "qty": 1}],
+            },
+            {
+                "ndr_id": "NDR-CUST-ANANYA-2",
+                "awb": "DLV884121",
+                "brand": "Mamaearth",
+                "reason_code": "COD_NOT_READY",
+                "attempt_no": 1,
+                "payment_mode": "COD",
+                "cod_amount": 549,
+                "customer": {"name": "Ananya Nair", "phone": "9840012345", "preferred_language": "hinglish"},
+                "address": {"line1": "12 Indiranagar 100ft Rd", "city": "Bengaluru", "pincode": "560038"},
+                "items": [{"sku": "ME-VITC", "name": "Vitamin C Serum", "qty": 1}],
+            },
+        ]
+        created = 0
+        for row in samples:
+            if db.get_conversation_by_ndr_id(row["ndr_id"]) is None:
+                res = await orchestrator.start_conversation_from_ndr(
+                    ndr=row,
+                    tms_api_key=state["active_tms_key"] or "",
+                    tms_base_url=client.base_url,
+                    dedupe_by_ndr=True,
+                )
+                db.claim_customer_parcel(user["id"], res["conversation"]["id"])
+                created += 1
+        rows = db.list_customer_conversations(user_id=user["id"], full_name=user.get("full_name") or "", limit=100)
+        if created:
+            realtime.broadcast("metrics_updated", {"action": "customer_demo_seed", "created": created})
+        return {"created": created, "orders": [_build_customer_dto(c) for c in rows]}
+
+    @api.post("/api/customer/orders/track")
+    async def customer_track_order(request: Request, payload: CustomerTrackRequest):
+        user = _require_session_user(request)
+        awb = payload.awb.strip().upper()
+        conv = db.get_latest_conversation_by_awb(awb)
+        if not conv:
+            # Try exact case-insensitive lookup across conversations if mixed case
+            for row in db.list_conversations(search=payload.awb.strip(), limit=25):
+                if row["awb"].strip().upper() == awb:
+                    conv = row
+                    break
+        if not conv:
+            raise HTTPException(status_code=404, detail=f"No parcel found with waybill {awb}.")
+        db.claim_customer_parcel(user["id"], conv["id"])
+        return {"order": _build_customer_dto(conv)}
+
+    @api.get("/api/customer/orders/{conversation_id}")
+    async def customer_get_order(request: Request, conversation_id: str):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        return {"order": _build_customer_dto(conv)}
+
+    @api.post("/api/customer/orders/{conversation_id}/reschedule")
+    async def customer_reschedule_order(request: Request, conversation_id: str, payload: CustomerRescheduleRequest):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated = await _apply_resolution_action(
+            conv,
+            OpsActionRequest(action="reattempt", date=payload.date, slot=payload.slot),
+            actor="customer",
+        )
+        return {"order": _build_customer_dto(updated)}
+
+    @api.post("/api/customer/orders/{conversation_id}/address")
+    async def customer_update_address(request: Request, conversation_id: str, payload: CustomerAddressRequest):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated = await _apply_resolution_action(
+            conv,
+            OpsActionRequest(
+                action="address_update",
+                line1=payload.address_line1,
+                landmark=payload.landmark,
+                pincode=payload.pincode,
+            ),
+            actor="customer",
+        )
+        return {"order": _build_customer_dto(updated)}
+
+    @api.post("/api/customer/orders/{conversation_id}/pay-upi")
+    async def customer_pay_upi(request: Request, conversation_id: str):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated = await _apply_resolution_action(conv, OpsActionRequest(action="prepaid"), actor="customer")
+        return {"order": _build_customer_dto(updated)}
+
+    @api.post("/api/customer/orders/{conversation_id}/cancel")
+    async def customer_cancel_order(request: Request, conversation_id: str):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated = await _apply_resolution_action(
+            conv,
+            OpsActionRequest(action="rto", reason="Customer requested cancellation in portal"),
+            actor="customer",
+        )
+        return {"order": _build_customer_dto(updated)}
+
+    @api.post("/api/customer/orders/{conversation_id}/messages")
+    async def customer_send_message(request: Request, conversation_id: str, payload: CustomerTextRequest):
+        user = _require_session_user(request)
+        _verify_customer_access(user, conversation_id)
+        try:
+            await orchestrator.process_customer_message(conversation_id=conversation_id, text=payload.text)
+        except TMSError as exc:
+            raise HTTPException(status_code=502, detail="Could not sync delivery update; please try again.") from exc
+        refreshed = db.get_conversation(conversation_id)
+        assert refreshed is not None
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": refreshed["awb"], "action": "customer_message"})
+        return {"order": _build_customer_dto(refreshed)}
+
+    @api.post("/api/customer/orders/{conversation_id}/call-me")
+    async def customer_trigger_call(request: Request, conversation_id: str):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Order notifications are paused.")
+        call = trigger_outbound_voice_call(db, cfg, conv)
+        refreshed = db.get_conversation(conversation_id) or conv
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "voice_call"})
+        return {
+            "order": _build_customer_dto(refreshed),
+            "audio_url": f"/api/voice/audio/{conversation_id}?call_id={call['id']}",
+        }
+
+    @api.post("/api/customer/orders/{conversation_id}/call-choice")
+    async def customer_voice_choice(request: Request, conversation_id: str, payload: CustomerCallChoiceRequest):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        action_map = {"1": "reattempt", "2": "prepaid", "3": "rto"}
+        updated = await _apply_resolution_action(
+            conv,
+            OpsActionRequest(
+                action=action_map[payload.digit],
+                reason="Selected via automated voice call" if payload.digit == "3" else None,
+            ),
+            actor="customer",
+        )
+        calls = db.list_voice_calls(conversation_id)
+        if calls:
+            db.update_voice_call(calls[0]["id"], status="completed", dtmf_choice=payload.digit)
+        return {"order": _build_customer_dto(updated)}
 
     # --- Workspace Auth (Login / Sign Up / Operator Session) ---
 

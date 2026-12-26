@@ -1,0 +1,241 @@
+"""Tests for the standalone customer-only portal: strict isolation, DTO minimization, and customer actions."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+
+import httpx
+
+from app.config import Settings
+from app.eval_harness import MockTMSSandbox
+from app.main import create_app
+from app.tms_client import PerKeyRateLimiter, TMSClient
+
+FORBIDDEN_OPS_FIELDS = {
+    "cost_inr",
+    "llm_tokens_in",
+    "llm_tokens_out",
+    "tms_api_key",
+    "has_tms_api_key",
+    "tms_base_url",
+    "courier_remark",
+    "handed_to_ops",
+    "human_takeover",
+    "draft",
+    "reason_code",
+    "outcome_payload",
+    "customer_phone",
+    "customer_phone_masked",
+}
+
+
+def test_customer_portal_isolation_and_data_minimization():
+    async def _run():
+        today = date(2026, 12, 26)  # Saturday
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRCUST1",
+                "awb": "DLVANANYA1",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "cod_amount": 799,
+                "customer": {"name": "Ananya Nair", "phone": "9840011223", "preferred_language": "en"},
+                "address": {"line1": "12 Indiranagar", "city": "Bengaluru", "pincode": "560038"},
+                "items": [{"sku": "SKU1", "name": "Wireless Earbuds", "qty": 1}],
+            }
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDROTHER1",
+                "awb": "DLVROHAN1",
+                "brand": "Bewakoof",
+                "reason_code": "ADDRESS_ISSUE",
+                "cod_amount": 599,
+                "customer": {"name": "Rohan Mehta", "phone": "9811122334", "preferred_language": "hinglish"},
+                "address": {"line1": "88 MG Road", "city": "Pune", "pincode": "411001"},
+                "items": [{"sku": "SKU2", "name": "Cotton Tee", "qty": 1}],
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                # Portal HTML routes serve cleanly
+                r_page = await client.get("/customer")
+                assert r_page.status_code == 200
+                assert "My Parcel Portal" in r_page.text
+
+                # Unauthenticated customer order listing is rejected
+                assert (await client.get("/api/customer/orders")).status_code == 401
+
+                # Seed two different shoppers' conversations
+                c_ananya = (
+                    await client.post("/api/eval/conversations", json={"awb": "DLVANANYA1", "tms_api_key": "k"})
+                ).json()["conversation_id"]
+                c_rohan = (
+                    await client.post("/api/eval/conversations", json={"awb": "DLVROHAN1", "tms_api_key": "k"})
+                ).json()["conversation_id"]
+
+                # Sign in as Ananya Nair (customer)
+                r_demo = await client.post("/api/auth/demo", json={"email": "ananya@customer.dellivery.in"})
+                assert r_demo.status_code == 200
+                assert r_demo.json()["user"]["portal_path"] == "/customer"
+
+                # Ops workspace endpoints must return 403 for a logged-in customer session
+                assert (await client.get("/api/metrics")).status_code == 403
+                assert (await client.get("/api/conversations")).status_code == 403
+                assert (await client.get(f"/api/conversations/{c_rohan}")).status_code == 403
+
+                # Ananya ONLY sees Ananya's parcel (zero Rohan orders)
+                r_list = await client.get("/api/customer/orders")
+                assert r_list.status_code == 200
+                orders = r_list.json()["orders"]
+                assert [o["awb"] for o in orders] == ["DLVANANYA1"]
+                dto = orders[0]
+                assert FORBIDDEN_OPS_FIELDS.isdisjoint(dto.keys())
+                assert all("NDR" not in step and "RTO" not in step for step in dto["progress_steps"])
+
+                # Cross-customer order detail access is forbidden
+                assert (await client.get(f"/api/customer/orders/{c_rohan}")).status_code == 403
+
+                # Newly signed-up customer with no matching orders sees empty list (never stranger fallback)
+                priya_client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+                try:
+                    r_su = await priya_client.post(
+                        "/api/auth/signup",
+                        json={
+                            "full_name": "Priya Sharma",
+                            "email": "priya@customer.example",
+                            "password": "Password@123",
+                            "role": "Customer",
+                            "hub": "Mumbai",
+                        },
+                    )
+                    assert r_su.status_code == 201
+                    assert r_su.json()["user"]["portal_path"] == "/customer"
+                    r_empty = await priya_client.get("/api/customer/orders")
+                    assert r_empty.status_code == 200
+                    assert r_empty.json()["orders"] == []
+
+                    # Claiming a parcel by exact Waybill links it cleanly
+                    r_track = await priya_client.post("/api/customer/orders/track", json={"awb": "DLVROHAN1"})
+                    assert r_track.status_code == 200
+                    assert r_track.json()["order"]["awb"] == "DLVROHAN1"
+                finally:
+                    await priya_client.aclose()
+
+                assert c_ananya == dto["id"]
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())
+
+
+def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
+    async def _run():
+        saturday = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=saturday)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRACT1",
+                "awb": "DLVACT01",
+                "brand": "boAt",
+                "reason_code": "COD_NOT_READY",
+                "cod_amount": 999,
+                "customer": {"name": "Ananya Nair", "phone": "9840011223", "preferred_language": "en"},
+                "address": {"line1": "12 Indiranagar", "city": "Bengaluru", "pincode": "560038"},
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: saturday)
+        realtime_q = app.state.ctx["realtime"].subscribe()
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                cid = (
+                    await client.post("/api/eval/conversations", json={"awb": "DLVACT01", "tms_api_key": "k"})
+                ).json()["conversation_id"]
+                _ = realtime_q.get_nowait()
+
+                await client.post("/api/auth/demo", json={"email": "ananya@customer.dellivery.in"})
+
+                # Working dates list excludes Sunday (2026-12-27)
+                r_detail = await client.get(f"/api/customer/orders/{cid}")
+                assert r_detail.status_code == 200
+                dates = [d["date"] for d in r_detail.json()["order"]["working_dates"]]
+                assert "2026-12-27" not in dates
+                assert dates[0] == "2026-12-28"
+
+                # Reschedule to Monday afternoon
+                r_resched = await client.post(
+                    f"/api/customer/orders/{cid}/reschedule",
+                    json={"date": "2026-12-28", "slot": "afternoon"},
+                )
+                assert r_resched.status_code == 200
+                assert r_resched.json()["order"]["status_key"] == "scheduled"
+                assert "Mon, 28 Dec" in (r_resched.json()["order"]["scheduled_summary"] or "")
+                assert not realtime_q.empty()
+                _ = realtime_q.get_nowait()
+
+                # Address update blocks unserviceable pincode 999999 cleanly
+                r_bad_pin = await client.post(
+                    f"/api/customer/orders/{cid}/address",
+                    json={"address_line1": "Flat 4B, Koramangala", "landmark": "Sony Signal", "pincode": "999999"},
+                )
+                assert r_bad_pin.status_code == 422
+
+                r_good_pin = await client.post(
+                    f"/api/customer/orders/{cid}/address",
+                    json={"address_line1": "Flat 4B, Koramangala", "landmark": "Sony Signal", "pincode": "560034"},
+                )
+                assert r_good_pin.status_code == 200
+                assert r_good_pin.json()["order"]["pincode"] == "560034"
+                _ = realtime_q.get_nowait()
+
+                # UPI link + voice call + choice + message + cancellation
+                r_upi = await client.post(f"/api/customer/orders/{cid}/pay-upi")
+                assert r_upi.status_code == 200
+                assert r_upi.json()["order"]["payment_link"]
+                _ = realtime_q.get_nowait()
+
+                r_call = await client.post(f"/api/customer/orders/{cid}/call-me")
+                assert r_call.status_code == 200
+                assert r_call.json()["audio_url"].startswith(f"/api/voice/audio/{cid}")
+                _ = realtime_q.get_nowait()
+
+                r_msg = await client.post(
+                    f"/api/customer/orders/{cid}/messages",
+                    json={"text": "Deliver tomorrow morning please"},
+                )
+                assert r_msg.status_code == 200
+                assert len(r_msg.json()["order"]["messages"]) >= 2
+                _ = realtime_q.get_nowait()
+
+                r_cancel = await client.post(f"/api/customer/orders/{cid}/cancel")
+                assert r_cancel.status_code == 200
+                assert r_cancel.json()["order"]["status_key"] == "returned"
+                _ = realtime_q.get_nowait()
+        finally:
+            app.state.ctx["realtime"].unsubscribe(realtime_q)
+            await mock_http.aclose()
+
+    asyncio.run(_run())

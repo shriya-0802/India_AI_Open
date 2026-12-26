@@ -147,6 +147,15 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS customer_parcel_claims (
+    user_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, conversation_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
 """
 
 
@@ -688,3 +697,53 @@ class Database:
             return
         with self.session() as conn:
             conn.execute("DELETE FROM user_sessions WHERE token = ?", (token,))
+
+    # --- Customer-Scoped Parcel Access ---
+
+    def claim_customer_parcel(self, user_id: str, conversation_id: str) -> None:
+        now = now_utc_iso()
+        with self.session() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO customer_parcel_claims (user_id, conversation_id, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (user_id, conversation_id, now),
+            )
+
+    def list_customer_conversations(
+        self,
+        *,
+        user_id: str,
+        full_name: str,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clean_name = (full_name or "").strip().lower()
+        with self.session() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT c.* FROM conversations c
+                LEFT JOIN customer_parcel_claims cl ON cl.conversation_id = c.id AND cl.user_id = ?
+                WHERE cl.user_id IS NOT NULL
+                   OR (? != '' AND lower(trim(COALESCE(c.customer_name, ''))) = ?)
+                ORDER BY c.updated_at DESC
+                LIMIT ?
+                """,
+                (user_id, clean_name, clean_name, limit),
+            ).fetchall()
+            return [self._row_to_conversation(r) for r in rows]
+
+    def customer_owns_conversation(self, *, user_id: str, full_name: str, conversation_id: str) -> bool:
+        clean_name = (full_name or "").strip().lower()
+        with self.session() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM conversations c
+                LEFT JOIN customer_parcel_claims cl ON cl.conversation_id = c.id AND cl.user_id = ?
+                WHERE c.id = ?
+                  AND (cl.user_id IS NOT NULL OR (? != '' AND lower(trim(COALESCE(c.customer_name, ''))) = ?))
+                LIMIT 1
+                """,
+                (user_id, conversation_id, clean_name, clean_name),
+            ).fetchone()
+            return row is not None
