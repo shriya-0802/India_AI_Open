@@ -457,10 +457,20 @@ async function refreshHealthAndMetrics() {
   const pill = document.getElementById("health-pill");
   if (health.has_tms_api_key) {
     dot.classList.add("is-live");
-    pill.textContent = "TMS Sandbox Live";
+    pill.textContent = health.tms_mode === "local_sandbox" ? "Local TMS Sandbox" : "TMS Sandbox Live";
   } else {
     dot.classList.remove("is-live");
     pill.textContent = "Local Pilot Mode";
+  }
+
+  const tmsStat = document.getElementById("tms-key-status");
+  if (tmsStat) {
+    if (health.has_tms_api_key) {
+      const modeLabel = health.tms_mode === "local_sandbox" ? "Local TMS Sandbox" : "Hosted CloudFront TMS";
+      tmsStat.textContent = `Active: ${health.tms_key_masked || "Configured"} · ${modeLabel} (${health.tms_base_url})`;
+    } else {
+      tmsStat.textContent = `No TMS key saved yet · Paste a tms_... key or click Create Sandbox Key`;
+    }
   }
 
   updateAiStatusUI(health.ai_status);
@@ -1666,7 +1676,12 @@ document.querySelectorAll(".pin-sample-chip").forEach((btn) => {
 // ---------- TMS SANDBOX DIALOG ----------
 
 const tmsModal = document.getElementById("tms-modal");
-document.getElementById("btn-open-tms-modal").addEventListener("click", () => tmsModal.showModal());
+document.getElementById("btn-open-tms-modal").addEventListener("click", async () => {
+  const fb = document.getElementById("tms-key-feedback");
+  if (fb) fb.hidden = true;
+  await refreshHealthAndMetrics().catch(() => {});
+  tmsModal.showModal();
+});
 document.getElementById("btn-sidebar-new-ndr")?.addEventListener("click", () => {
   tmsModal.showModal();
   document.getElementById("sb-name")?.focus();
@@ -1701,6 +1716,47 @@ document.getElementById("btn-create-tenant").addEventListener("click", async (e)
         : `Connected to hosted TMS (${data.api_key})`
     );
   } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("btn-save-tms-key")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const keyInput = document.getElementById("modal-tms-key");
+  const fb = document.getElementById("tms-key-feedback");
+  const rawKey = keyInput?.value.trim() || "";
+  if (!rawKey) {
+    showToast("Paste a TMS API key first or click Create Sandbox Key");
+    keyInput?.focus();
+    return;
+  }
+  btn.disabled = true;
+  if (fb) fb.hidden = true;
+  try {
+    const res = await apiFetch("/api/tms/config", {
+      method: "POST",
+      body: JSON.stringify({ tms_api_key: rawKey, persist_to_env: true, verify: true }),
+    });
+    await refreshHealthAndMetrics();
+    if (fb) {
+      fb.hidden = false;
+      if (res.verified) {
+        fb.className = "inline-alert badge-resolved";
+        fb.textContent = `TMS key activated & verified (${res.tms_key_masked} · ${res.total_ndrs ?? 0} open NDRs).`;
+      } else {
+        fb.className = "inline-alert inline-alert-error";
+        fb.textContent = `Key saved (${res.tms_key_masked}), verification note: ${res.verify_error || "Unavailable"}`;
+      }
+    }
+    showToast(res.verified ? "TMS API key updated & verified" : "TMS API key saved");
+  } catch (err) {
+    if (fb) {
+      fb.hidden = false;
+      fb.className = "inline-alert inline-alert-error";
+      fb.textContent = err.message;
+    }
     showToast(err.message);
   } finally {
     btn.disabled = false;

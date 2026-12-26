@@ -338,16 +338,35 @@ export function showToast(message) {
 export async function apiFetch(url, options = {}) {
   const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
   const { timeoutMs: _drop, ...fetchOptions } = options;
-  const ctrl = !fetchOptions.signal && typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctrl && timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-  const opts = {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(fetchOptions.headers || {}) },
-    ...(ctrl ? { signal: ctrl.signal } : {}),
-    ...fetchOptions,
+
+  const attemptFetch = async () => {
+    const ctrl = !fetchOptions.signal && typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl && timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    const opts = {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(fetchOptions.headers || {}) },
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+      ...fetchOptions,
+    };
+    try {
+      return await fetch(url, opts);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   };
+
   try {
-    const resp = await fetch(url, opts);
+    let resp;
+    try {
+      resp = await attemptFetch();
+    } catch (firstErr) {
+      if (firstErr?.name === "TypeError") {
+        await new Promise((r) => setTimeout(r, 300));
+        resp = await attemptFetch();
+      } else {
+        throw firstErr;
+      }
+    }
     const text = await resp.text();
     let data = {};
     try {
@@ -363,9 +382,10 @@ export async function apiFetch(url, options = {}) {
     if (err?.name === "AbortError") {
       throw new Error("Server took too long to respond — please try again.");
     }
+    if (err?.name === "TypeError") {
+      throw new Error("Cannot reach Dellivery server on port 8000 — refresh page or ensure Uvicorn is running.");
+    }
     throw err;
-  } finally {
-    if (timer) clearTimeout(timer);
   }
 }
 

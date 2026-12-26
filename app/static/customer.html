@@ -12,7 +12,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=8">
+  <link rel="stylesheet" href="/static/customer.css?v=9">
 </head>
 
 <body>
@@ -142,23 +142,66 @@
     </aside>
   </div>
 
-  <!-- CONSUMER DELIVERY TRACKER SHELL -->
+  <!-- CONSUMER DELIVERY WORKSPACE SHELL (SWIGGY / ZOMATO / BLINKIT CRAFT) -->
   <div id="cust-app-shell" class="consumer-shell" hidden>
-    <!-- Crisp Swiggy/Blinkit Style Sticky Top Header -->
-    <header class="top-nav">
-      <div class="top-nav-inner">
-        <div class="nav-left">
-          <div class="brand-lockup compact">
-            <span class="brand-emblem sm" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="19" height="19" fill="none">
-                <path d="M6 11.5L16 6l10 5.5v9L16 26l-10-5.5v-9z" stroke="#ffffff" stroke-width="2.2"
-                  stroke-linejoin="round" />
-                <path d="M6 11.5L16 17l10-5.5M16 17v9" stroke="#ffe7d1" stroke-width="1.9" stroke-linejoin="round" />
-              </svg>
-            </span>
+    <!-- LEFT SIDE PANEL: ORDERS, SEARCH, FILTERS, LANGUAGE & PROFILE -->
+    <aside id="cust-left-rail" class="cust-left-rail" aria-label="Your parcels and preferences">
+      <div class="rail-brand-head">
+        <div class="brand-lockup compact">
+          <span class="brand-emblem sm" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="19" height="19" fill="none">
+              <path d="M6 11.5L16 6l10 5.5v9L16 26l-10-5.5v-9z" stroke="#ffffff" stroke-width="2.2"
+                stroke-linejoin="round" />
+              <path d="M6 11.5L16 17l10-5.5M16 17v9" stroke="#ffe7d1" stroke-width="1.9" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <div class="rail-brand-copy">
             <strong class="brand-wordmark">Dellivery</strong>
+            <span class="rail-sub">Customer Delivery Care</span>
           </div>
+        </div>
+        <span id="cust-parcel-total" class="pill-count mono-num">0</span>
+      </div>
 
+      <div class="sidebar-search-wrap">
+        <label for="cust-filter-q" class="visually-hidden">Filter your parcels</label>
+        <input type="search" id="cust-filter-q" class="sidebar-search-input" placeholder="Filter item, brand, AWB…">
+      </div>
+
+      <div class="sidebar-filter-pills" role="group" aria-label="Filter parcels by status">
+        <button type="button" class="side-filter-pill active" data-cust-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="side-filter-pill" data-cust-filter="action" aria-pressed="false">Action</button>
+        <button type="button" class="side-filter-pill" data-cust-filter="scheduled" aria-pressed="false">Scheduled</button>
+        <button type="button" class="side-filter-pill" data-cust-filter="paid" aria-pressed="false">Paid ✓</button>
+      </div>
+
+      <ul id="cust-parcel-list" class="orders-list" role="list"></ul>
+
+      <div class="rail-footer">
+        <div class="sidebar-lang-box" aria-label="Preferred support language">
+          <span class="sidebar-mini-label">Chat &amp; Call Language</span>
+          <div class="side-lang-grid" id="cust-lang-bar">
+            <button type="button" class="side-lang-btn" data-cust-lang="en" aria-pressed="false">English</button>
+            <button type="button" class="side-lang-btn" data-cust-lang="hinglish" aria-pressed="false">Hinglish</button>
+            <button type="button" class="side-lang-btn" data-cust-lang="hi" aria-pressed="false">हिन्दी</button>
+            <button type="button" class="side-lang-btn" data-cust-lang="ta" aria-pressed="false">தமிழ்</button>
+          </div>
+        </div>
+
+        <div class="rail-user-bar">
+          <div class="profile-chip">
+            <span id="cust-user-initials" class="avatar-badge sm" aria-hidden="true">AN</span>
+            <span id="cust-user-name">Ananya</span>
+          </div>
+          <button type="button" id="cust-btn-logout" class="btn btn-ghost btn-xs">Sign out</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE COLUMN -->
+    <div class="cust-workspace">
+      <header class="top-nav">
+        <div class="top-nav-inner">
           <button type="button" id="hdr-addr-trigger" class="location-pill" title="Update delivery address">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none">
               <path d="M10 2.5a5.5 5.5 0 0 1 5.5 5.5c0 4-5.5 9.5-5.5 9.5S4.5 12 4.5 8A5.5 5.5 0 0 1 10 2.5Z"
@@ -174,182 +217,39 @@
                 stroke-linejoin="round" />
             </svg>
           </button>
+
+          <search class="nav-search">
+            <form id="cust-track-form" class="track-search-form" method="POST" action="/api/customer/orders/track"
+              novalidate>
+              <label for="cust-track-awb" class="visually-hidden">Track order by waybill number</label>
+              <input type="text" id="cust-track-awb" name="awb" placeholder="Track AWB (e.g. DLV884120)" autocorrect="off"
+                autocapitalize="characters" spellcheck="false" enterkeyhint="search" required>
+              <button type="submit" id="cust-track-submit" class="btn btn-dark btn-sm">Find</button>
+            </form>
+          </search>
+
+          <div class="nav-right">
+            <span id="cust-rt-pill" class="sync-badge"><span class="sync-dot" aria-hidden="true"></span>Live</span>
+          </div>
         </div>
+        <p id="cust-track-error" class="header-search-err" role="alert" hidden></p>
+      </header>
 
-        <search class="nav-search">
-          <form id="cust-track-form" class="track-search-form" method="POST" action="/api/customer/orders/track"
-            novalidate>
-            <label for="cust-track-awb" class="visually-hidden">Track order by waybill number</label>
-            <input type="text" id="cust-track-awb" name="awb" placeholder="Track AWB (e.g. DLV884120)" autocorrect="off"
-              autocapitalize="characters" spellcheck="false" enterkeyhint="search" required>
-            <button type="submit" id="cust-track-submit" class="btn btn-dark btn-sm">Find</button>
-          </form>
-        </search>
+      <main id="customer-main" class="tracker-container">
+        <!-- Empty state -->
+        <article id="cust-empty-state" class="surface-card empty-order-card" hidden>
+          <img src="/static/images/delivery-journey.jpg" alt="Parcel delivery courier heading to doorstep"
+            class="empty-illus" width="320" height="178">
+          <h2>No active deliveries linked yet</h2>
+          <p>Enter your <strong>Waybill (AWB)</strong> above to track live courier movement, pick delivery slots, or pay via UPI.</p>
+        </article>
 
-        <div class="nav-right">
-          <span id="cust-rt-pill" class="sync-badge"><span class="sync-dot" aria-hidden="true"></span>Live</span>
-          <div class="profile-chip">
-            <span id="cust-user-initials" class="avatar-badge sm" aria-hidden="true">AN</span>
-            <span id="cust-user-name">Ananya</span>
-          </div>
-          <button type="button" id="cust-btn-logout" class="btn btn-ghost btn-sm">Sign out</button>
-        </div>
-      </div>
-      <p id="cust-track-error" class="header-search-err" role="alert" hidden></p>
-    </header>
-
-    <main id="customer-main" class="tracker-container">
-      <div class="tracker-grid">
-        <!-- LEFT SIDE PANEL: ORDERS, FILTERS, LANGUAGE & QUICK NAVIGATION -->
-        <aside class="orders-sidebar" aria-label="Your parcels and preferences">
-          <div class="sidebar-head">
-            <h1>My Orders</h1>
-            <span id="cust-parcel-total" class="pill-count mono-num">0</span>
-          </div>
-
-          <div class="sidebar-search-wrap">
-            <label for="cust-filter-q" class="visually-hidden">Filter your parcels</label>
-            <input type="search" id="cust-filter-q" class="sidebar-search-input" placeholder="Search item, brand, AWB…">
-          </div>
-
-          <div class="sidebar-filter-pills" role="group" aria-label="Filter parcels by status">
-            <button type="button" class="side-filter-pill active" data-cust-filter="all" aria-pressed="true">All</button>
-            <button type="button" class="side-filter-pill" data-cust-filter="action" aria-pressed="false">Action Needed</button>
-            <button type="button" class="side-filter-pill" data-cust-filter="scheduled" aria-pressed="false">Scheduled</button>
-            <button type="button" class="side-filter-pill" data-cust-filter="paid" aria-pressed="false">Paid ✓</button>
-          </div>
-
-          <ul id="cust-parcel-list" class="orders-list" role="list"></ul>
-
-          <div class="sidebar-divider"></div>
-
-          <div class="sidebar-lang-box" aria-label="Preferred support language">
-            <span class="sidebar-mini-label">Chat &amp; Call Language</span>
-            <div class="side-lang-grid" id="cust-lang-bar">
-              <button type="button" class="side-lang-btn" data-cust-lang="en" aria-pressed="false">English</button>
-              <button type="button" class="side-lang-btn" data-cust-lang="hinglish" aria-pressed="false">Hinglish</button>
-              <button type="button" class="side-lang-btn" data-cust-lang="hi" aria-pressed="false">हिन्दी</button>
-              <button type="button" class="side-lang-btn" data-cust-lang="ta" aria-pressed="false">தமிழ்</button>
-            </div>
-          </div>
-
-          <nav class="sidebar-jump-links" aria-label="Quick sections">
-            <a href="#cust-slot-card">🕒 Delivery Slot</a>
-            <a href="#cust-prefs-card">🚪 Rider Instructions</a>
-            <a href="#cust-bill-card">🧾 Bill &amp; Receipt</a>
-            <a href="#cust-chat-card">💬 Support Chat</a>
-          </nav>
-        </aside>
-
-        <!-- RIGHT COLUMN: ACTIVE ORDER TRACKING & ACTIONS -->
-        <section class="order-stage" aria-label="Selected order tracker">
-          <!-- Empty state -->
-          <article id="cust-empty-state" class="surface-card empty-order-card" hidden>
-            <img src="/static/images/delivery-journey.jpg" alt="Parcel delivery scooter illustration"
-              class="empty-illus" width="320" height="178">
-            <h2>No active deliveries linked yet</h2>
-            <p>Enter your <strong>Waybill (AWB)</strong> in the search bar above to manage delivery slots or pay via
-              UPI.</p>
-          </article>
-
-          <div id="cust-parcel-detail" class="order-stack" hidden>
-            <!-- CARD 1: ZOMATO/SWIGGY LIVE DELIVERY MAP HERO CARD -->
-            <article class="surface-card map-hero-card">
-              <div id="cust-status-bar" class="map-status-banner is-action">
-                <div class="status-banner-left">
-                  <span id="cust-banner-kicker" class="banner-kicker">ATTEMPT #1 · ACTION NEEDED</span>
-                  <h2 id="cust-order-heading" tabindex="-1">Delivery attempt missed</h2>
-                  <p id="cust-issue-copy">Pick a convenient time slot or pay online to confirm your delivery.</p>
-                </div>
-                <span id="det-status-pill" class="hero-status-chip">Action Needed</span>
-              </div>
-
-              <!-- Crisp Neighborhood Delivery Map Graphic -->
-              <div class="route-map-stage">
-                <svg viewBox="0 0 720 190" class="delivery-map-svg" role="img"
-                  aria-label="Neighborhood delivery route map from hub to doorstep">
-                  <rect width="720" height="190" fill="#f6f3ea" />
-                  <!-- Park & Green Zones -->
-                  <rect x="28" y="20" width="135" height="64" rx="14" fill="#e1f2e6" />
-                  <rect x="492" y="102" width="190" height="72" rx="14" fill="#e1f2e6" />
-                  <!-- Building Footprints -->
-                  <rect x="195" y="18" width="90" height="44" rx="6" fill="#ece8dc" />
-                  <rect x="315" y="24" width="120" height="40" rx="6" fill="#ece8dc" />
-                  <rect x="468" y="16" width="140" height="48" rx="6" fill="#ece8dc" />
-                  <rect x="65" y="114" width="110" height="54" rx="6" fill="#ece8dc" />
-                  <rect x="210" y="122" width="150" height="46" rx="6" fill="#ece8dc" />
-                  <!-- Street Network -->
-                  <path d="M0 92 H720 M176 0 V190 M450 0 V190 M388 92 V190" stroke="#ffffff" stroke-width="14"
-                    stroke-linecap="round" />
-                  <path d="M0 155 H450" stroke="#ffffff" stroke-width="8" stroke-linecap="round" />
-                  <text x="198" y="96" fill="#9a9589" font-size="9" font-weight="700" letter-spacing="1.2">100 FT MAIN
-                    ROAD</text>
-                  <text x="458" y="84" fill="#9a9589" font-size="9" font-weight="700" letter-spacing="1.2">HUB
-                    CORRIDOR</text>
-
-                  <!-- Active Route Arc -->
-                  <path d="M118 118 Q245 48 372 92 T592 78" fill="none" stroke="#ffd8b8" stroke-width="5"
-                    stroke-linecap="round" />
-                  <path id="map-route-progress" class="map-route-dash" d="M118 118 Q245 48 372 92 T592 78" fill="none"
-                    stroke="#fc8019" stroke-width="4" stroke-dasharray="9 6" stroke-linecap="round" />
-
-                  <!-- Hub Pin -->
-                  <g transform="translate(118,118)">
-                    <circle r="16" fill="#1c1c1c" />
-                    <rect x="-6" y="-6" width="12" height="12" rx="2.5" stroke="#ffffff" stroke-width="1.8"
-                      fill="none" />
-                  </g>
-
-                  <!-- Rider / Scooter Pin -->
-                  <g id="map-rider-pin" transform="translate(362,88)" class="rider-bob">
-                    <circle r="18" fill="#ffffff" stroke="#fc8019" stroke-width="3" />
-                    <circle cx="-4" cy="4" r="3" fill="#1c1c1c" />
-                    <circle cx="5" cy="4" r="3" fill="#1c1c1c" />
-                    <path d="M-5 3l3-6h5l3 5" stroke="#fc8019" stroke-width="2" fill="none" stroke-linecap="round"
-                      stroke-linejoin="round" />
-                  </g>
-
-                  <!-- Home Pin -->
-                  <g transform="translate(592,78)">
-                    <circle r="20" fill="rgba(12, 131, 31, 0.16)" />
-                    <circle r="12" fill="#0c831f" />
-                    <path d="M-4.5 1l3.2 3.2L5-3" stroke="#ffffff" stroke-width="2.1" fill="none" stroke-linecap="round"
-                      stroke-linejoin="round" />
-                  </g>
-                </svg>
-
-                <div class="map-labels-row">
-                  <span id="map-hub-pill" class="map-chip">Hub: Bengaluru Express</span>
-                  <span id="map-pin-pill" class="map-chip mono-num">AWB DLV000</span>
-                </div>
-              </div>
-
-              <!-- Zomato-Style Partner / Voice / Share Strip -->
-              <div class="partner-strip">
-                <div class="partner-info">
-                  <span id="det-brand-chip" class="brand-chip-sq">bA</span>
-                  <div>
-                    <strong id="det-item-title">Wireless Earbuds · boAt</strong>
-                    <span id="det-partner-meta" class="muted-sm">Indiranagar Express Hub · Attempt #1</span>
-                  </div>
-                </div>
-                <div class="partner-actions">
-                  <button type="button" id="cust-btn-copy-awb" class="btn btn-outline btn-sm" title="Copy waybill number">Copy AWB</button>
-                  <button type="button" id="cust-btn-share-order" class="btn btn-outline btn-sm" title="Share live status link">Share</button>
-                  <button type="button" id="cust-btn-call-me" class="btn btn-outline btn-sm">
-                    <svg aria-hidden="true" viewBox="0 0 18 18" width="15" height="15" fill="none">
-                      <path
-                        d="M4.2 3.3h2.6l1.1 2.9-1.5 1.1a9.2 9.2 0 0 0 4.3 4.3l1.1-1.5 2.9 1.1v2.6a1.3 1.3 0 0 1-1.4 1.3A11.3 11.3 0 0 1 2.9 4.7a1.3 1.3 0 0 1 1.3-1.4z"
-                        stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                    </svg>
-                    Call / Voice Help
-                  </button>
-                </div>
-              </div>
-            </article>
-
+        <div id="cust-parcel-detail" class="stage-workbench" hidden>
+          <!-- PRIMARY LEFT STAGE -->
+          <section class="stage-primary" aria-label="Selected order controls">
             <!-- RESUME BANNER WHEN PARCEL WAS CANCELLED OR PAUSED -->
-            <article id="cust-resume-banner" class="surface-card resume-banner" role="region" aria-label="Parcel paused or cancelled notice" hidden>
+            <article id="cust-resume-banner" class="surface-card resume-banner" role="region"
+              aria-label="Parcel paused or cancelled notice" hidden>
               <div>
                 <strong id="cust-resume-title">Delivery updates or dispatch paused</strong>
                 <p id="cust-resume-copy" class="muted-sm">Want this parcel delivered after all? Re-activate scheduling and updates with one tap.</p>
@@ -357,18 +257,97 @@
               <button type="button" id="cust-btn-resume" class="btn btn-primary btn-sm">Resume Delivery &amp; Updates</button>
             </article>
 
+            <!-- CARD 1: ZOMATO / SWIGGY OBSIDIAN LIVE ORDER HERO + 4-STEP STEPPER + ASSIGNED HERO COURIER -->
+            <article class="surface-card map-hero-card">
+              <div id="cust-status-bar" class="map-status-banner is-action">
+                <div class="status-banner-left">
+                  <div class="banner-meta-row">
+                    <span id="cust-banner-kicker" class="banner-kicker">ATTEMPT #1 · ACTION NEEDED</span>
+                    <code id="det-awb-code" class="awb-dark-pill mono-num">DLV000</code>
+                  </div>
+                  <h1 id="cust-order-heading" tabindex="-1">Pick a delivery slot or pay via UPI</h1>
+                  <p id="cust-issue-copy">Re-delivery is completely free once you confirm your time window.</p>
+                </div>
+                <span id="det-status-pill" class="hero-status-chip">Action Needed</span>
+              </div>
+
+              <!-- 4-Step Animated Swiggy/Zomato Stepper -->
+              <div id="cust-stepper" class="order-stepper" aria-label="Delivery milestone progress">
+                <div class="stepper-track" aria-hidden="true">
+                  <div id="cust-stepper-fill" class="stepper-fill" style="width: 34%"></div>
+                </div>
+                <ol class="stepper-nodes" role="list">
+                  <li class="step-node is-done" data-step-idx="1">
+                    <span class="step-dot" aria-hidden="true">✓</span>
+                    <span class="step-lbl">Attempted</span>
+                  </li>
+                  <li class="step-node is-current" data-step-idx="2">
+                    <span class="step-dot" aria-hidden="true">2</span>
+                    <span class="step-lbl">Care Active</span>
+                  </li>
+                  <li class="step-node" data-step-idx="3">
+                    <span class="step-dot" aria-hidden="true">3</span>
+                    <span class="step-lbl">Verified</span>
+                  </li>
+                  <li class="step-node" data-step-idx="4">
+                    <span class="step-dot" aria-hidden="true">4</span>
+                    <span id="step-4-lbl" class="step-lbl">Scheduled</span>
+                  </li>
+                </ol>
+              </div>
+
+              <!-- Photographic Courier & Order Strip -->
+              <div class="partner-strip">
+                <div class="partner-info">
+                  <img src="/static/images/delivery-journey.jpg" alt="Dellivery express courier on route"
+                    class="courier-thumb" width="76" height="52">
+                  <div class="partner-copy">
+                    <div class="partner-title-line">
+                      <span id="det-brand-chip" class="brand-chip-xs">bA</span>
+                      <strong id="det-item-title">Wireless Earbuds · boAt</strong>
+                    </div>
+                    <span id="det-partner-meta" class="muted-sm">Indiranagar Express Hub · Pay on Delivery (COD)</span>
+                    <div class="rider-pill-line">
+                      <span class="rider-badge">
+                        <strong id="det-rider-name">Vikram S.</strong> · <span id="det-rider-rating">4.9 ★</span>
+                      </span>
+                      <span id="det-rider-vehicle" class="muted-xs">EV Two-Wheeler · <span id="det-rider-phone" class="mono-num">+91 98XXXXXX42</span></span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="partner-actions">
+                  <span class="copy">
+                    <button type="button" id="cust-btn-copy-awb" class="btn btn-outline btn-sm copy-button"
+                      command="--copy" commandfor="det-awb-code" aria-label="Copy waybill number">Copy AWB</button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                  <button type="button" id="cust-btn-share-order" class="btn btn-outline btn-sm"
+                    title="Share live status link">Share</button>
+                  <button type="button" id="cust-btn-call-me" class="btn btn-outline btn-sm">
+                    <svg aria-hidden="true" viewBox="0 0 18 18" width="15" height="15" fill="none">
+                      <path
+                        d="M4.2 3.3h2.6l1.1 2.9-1.5 1.1a9.2 9.2 0 0 0 4.3 4.3l1.1-1.5 2.9 1.1v2.6a1.3 1.3 0 0 1-1.4 1.3A11.3 11.3 0 0 1 2.9 4.7a1.3 1.3 0 0 1 1.3-1.4z"
+                        stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                    </svg>
+                    Voice Help
+                  </button>
+                </div>
+              </div>
+            </article>
+
             <!-- CARD 2: BLINKIT / SWIGGY INSTANT UPI PAYMENT STRIP -->
             <article id="cust-pay-card" class="surface-card pay-card">
               <div id="cust-pay-unpaid" class="pay-flex">
                 <div class="pay-copy">
                   <div class="pay-badges-row">
-                    <span class="upi-tag">PAY ONLINE · UPI</span>
+                    <span class="upi-tag">BLINKIT-FAST UPI · ₹0 FEE</span>
                     <span class="pay-method-pills" aria-label="Supported UPI apps">
                       <span>GPay</span><span>PhonePe</span><span>Paytm</span><span>BHIM</span>
                     </span>
                   </div>
                   <h3>Pay <span id="pay-card-amt" class="mono-num">₹799</span> via UPI now</h3>
-                  <p>Skip searching for cash or change at your doorstep — instant confirmation.</p>
+                  <p>Skip cash hassle at your doorstep — instant confirmation synced directly with your rider.</p>
                 </div>
                 <div class="pay-cta-col">
                   <button type="button" id="cust-btn-open-upi" class="btn btn-green btn-lg">Pay ₹799 Now</button>
@@ -389,148 +368,284 @@
               </div>
             </article>
 
-            <!-- CARD 3: TACTILE DELIVERY SLOT PICKER (NO TABS!) -->
-            <article id="cust-slot-card" class="surface-card section-card">
-              <div class="card-head-row">
-                <div>
-                  <h2>Choose delivery date &amp; time slot</h2>
-                  <p class="muted-sm">Re-delivery is completely free. Deliveries run Monday to Saturday.</p>
-                </div>
-                <span id="cust-current-slot-chip" class="slot-badge">Pending slot</span>
-              </div>
-
-              <form id="cust-slot-form" class="slot-form-stack" method="POST">
-                <div id="cust-day-pills" class="day-pills-grid" role="radiogroup" aria-label="Preferred delivery day">
-                </div>
-
-                <fieldset class="time-window-fieldset">
-                  <legend class="visually-hidden">Choose time window</legend>
-                  <div class="slot-cards-grid">
-                    <label class="slot-choice-card">
-                      <input type="radio" name="slot" value="morning" checked>
-                      <span class="slot-title">☀️ Morning</span>
-                      <span class="slot-time">9:00 AM – 1:00 PM</span>
-                    </label>
-                    <label class="slot-choice-card">
-                      <input type="radio" name="slot" value="afternoon">
-                      <span class="slot-title">🌤️ Afternoon</span>
-                      <span class="slot-time">1:00 PM – 5:00 PM</span>
-                    </label>
-                    <label class="slot-choice-card">
-                      <input type="radio" name="slot" value="evening">
-                      <span class="slot-title">🌙 Evening</span>
-                      <span class="slot-time">5:00 PM – 9:00 PM</span>
-                    </label>
-                  </div>
-                </fieldset>
-
-                <button type="submit" id="cust-btn-reschedule" class="btn btn-primary btn-lg">Confirm Delivery
-                  Slot</button>
-              </form>
-            </article>
-
-            <!-- CARD 3B: BLINKIT-STYLE RIDER & GATE DELIVERY INSTRUCTIONS -->
-            <article id="cust-prefs-card" class="surface-card section-card">
-              <div class="card-head-row">
-                <div>
-                  <h2>Doorstep &amp; rider instructions</h2>
-                  <p class="muted-sm">Share how our rider should hand over your parcel safely.</p>
-                </div>
-                <span id="cust-prefs-saved-badge" class="slot-badge" hidden>Saved ✓</span>
-              </div>
-
-              <form id="cust-prefs-form" class="prefs-form-stack mt-sm">
-                <div class="prefs-toggles-grid">
-                  <label class="pref-chip">
-                    <input type="checkbox" id="pref-leave-gate" name="leave_at_gate">
-                    <span>🏢 Leave with Security / Gate</span>
-                  </label>
-                  <label class="pref-chip">
-                    <input type="checkbox" id="pref-call-first" name="call_before_arrival" checked>
-                    <span>📞 Call Before Arrival</span>
-                  </label>
-                  <label class="pref-chip">
-                    <input type="checkbox" id="pref-no-bell" name="no_doorbell">
-                    <span>🔕 No Doorbell (Quiet Drop)</span>
-                  </label>
-                  <label class="pref-chip">
-                    <input type="checkbox" id="pref-safe-otp" name="safe_drop_otp">
-                    <span>🔐 Safe-Drop PIN Handover</span>
-                  </label>
-                </div>
-
-                <div class="prefs-extra-grid">
-                  <div class="field">
-                    <label for="cust-pref-alt">Alternate receiver / guard (optional)</label>
-                    <input type="text" id="cust-pref-alt" maxlength="80" placeholder="e.g. Security Guard / Neighbour Flat 304">
-                  </div>
-                  <div class="field">
-                    <label for="cust-pref-note">Custom delivery note (optional)</label>
-                    <input type="text" id="cust-pref-note" maxlength="160" placeholder="e.g. Come fast pls / Ring Tower B intercom 302">
-                  </div>
-                </div>
-
-                <div class="prefs-submit-row">
-                  <span class="muted-sm">Synced immediately to your delivery rider &amp; support desk</span>
-                  <button type="submit" id="cust-btn-save-prefs" class="btn btn-dark">Save Instructions</button>
-                </div>
-              </form>
-            </article>
-
-            <!-- CARD 4: DELIVERING TO & SWIGGY BILL SUMMARY + RECEIPT -->
-            <article id="cust-bill-card" class="surface-card section-card">
+            <!-- CARD 3: DELIVERING TO & QUICK ACTION STRIP (ALWAYS REACHABLE) -->
+            <article class="surface-card address-bar-card">
               <div class="address-summary-row">
                 <div>
                   <span class="section-label">DELIVERING TO</span>
                   <strong id="det-addr-line">12 Indiranagar 100ft Rd, Bengaluru 560038</strong>
                 </div>
-                <button type="button" id="cust-btn-edit-addr" class="btn btn-outline btn-sm">Change</button>
-              </div>
-
-              <hr class="bill-divider">
-
-              <div class="bill-section">
-                <h3>Order Bill Summary</h3>
-                <dl class="bill-rows">
-                  <div class="bill-row">
-                    <dt id="bill-item-name">Wireless Earbuds</dt>
-                    <dd id="bill-item-amt" class="mono-num">₹799</dd>
-                  </div>
-                  <div class="bill-row">
-                    <dt>Re-delivery charges</dt>
-                    <dd class="bill-free">FREE</dd>
-                  </div>
-                  <div class="bill-row bill-total">
-                    <dt>Amount to pay at door</dt>
-                    <dd id="bill-due-amt" class="mono-num">₹799</dd>
-                  </div>
-                </dl>
-                <div id="cust-receipt-panel" class="receipt-strip" hidden>
-                  <div>
-                    <strong>Digital UPI Receipt</strong>
-                    <span id="cust-receipt-meta" class="muted-sm mono-num">TXN · Paid</span>
-                  </div>
-                  <button type="button" id="cust-btn-print-receipt" class="btn btn-outline btn-xs">Print Receipt</button>
+                <div class="addr-action-cluster">
+                  <button type="button" id="cust-btn-edit-addr" class="btn btn-outline btn-sm">Change Address</button>
+                  <button type="button" id="cust-btn-callback" class="btn btn-outline btn-sm">Request Callback</button>
+                  <button type="button" id="cust-btn-open-cancel" class="btn btn-ghost-danger btn-sm">Cancel Parcel</button>
                 </div>
-              </div>
-
-              <hr class="bill-divider">
-
-              <div class="updates-section">
-                <h3>Delivery Updates</h3>
-                <ul id="cust-milestones-list" class="milestones-list"></ul>
               </div>
             </article>
 
+            <!-- CARD 4: MODERN ACCESSIBLE TABBED CONSUMER DECK -->
+            <section class="cust-tabs-deck" aria-label="Parcel actions and summary">
+              <div id="cust-tablist" class="cust-tablist" focusgroup="tablist nomemory" aria-label="Customer order sections">
+                <button type="button" id="tab-btn-slots" role="tab" aria-selected="true"
+                  data-tab-panel="tab-panel-slots" focusgroupstart>🕒 Slot &amp; Rider Prefs</button>
+                <button type="button" id="tab-btn-bill" role="tab" aria-selected="false"
+                  data-tab-panel="tab-panel-bill">🧾 Items &amp; Bill</button>
+                <button type="button" id="tab-btn-help" role="tab" aria-selected="false"
+                  data-tab-panel="tab-panel-help">⭐ Timeline, Rating &amp; FAQ</button>
+              </div>
+
+              <!-- TAB 1: DELIVERY SLOTS + HANDOVER & HUB PICKUP -->
+              <div id="tab-panel-slots" role="tabpanel" aria-labelledby="tab-btn-slots">
+                <div class="tab-panel-stack">
+                  <article id="cust-slot-card" class="surface-card section-card">
+                    <div class="card-head-row">
+                      <div>
+                        <h2>Choose delivery date &amp; time slot</h2>
+                        <p class="muted-sm">Free re-delivery · Monday to Saturday working windows.</p>
+                      </div>
+                      <span id="cust-current-slot-chip" class="slot-badge">Pending slot</span>
+                    </div>
+
+                    <form id="cust-slot-form" class="slot-form-stack" method="POST">
+                      <div id="cust-day-pills" class="day-pills-grid" role="radiogroup" aria-label="Preferred delivery day"></div>
+
+                      <fieldset class="time-window-fieldset">
+                        <legend class="visually-hidden">Choose time window</legend>
+                        <div class="slot-cards-grid">
+                          <label class="slot-choice-card">
+                            <input type="radio" name="slot" value="morning" checked>
+                            <span class="slot-top-row"><span class="slot-title">☀️ Morning</span><span class="slot-tag is-fast">Earliest</span></span>
+                            <span class="slot-time">9:00 AM – 1:00 PM</span>
+                          </label>
+                          <label class="slot-choice-card">
+                            <input type="radio" name="slot" value="afternoon">
+                            <span class="slot-top-row"><span class="slot-title">🌤️ Afternoon</span><span class="slot-tag">Popular</span></span>
+                            <span class="slot-time">1:00 PM – 5:00 PM</span>
+                          </label>
+                          <label class="slot-choice-card">
+                            <input type="radio" name="slot" value="evening">
+                            <span class="slot-top-row"><span class="slot-title">🌙 Evening</span><span class="slot-tag">Quiet Drop</span></span>
+                            <span class="slot-time">5:00 PM – 9:00 PM</span>
+                          </label>
+                        </div>
+                      </fieldset>
+
+                      <button type="submit" id="cust-btn-reschedule" class="btn btn-primary btn-lg">Confirm Delivery Slot</button>
+                    </form>
+                  </article>
+
+                  <article id="cust-prefs-card" class="surface-card section-card">
+                    <div class="card-head-row">
+                      <div>
+                        <h2>Doorstep handover &amp; pickup preferences</h2>
+                        <p class="muted-sm">Choose doorstep drop, security guard, or nearest Smart Locker pickup.</p>
+                      </div>
+                      <span id="cust-prefs-saved-badge" class="slot-badge" hidden>Saved ✓</span>
+                    </div>
+
+                    <form id="cust-prefs-form" class="prefs-form-stack">
+                      <fieldset class="time-window-fieldset">
+                        <legend class="section-label">HANDOVER MODE</legend>
+                        <div class="drop-mode-grid">
+                          <label class="drop-mode-card">
+                            <input type="radio" name="drop_mode" value="doorstep" checked>
+                            <strong>🏠 Direct Doorstep</strong>
+                            <span>Hand parcel directly to you</span>
+                          </label>
+                          <label class="drop-mode-card">
+                            <input type="radio" name="drop_mode" value="security_gate">
+                            <strong>🏢 Security / Guard</strong>
+                            <span>Drop safely at society gate</span>
+                          </label>
+                          <label class="drop-mode-card">
+                            <input type="radio" name="drop_mode" value="hub_pickup">
+                            <strong>📦 Express Locker / Hub</strong>
+                            <span>Self-collect on your schedule</span>
+                          </label>
+                        </div>
+                      </fieldset>
+
+                      <div id="cust-pickup-hub-box" class="pickup-hub-box" hidden>
+                        <span class="section-label">SELECT NEARBY PICKUP POINT</span>
+                        <div id="cust-pickup-hubs-list" class="hub-choices-grid"></div>
+                      </div>
+
+                      <div class="prefs-toggles-grid">
+                        <label class="pref-chip">
+                          <input type="checkbox" id="pref-leave-gate" name="leave_at_gate">
+                          <span>🏢 Leave with Security / Gate</span>
+                        </label>
+                        <label class="pref-chip">
+                          <input type="checkbox" id="pref-call-first" name="call_before_arrival" checked>
+                          <span>📞 Call Before Arrival</span>
+                        </label>
+                        <label class="pref-chip">
+                          <input type="checkbox" id="pref-no-bell" name="no_doorbell">
+                          <span>🔕 No Doorbell (Quiet Drop)</span>
+                        </label>
+                        <label class="pref-chip">
+                          <input type="checkbox" id="pref-safe-otp" name="safe_drop_otp">
+                          <span>🔐 Require Happy Code PIN</span>
+                        </label>
+                      </div>
+
+                      <div class="prefs-extra-grid">
+                        <div class="field">
+                          <label for="cust-pref-alt">Alternate receiver / neighbour (optional)</label>
+                          <input type="text" id="cust-pref-alt" maxlength="80" placeholder="e.g. Security Guard / Neighbour Flat 304">
+                        </div>
+                        <div class="field">
+                          <label for="cust-pref-note">Custom delivery note (optional)</label>
+                          <input type="text" id="cust-pref-note" maxlength="160" placeholder="e.g. come fast pls / Ring Tower B intercom 302">
+                        </div>
+                      </div>
+
+                      <div class="prefs-submit-row">
+                        <span class="muted-sm">Synced immediately to your rider &amp; support desk</span>
+                        <button type="submit" id="cust-btn-save-prefs" class="btn btn-dark">Save Instructions</button>
+                      </div>
+                    </form>
+                  </article>
+                </div>
+              </div>
+
+              <!-- TAB 2: ITEMIZED PACKAGE + BILL & GST RECEIPT -->
+              <div id="tab-panel-bill" role="tabpanel" aria-labelledby="tab-btn-bill" hidden="until-found">
+                <div class="tab-panel-stack">
+                  <article id="cust-bill-card" class="surface-card section-card">
+                    <div class="card-head-row">
+                      <div>
+                        <h2>Package items &amp; invoice summary</h2>
+                        <p class="muted-sm">Verified seller items &amp; zero extra re-attempt fee guarantee.</p>
+                      </div>
+                      <button type="button" id="cust-btn-print-receipt" class="btn btn-outline btn-sm">Print / Save Invoice</button>
+                    </div>
+
+                    <ul id="cust-items-list" class="items-breakdown-list" role="list"></ul>
+
+                    <hr class="bill-divider">
+
+                    <div class="bill-section">
+                      <h3>Bill Summary</h3>
+                      <dl class="bill-rows">
+                        <div class="bill-row">
+                          <dt id="bill-item-name">Wireless Earbuds</dt>
+                          <dd id="bill-item-amt" class="mono-num">₹799</dd>
+                        </div>
+                        <div class="bill-row">
+                          <dt>Re-delivery charges</dt>
+                          <dd class="bill-free">FREE</dd>
+                        </div>
+                        <div class="bill-row bill-total">
+                          <dt>Amount to pay at doorstep</dt>
+                          <dd id="bill-due-amt" class="mono-num">₹799</dd>
+                        </div>
+                      </dl>
+                      <div id="cust-receipt-panel" class="receipt-strip" hidden>
+                        <div>
+                          <strong>Digital UPI Receipt</strong>
+                          <span id="cust-receipt-meta" class="muted-sm mono-num">TXN · Paid</span>
+                        </div>
+                        <span class="paid-tag">VERIFIED ✓</span>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+
+              <!-- TAB 3: TIMELINE, DELIVERY RATING & FAQ ACCORDION -->
+              <div id="tab-panel-help" role="tabpanel" aria-labelledby="tab-btn-help" hidden="until-found">
+                <div class="tab-panel-stack">
+                  <article class="surface-card section-card">
+                    <div class="updates-section">
+                      <h2>Live Shipment Timeline</h2>
+                      <ul id="cust-milestones-list" class="milestones-list"></ul>
+                    </div>
+
+                    <hr class="bill-divider">
+
+                    <form id="cust-feedback-form" class="feedback-card">
+                      <div class="card-head-row">
+                        <div>
+                          <h3>Rate your delivery care experience</h3>
+                          <p class="muted-sm">Takes 3 seconds — helps improve your neighborhood hub team.</p>
+                        </div>
+                        <span id="cust-fb-saved-badge" class="slot-badge" hidden>Rated ✓</span>
+                      </div>
+
+                      <div id="cust-star-row" class="star-rating-row" role="group" aria-label="Choose rating 1 to 5 stars">
+                        <button type="button" class="star-btn" data-stars="1" aria-pressed="false">★ 1</button>
+                        <button type="button" class="star-btn" data-stars="2" aria-pressed="false">★ 2</button>
+                        <button type="button" class="star-btn" data-stars="3" aria-pressed="false">★ 3</button>
+                        <button type="button" class="star-btn" data-stars="4" aria-pressed="false">★ 4</button>
+                        <button type="button" class="star-btn is-selected" data-stars="5" aria-pressed="true">★ 5</button>
+                      </div>
+
+                      <div class="fb-tags-row" role="group" aria-label="Feedback highlight tag">
+                        <button type="button" class="fb-tag-pill is-selected" data-fb-tag="Quick Reschedule" aria-pressed="true">Quick Reschedule</button>
+                        <button type="button" class="fb-tag-pill" data-fb-tag="Instant UPI" aria-pressed="false">Instant UPI</button>
+                        <button type="button" class="fb-tag-pill" data-fb-tag="Helpful Chat" aria-pressed="false">Helpful Chat</button>
+                        <button type="button" class="fb-tag-pill" data-fb-tag="Polite Rider" aria-pressed="false">Polite Rider</button>
+                      </div>
+
+                      <div class="fb-submit-row">
+                        <input type="text" id="cust-fb-comment" maxlength="200" placeholder="Optional feedback for your local delivery hub…">
+                        <button type="submit" id="cust-btn-submit-fb" class="btn btn-dark btn-sm">Submit Rating</button>
+                      </div>
+                    </form>
+
+                    <hr class="bill-divider">
+
+                    <section class="faq-accordion" aria-label="Delivery help questions">
+                      <h3>Common delivery questions</h3>
+                      <details>
+                        <summary>When will my rescheduled parcel arrive?</summary>
+                        <p>Re-attempts run Monday through Saturday between 9:00 AM and 9:00 PM in your chosen 4-hour window (Morning, Afternoon, or Evening). Re-delivery is always free (₹0).</p>
+                      </details>
+                      <details>
+                        <summary>Is switching Cash on Delivery to UPI instant and safe?</summary>
+                        <p>Yes. Completing UPI checkout generates an instant digital transaction reference (TXN ID) and updates your order so the rider collects ₹0 cash at your doorstep.</p>
+                      </details>
+                      <details>
+                        <summary>How do Happy Code PIN and Express Locker pickups work?</summary>
+                        <p>Share your 4-digit Happy Code PIN with the rider at handover, or choose Express Locker / Hub in the Slot &amp; Rider Prefs tab to collect from a neighborhood pickup point.</p>
+                      </details>
+                    </section>
+                  </article>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <!-- STICKY RIGHT ASSISTANT COLUMN: HAPPY CODE PIN + LIVE CARE CHAT -->
+          <aside class="stage-assistant" aria-label="Security PIN and Live Support">
+            <!-- DOORSTEP HAPPY CODE PIN CARD -->
+            <article id="cust-pin-card" class="surface-card happy-pin-card">
+              <div class="happy-pin-head">
+                <div>
+                  <span class="upi-tag">VERIFIED HANDOVER</span>
+                  <h2>Doorstep Happy Code</h2>
+                </div>
+                <div class="pin-copy-cluster">
+                  <strong id="det-safe-pin" class="happy-code-num mono-num">4829</strong>
+                  <span class="copy">
+                    <button type="button" id="cust-btn-copy-pin" class="btn btn-outline btn-xs copy-button"
+                      command="--copy" commandfor="det-safe-pin" aria-label="Copy 4-digit Happy Code PIN">Copy</button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                </div>
+              </div>
+              <p class="muted-xs">Share this 4-digit code with your delivery hero only after receiving your parcel.</p>
+            </article>
+
             <!-- CARD 5: LIVE DELIVERY SUPPORT CHAT & VOICE OPTIONS -->
-            <article id="cust-chat-card" class="surface-card section-card">
+            <article id="cust-chat-card" class="surface-card section-card chat-panel-card">
               <div class="card-head-row">
                 <div>
-                  <h2 id="cust-chat-title">Delivery Care Support</h2>
-                  <p class="muted-sm">Message us in English, Hinglish, हिन्दी, or தமிழ்</p>
+                  <h2 id="cust-chat-title">Delivery Care Chat</h2>
+                  <p class="muted-xs">Message us in English, Hinglish, हिन्दी, or தமிழ்</p>
                 </div>
-                <button type="button" id="cust-btn-open-cancel" class="btn btn-link-danger btn-sm">Cancel
-                  Parcel</button>
+                <span class="live-pill-sm">24×7 Care</span>
               </div>
 
               <!-- Voice IVR Audio Strip (visible after Call/Voice Help clicked or existing call) -->
@@ -541,58 +656,37 @@
                 </div>
                 <audio id="cust-voice-audio" class="voice-audio" controls preload="none"></audio>
                 <div class="voice-quick-row">
-                  <button type="button" class="btn btn-outline btn-xs cust-voice-choice" data-digit="1">1 · Next Working
-                    Day</button>
-                  <button type="button" class="btn btn-outline btn-xs cust-voice-choice" data-digit="2">2 · Pay via
-                    UPI</button>
-                  <button type="button" class="btn btn-outline btn-xs cust-voice-choice" data-digit="3">3 · Cancel
-                    Order</button>
+                  <button type="button" class="btn btn-outline btn-xs cust-voice-choice" data-digit="1">1 · Next Working Day</button>
+                  <button type="button" class="btn btn-outline btn-xs cust-voice-choice" data-digit="2">2 · Pay via UPI</button>
+                  <button type="button" class="btn btn-outline btn-xs cust-voice-choice" data-digit="3">3 · Cancel Order</button>
                 </div>
               </div>
 
               <div id="cust-chat-messages" class="chat-feed" aria-live="polite"></div>
 
               <div class="quick-replies-row" aria-label="Quick replies">
-                <button type="button" class="quick-reply-pill" data-msg="Deliver tomorrow morning please">Tomorrow
-                  morning works</button>
-                <button type="button" class="quick-reply-pill" data-msg="Parso shaam mein aa jao bhaiya">Evening
-                  delivery</button>
-                <button type="button" class="quick-reply-pill" data-msg="Please call when outside gate">Call at
-                  gate</button>
+                <button type="button" class="quick-reply-pill" data-msg="Deliver tomorrow morning please">Tomorrow morning</button>
+                <button type="button" class="quick-reply-pill" data-msg="Parso shaam mein aa jao bhaiya">Evening drop</button>
+                <button type="button" class="quick-reply-pill" data-msg="Please call when outside gate">Call at gate</button>
               </div>
 
               <form id="cust-chat-form" class="chat-composer">
                 <label for="cust-chat-input" class="visually-hidden">Type a message to delivery care</label>
                 <textarea id="cust-chat-input" rows="1"
-                  placeholder="Write to delivery support (e.g. Call when near, deliver Saturday)…"></textarea>
+                  placeholder="Write in English, Hinglish, हिन्दी, or தமிழ்…"></textarea>
                 <button type="submit" id="cust-chat-send" class="btn btn-primary">Send</button>
               </form>
             </article>
+          </aside>
+        </div>
+      </main>
+    </div>
 
-            <!-- CARD 6: DELIVERY HELP & FAQS ACCORDION -->
-            <section class="surface-card section-card faq-accordion" aria-labelledby="cust-faq-heading">
-              <h2 id="cust-faq-heading">Delivery Help &amp; Quick Answers</h2>
-              <details>
-                <summary>When will my rescheduled parcel arrive?</summary>
-                <p>Re-attempts run Monday through Saturday between 9:00 AM and 9:00 PM in your chosen 4-hour window (Morning, Afternoon, or Evening). Re-delivery is always free (₹0).</p>
-              </details>
-              <details>
-                <summary>Is switching Cash on Delivery to UPI instant and safe?</summary>
-                <p>Yes. Completing UPI checkout generates an instant digital transaction reference (TXN ID) and updates your order so the rider collects ₹0 cash at your doorstep.</p>
-              </details>
-              <details>
-                <summary>Can I change my address or cancel my parcel?</summary>
-                <p>Tap Change next to your address to verify a new 6-digit serviceable Indian pincode live, or tap Cancel Parcel to stop future attempts and return the shipment safely.</p>
-              </details>
-            </section>
-          </div>
-        </section>
-      </div>
-    </main>
     <!-- Compact Mobile Sticky Quick Action Bar (<= 768px) -->
     <div id="cust-mobile-bar" class="mobile-action-bar" hidden>
-      <a href="#cust-slot-card" id="mob-btn-slot" class="btn btn-outline btn-sm">Pick Slot</a>
+      <a href="#tab-btn-slots" id="mob-btn-slot" class="btn btn-outline btn-sm">Pick Slot</a>
       <button type="button" id="mob-btn-pay" class="btn btn-green btn-sm">Pay Now</button>
+      <a href="#cust-chat-card" id="mob-btn-chat" class="btn btn-dark btn-sm">Chat</a>
     </div>
   </div>
 
@@ -744,7 +838,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=7"></script>
+  <script type="module" src="/static/customer.js?v=9"></script>
 </body>
 
 </html>

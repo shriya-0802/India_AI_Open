@@ -284,4 +284,19 @@ def test_local_tms_sandbox_v1_endpoints_and_ui_fallback():
             assert r_poll.status_code == 200
             assert r_poll.json()["fetched"] >= 1
 
+            # 5. /api/tms/config saves/verifies a custom TMS key & updates /api/health
+            r_cfg = await client.post(
+                "/api/tms/config",
+                json={"tms_api_key": ui_key, "persist_to_env": False, "verify": True},
+            )
+            assert r_cfg.status_code == 200
+            cfg_data = r_cfg.json()
+            assert cfg_data["has_tms_api_key"] is True
+            assert cfg_data["verified"] is True
+            assert cfg_data["tms_mode"] == "local_sandbox"
+            assert ui_key[:8] in cfg_data["tms_key_masked"]
+            h = (await client.get("/api/health")).json()
+            assert h["has_tms_api_key"] is True
+            assert h["tms_key_masked"] == cfg_data["tms_key_masked"]
+
     asyncio.run(_run())

@@ -238,7 +238,7 @@ def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
                 assert r_paid.json()["order"]["payment_receipt"]["txn_id"] == r_paid.json()["txn_id"]
                 _ = realtime_q.get_nowait()
 
-                # Delivery instructions + language preference persistence
+                # Delivery instructions + hub pickup + language preference persistence
                 r_prefs = await client.post(
                     f"/api/customer/orders/{cid}/preferences",
                     json={
@@ -246,15 +246,40 @@ def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
                         "call_before_arrival": True,
                         "no_doorbell": True,
                         "safe_drop_otp": True,
+                        "drop_mode": "hub_pickup",
+                        "pickup_point": "Bengaluru Metro Smart Locker",
                         "alternate_contact": "Priya (Sister)",
                         "delivery_note": "Hand over to security guard at Gate 2",
                     },
                 )
                 assert r_prefs.status_code == 200
-                assert r_prefs.json()["order"]["preferences"]["leave_at_gate"] is True
-                assert r_prefs.json()["order"]["preferences"]["safe_drop_otp"] is True
-                assert "Priya" in r_prefs.json()["order"]["preferences"]["alternate_contact"]
-                assert "Gate 2" in r_prefs.json()["order"]["preferences"]["delivery_note"]
+                dto_prefs = r_prefs.json()["order"]
+                assert len(dto_prefs["safe_drop_pin"]) == 4
+                assert dto_prefs["courier_partner"]["name"]
+                assert len(dto_prefs["pickup_hubs"]) >= 2
+                assert dto_prefs["preferences"]["leave_at_gate"] is True
+                assert dto_prefs["preferences"]["safe_drop_otp"] is True
+                assert dto_prefs["preferences"]["drop_mode"] == "hub_pickup"
+                assert "Locker" in dto_prefs["preferences"]["pickup_point"]
+                assert "Priya" in dto_prefs["preferences"]["alternate_contact"]
+                assert "Gate 2" in dto_prefs["preferences"]["delivery_note"]
+                _ = realtime_q.get_nowait()
+
+                # Rating feedback & callback request persist cleanly
+                r_fb = await client.post(
+                    f"/api/customer/orders/{cid}/feedback",
+                    json={"rating": 5, "tag": "Quick Reschedule", "comment": "Super fast!"},
+                )
+                assert r_fb.status_code == 200
+                assert r_fb.json()["order"]["customer_feedback"]["rating"] == 5
+                _ = realtime_q.get_nowait()
+
+                r_cb = await client.post(
+                    f"/api/customer/orders/{cid}/callback",
+                    json={"reason": "Gate code confirmation"},
+                )
+                assert r_cb.status_code == 200
+                assert r_cb.json()["order"]["callback_requested"] is True
                 _ = realtime_q.get_nowait()
 
                 r_lang = await client.post(

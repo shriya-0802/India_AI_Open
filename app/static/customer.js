@@ -316,15 +316,17 @@ function renderOrderDetail(order) {
   // Location header
   document.getElementById("hdr-addr-text").textContent = order.address_display || "Update delivery address";
 
-  // Map Hero Status Banner
+  // Hero Status Banner & 4-Step Animated Stepper
   const statusBar = document.getElementById("cust-status-bar");
   statusBar.className = `map-status-banner is-${order.status_key}`;
   document.getElementById("cust-banner-kicker").textContent =
     order.status_key === "scheduled"
-      ? `CONFIRMED · WAYBILL ${order.awb}`
+      ? `CONFIRMED · ATTEMPT #${order.attempt_no || 1}`
       : order.status_key === "returned"
-        ? `CANCELLED · WAYBILL ${order.awb}`
+        ? `CANCELLED · ATTEMPT #${order.attempt_no || 1}`
         : `ATTEMPT #${order.attempt_no || 1} · ACTION NEEDED`;
+  const awbCodeEl = document.getElementById("det-awb-code");
+  if (awbCodeEl) awbCodeEl.textContent = order.awb;
 
   const headingEl = document.getElementById("cust-order-heading");
   const copyEl = document.getElementById("cust-issue-copy");
@@ -342,14 +344,42 @@ function renderOrderDetail(order) {
   }
   document.getElementById("det-status-pill").textContent = order.status_label;
 
-  // Map Labels & Brand Strip
-  document.getElementById("map-hub-pill").textContent = order.hub_label || "Express Hub";
-  document.getElementById("map-pin-pill").textContent = `${order.pincode || "IN"} · ${order.awb}`;
+  const stepVal = Math.max(1, Math.min(4, Number(order.progress_step || 2)));
+  const fillEl = document.getElementById("cust-stepper-fill");
+  if (fillEl) {
+    fillEl.style.width = stepVal >= 4 ? "100%" : stepVal === 3 ? "68%" : stepVal === 2 ? "36%" : "12%";
+  }
+  const step4Lbl = document.getElementById("step-4-lbl");
+  if (step4Lbl) step4Lbl.textContent = order.status_key === "returned" ? "Cancelled" : "Scheduled";
+  document.querySelectorAll("#cust-stepper .step-node").forEach((node) => {
+    const idx = Number(node.dataset.stepIdx || 0);
+    const done = idx < stepVal || (stepVal >= 4 && idx === 4);
+    const cur = idx === stepVal && stepVal < 4;
+    node.classList.toggle("is-done", done);
+    node.classList.toggle("is-current", cur);
+    const dotEl = node.querySelector(".step-dot");
+    if (dotEl) dotEl.textContent = done ? "✓" : String(idx);
+  });
+
+  // Courier Partner, Brand & Safe-Drop Happy Code PIN
   const chip = document.getElementById("det-brand-chip");
-  chip.textContent = getInitials(order.brand);
-  chip.style.background = order.brand_color || "#1c1c1c";
+  if (chip) {
+    chip.textContent = getInitials(order.brand);
+    chip.style.background = order.brand_color || "#1c1c1c";
+  }
   document.getElementById("det-item-title").textContent = `${order.item_title} · ${order.brand}`;
   document.getElementById("det-partner-meta").textContent = `${order.hub_label || "Local Hub"} · ${order.payment_status_label}`;
+
+  const rider = order.courier_partner || {};
+  const riderNameEl = document.getElementById("det-rider-name");
+  const riderRatingEl = document.getElementById("det-rider-rating");
+  const riderPhoneEl = document.getElementById("det-rider-phone");
+  if (riderNameEl) riderNameEl.textContent = rider.name || "Vikram S.";
+  if (riderRatingEl) riderRatingEl.textContent = `${rider.rating || "4.9"} ★`;
+  if (riderPhoneEl) riderPhoneEl.textContent = rider.masked_phone || "+91 98XXXXXX42";
+
+  const pinNumEl = document.getElementById("det-safe-pin");
+  if (pinNumEl) pinNumEl.textContent = order.safe_drop_pin || "4829";
 
   // Pay Online Card (Swiggy/Blinkit UPI strip)
   const payCard = document.getElementById("cust-pay-card");
@@ -436,8 +466,32 @@ function renderOrderDetail(order) {
     }
   }
 
-  // Delivery Address, Rider Preferences, Bill Summary & Receipt
+  // Delivery Address, Items, Rider Preferences, Bill Summary & Receipt
   document.getElementById("det-addr-line").textContent = order.address_display;
+  const cbBtn = document.getElementById("cust-btn-callback");
+  if (cbBtn) {
+    cbBtn.textContent = order.callback_requested ? "Callback Requested ✓" : "Request Callback";
+    cbBtn.disabled = isPausedOrReturned;
+  }
+
+  const itemsListEl = document.getElementById("cust-items-list");
+  if (itemsListEl) {
+    const items = order.items || [{ name: order.item_title, qty: 1 }];
+    itemsListEl.innerHTML = items
+      .map(
+        (it) => `
+        <li class="item-row">
+          <div>
+            <strong>${esc(it.name || order.item_title)}</strong>
+            <span class="muted-xs">${esc(order.brand)} · Waybill ${esc(order.awb)}</span>
+          </div>
+          <span class="item-qty-chip mono-num">Qty ${Number(it.qty || 1)}</span>
+        </li>
+      `
+      )
+      .join("");
+  }
+
   document.getElementById("bill-item-name").textContent = order.item_title;
   document.getElementById("bill-item-amt").textContent = `₹${amt}`;
   document.getElementById("bill-due-amt").textContent = order.is_paid ? "₹0 (Paid ✓)" : `₹${amt}`;
@@ -454,6 +508,12 @@ function renderOrderDetail(order) {
   }
 
   const prefs = order.preferences || {};
+  const dropMode = prefs.drop_mode || "doorstep";
+  document.querySelectorAll('#cust-prefs-form input[name="drop_mode"]').forEach((r) => {
+    r.checked = r.value === dropMode;
+  });
+  renderPickupHubChoices(order.pickup_hubs || [], prefs.pickup_point || "", dropMode === "hub_pickup");
+
   const gateEl = document.getElementById("pref-leave-gate");
   const callEl = document.getElementById("pref-call-first");
   const bellEl = document.getElementById("pref-no-bell");
@@ -471,10 +531,34 @@ function renderOrderDetail(order) {
   if (prefsBtn) prefsBtn.disabled = isPausedOrReturned;
   if (prefsSavedBadge) {
     const hasCustom = Boolean(
-      prefs.leave_at_gate || prefs.no_doorbell || prefs.safe_drop_otp || prefs.alternate_contact || prefs.delivery_note
+      prefs.leave_at_gate ||
+      prefs.no_doorbell ||
+      prefs.safe_drop_otp ||
+      dropMode !== "doorstep" ||
+      prefs.alternate_contact ||
+      prefs.delivery_note
     );
     prefsSavedBadge.hidden = !hasCustom;
   }
+
+  // Sync Delivery Rating Feedback Form
+  const fb = order.customer_feedback || null;
+  const fbSaved = document.getElementById("cust-fb-saved-badge");
+  if (fbSaved) fbSaved.hidden = !fb;
+  const activeStars = Number(fb?.rating || 5);
+  document.querySelectorAll("#cust-star-row .star-btn").forEach((btn) => {
+    const on = Number(btn.dataset.stars) === activeStars;
+    btn.classList.toggle("is-selected", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  const activeTag = fb?.tag || "Quick Reschedule";
+  document.querySelectorAll(".fb-tag-pill").forEach((btn) => {
+    const on = btn.dataset.fbTag === activeTag;
+    btn.classList.toggle("is-selected", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  const fbComment = document.getElementById("cust-fb-comment");
+  if (fbComment) fbComment.value = fb?.comment || "";
 
   document.querySelectorAll("#cust-lang-bar [data-cust-lang]").forEach((btn) => {
     const active = btn.dataset.custLang === (order.language || "en");
@@ -619,15 +703,85 @@ document.getElementById("cust-btn-send-paylink-chat")?.addEventListener("click",
   showToast("Payment link requested in live chat");
 });
 
-document.getElementById("cust-btn-copy-awb")?.addEventListener("click", async () => {
-  const o = state.selectedOrder;
-  if (!o?.awb) return;
+// Modern Web Guidance Copy Button (Invoker Commands + CommandEvent fallback, accessible role="status")
+const copyTimers = new WeakMap();
+let lastCopyAnnouncement = "";
+
+function reportCopyStatus(button, ok) {
+  const tip = button.nextElementSibling;
+  clearTimeout(copyTimers.get(button));
+  button.removeAttribute("data-copied");
+  button.removeAttribute("data-failed");
+  let msg = ok ? "Copied" : "Copy failed";
+  if (msg === lastCopyAnnouncement) msg += "\u00A0";
+  lastCopyAnnouncement = msg;
+  if (tip) tip.textContent = "";
+  void button.offsetWidth;
+  button.setAttribute(ok ? "data-copied" : "data-failed", "");
+  if (tip) tip.textContent = msg;
+  showToast(ok ? "Copied to clipboard" : "Could not access clipboard");
+  copyTimers.set(
+    button,
+    setTimeout(() => {
+      button.removeAttribute("data-copied");
+      button.removeAttribute("data-failed");
+      if (tip) tip.textContent = "";
+    }, 2000)
+  );
+}
+
+function legacyCopyText(text) {
+  const prevFocus = document.activeElement;
+  const field = Object.assign(document.createElement("textarea"), { value: text });
+  field.setAttribute("readonly", "");
+  field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+  document.body.append(field);
+  field.select();
   try {
-    await navigator.clipboard.writeText(o.awb);
-    showToast(`Copied waybill ${o.awb}`);
-  } catch {
-    showToast(`Waybill: ${o.awb}`);
+    return document.execCommand("copy");
+  } finally {
+    field.remove();
+    prevFocus?.focus({ preventScroll: true });
   }
+}
+
+async function performDeclaredCopy(button, target) {
+  if (!button || !target) return;
+  const text = target.matches("input, textarea") ? target.value : target.innerText.trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    reportCopyStatus(button, true);
+  } catch {
+    reportCopyStatus(button, Boolean(legacyCopyText(text)));
+  }
+}
+
+const handledCommandButtons = new WeakSet();
+if ("CommandEvent" in window) {
+  document.addEventListener(
+    "command",
+    (ev) => {
+      if (ev.command?.startsWith("--copy") && ev.source) {
+        handledCommandButtons.add(ev.source);
+        performDeclaredCopy(ev.source, ev.target);
+      }
+    },
+    true
+  );
+}
+document.addEventListener("click", (ev) => {
+  if (ev.defaultPrevented) return;
+  const btn = ev.target.closest('button[command^="--copy"]');
+  if (!btn) return;
+  setTimeout(() => {
+    if (handledCommandButtons.has(btn)) {
+      handledCommandButtons.delete(btn);
+      return;
+    }
+    const target = document.getElementById(btn.getAttribute("commandfor"));
+    if (target) performDeclaredCopy(btn, target);
+  }, 0);
 });
 
 document.getElementById("cust-btn-share-order")?.addEventListener("click", async () => {
@@ -1030,14 +1184,172 @@ async function resumeSelectedParcel() {
 
 document.getElementById("cust-btn-resume")?.addEventListener("click", resumeSelectedParcel);
 
+document.getElementById("mob-btn-slot")?.addEventListener("click", () => {
+  activateConsumerTab("tab-btn-slots");
+});
+
 document.getElementById("mob-btn-pay")?.addEventListener("click", () => {
   const mode = document.getElementById("mob-btn-pay")?.dataset.mode || "pay";
   if (mode === "resume") {
     resumeSelectedParcel();
   } else if (mode === "receipt") {
+    activateConsumerTab("tab-btn-bill");
     document.getElementById("cust-bill-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   } else {
     openUpiCheckout();
+  }
+});
+
+// Accessible Consumer Tabbed Deck (WAI-ARIA + hidden="until-found" + beforematch)
+function activateConsumerTab(tabId, { focusTab = false } = {}) {
+  const list = document.getElementById("cust-tablist");
+  if (!list) return;
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const selected = document.getElementById(tabId);
+  if (!selected) return;
+
+  for (const tab of tabs) {
+    const isSel = tab === selected;
+    tab.setAttribute("aria-selected", String(isSel));
+    tab.toggleAttribute("focusgroupstart", isSel);
+    const panel = document.getElementById(tab.dataset.tabPanel);
+    if (panel) {
+      if (isSel) {
+        panel.removeAttribute("hidden");
+      } else {
+        panel.setAttribute("hidden", "until-found");
+      }
+    }
+  }
+  selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (focusTab) selected.focus();
+}
+
+(() => {
+  const list = document.getElementById("cust-tablist");
+  if (!list) return;
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  tabs.forEach((tab, idx) => {
+    tab.addEventListener("click", () => activateConsumerTab(tab.id));
+    tab.addEventListener("keydown", (ev) => {
+      let nextIdx = idx;
+      if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (ev.key === "Home") nextIdx = 0;
+      else if (ev.key === "End") nextIdx = tabs.length - 1;
+      else return;
+      ev.preventDefault();
+      activateConsumerTab(tabs[nextIdx].id, { focusTab: true });
+    });
+    const panel = document.getElementById(tab.dataset.tabPanel);
+    panel?.addEventListener("beforematch", () => activateConsumerTab(tab.id));
+  });
+})();
+
+function renderPickupHubChoices(hubs, selectedPoint, showBox) {
+  const box = document.getElementById("cust-pickup-hub-box");
+  const mount = document.getElementById("cust-pickup-hubs-list");
+  if (!box || !mount) return;
+  box.hidden = !showBox;
+  if (!hubs.length) {
+    mount.innerHTML = "";
+    return;
+  }
+  mount.innerHTML = hubs
+    .map((h, i) => {
+      const checked = selectedPoint ? selectedPoint === h.name : i === 0;
+      return `
+        <label class="hub-choice-item">
+          <input type="radio" name="pickup_point" value="${esc(h.name)}" ${checked ? "checked" : ""}>
+          <div>
+            <strong>${esc(h.name)}</strong>
+            <span class="muted-xs">${esc(h.distance)}</span>
+          </div>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+document.querySelectorAll('#cust-prefs-form input[name="drop_mode"]').forEach((radio) => {
+  radio.addEventListener("change", () => {
+    const show = radio.value === "hub_pickup" && radio.checked;
+    const box = document.getElementById("cust-pickup-hub-box");
+    if (box) box.hidden = !show;
+    if (radio.value === "security_gate" && radio.checked) {
+      const gate = document.getElementById("pref-leave-gate");
+      if (gate) gate.checked = true;
+    }
+  });
+});
+
+document.getElementById("cust-btn-callback")?.addEventListener("click", async (e) => {
+  if (!state.selectedId) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/callback`, {
+      method: "POST",
+      body: JSON.stringify({ reason: "Shopper requested callback from portal" }),
+    });
+    upsertOrderInState(res.order);
+    showToast("Priority callback requested — hub specialist notified");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    const o = state.selectedOrder;
+    btn.disabled = Boolean(o?.opted_out || o?.status_key === "returned");
+  }
+});
+
+document.querySelectorAll("#cust-star-row .star-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#cust-star-row .star-btn").forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle("is-selected", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  });
+});
+
+document.querySelectorAll(".fb-tag-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".fb-tag-pill").forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle("is-selected", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  });
+});
+
+document.getElementById("cust-feedback-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const btn = document.getElementById("cust-btn-submit-fb");
+  const prevTxt = btn?.textContent || "Submit Rating";
+  const stars = Number(document.querySelector("#cust-star-row .star-btn.is-selected")?.dataset.stars || 5);
+  const tag = document.querySelector(".fb-tag-pill.is-selected")?.dataset.fbTag || "";
+  const comment = document.getElementById("cust-fb-comment")?.value.trim() || "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Submitting…";
+  }
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/feedback`, {
+      method: "POST",
+      body: JSON.stringify({ rating: stars, tag, comment }),
+    });
+    upsertOrderInState(res.order);
+    showToast(`Thank you for your ${stars}★ rating!`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevTxt;
+    }
   }
 });
 
@@ -1046,6 +1358,8 @@ document.getElementById("cust-prefs-form")?.addEventListener("submit", async (e)
   if (!state.selectedId) return;
   const btn = document.getElementById("cust-btn-save-prefs");
   const prevTxt = btn?.textContent || "Save Instructions";
+  const dropMode = document.querySelector('#cust-prefs-form input[name="drop_mode"]:checked')?.value || "doorstep";
+  const pickupPoint = document.querySelector('#cust-pickup-hubs-list input[name="pickup_point"]:checked')?.value || "";
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Saving…";
@@ -1059,6 +1373,8 @@ document.getElementById("cust-prefs-form")?.addEventListener("submit", async (e)
         call_before_arrival: Boolean(document.getElementById("pref-call-first")?.checked),
         no_doorbell: Boolean(document.getElementById("pref-no-bell")?.checked),
         safe_drop_otp: Boolean(document.getElementById("pref-safe-otp")?.checked),
+        drop_mode: dropMode,
+        pickup_point: pickupPoint,
         alternate_contact: document.getElementById("cust-pref-alt")?.value.trim() || "",
         delivery_note: document.getElementById("cust-pref-note")?.value.trim() || "",
       }),

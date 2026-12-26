@@ -106,6 +106,13 @@ class SandboxTenantRequest(BaseModel):
     name: str = Field(default="dellivery-ops-console", min_length=2)
 
 
+class TMSConfigRequest(BaseModel):
+    tms_api_key: str = Field(..., min_length=4, max_length=256)
+    tms_base_url: str | None = Field(default=None, max_length=256)
+    persist_to_env: bool = True
+    verify: bool = True
+
+
 class SandboxNDRRequest(BaseModel):
     reason_code: str = "CUSTOMER_NOT_REACHABLE"
     language: str | None = "en"
@@ -153,8 +160,20 @@ class CustomerPreferencesRequest(BaseModel):
     call_before_arrival: bool = True
     no_doorbell: bool = False
     safe_drop_otp: bool = False
+    drop_mode: str = Field(default="doorstep", pattern="^(doorstep|security_gate|hub_pickup)$")
+    pickup_point: str = Field(default="", max_length=120)
     alternate_contact: str = Field(default="", max_length=80)
     delivery_note: str = Field(default="", max_length=160)
+
+
+class CustomerFeedbackRequest(BaseModel):
+    rating: int = Field(..., ge=1, le=5)
+    tag: str = Field(default="", max_length=60)
+    comment: str = Field(default="", max_length=240)
+
+
+class CustomerCallbackRequest(BaseModel):
+    reason: str = Field(default="Need help with delivery slot or address", max_length=140)
 
 
 class CustomerLanguageRequest(BaseModel):
@@ -397,6 +416,57 @@ def _format_customer_date_label(date_str: str | None) -> str:
         return date_str
 
 
+_PIN_PREFIX_DIRECTORY: dict[str, tuple[str, str]] = {
+    "110": ("New Delhi", "Okhla Express Hub"),
+    "122": ("Gurugram", "CyberHub Express"),
+    "201": ("Noida", "Sector 62 Hub"),
+    "226": ("Lucknow", "Gomti Nagar Hub"),
+    "302": ("Jaipur", "MI Road Hub"),
+    "380": ("Ahmedabad", "SG Highway Hub"),
+    "400": ("Mumbai", "Andheri West Hub"),
+    "411": ("Pune", "Koregaon Park Hub"),
+    "500": ("Hyderabad", "Hitec City Hub"),
+    "560": ("Bengaluru", "Indiranagar Express Hub"),
+    "600": ("Chennai", "T Nagar Express Hub"),
+    "700": ("Kolkata", "Salt Lake Hub"),
+}
+
+_HERO_RIDERS: tuple[tuple[str, str], ...] = (
+    ("Vikram S.", "4.9"),
+    ("Karthik R.", "4.8"),
+    ("Sandeep M.", "4.9"),
+    ("Arjun K.", "4.9"),
+)
+
+
+def _derive_courier_and_pin(awb: str, city: str) -> tuple[str, dict[str, str], list[dict[str, str]]]:
+    digest = hashlib.sha256((awb or "DLV").encode("utf-8")).hexdigest()
+    pin = str(int(digest[:8], 16) % 9000 + 1000)
+    rider_name, rider_rating = _HERO_RIDERS[int(digest[8:12], 16) % len(_HERO_RIDERS)]
+    clean_city = city or "Local"
+    rider = {
+        "name": rider_name,
+        "rating": rider_rating,
+        "deliveries": "1,420+ verified drops",
+        "vehicle": "EV Two-Wheeler · Express",
+        "hub": f"{clean_city} Express Hub",
+        "masked_phone": f"+91 98XXXXXX{int(digest[12:14], 16) % 90 + 10}",
+    }
+    hubs = [
+        {
+            "id": "metro_locker",
+            "name": f"{clean_city} Metro Smart Locker",
+            "distance": "450 m away · Open till 10 PM",
+        },
+        {
+            "id": "kirana_drop",
+            "name": f"{clean_city} Express Kirana Point",
+            "distance": "700 m away · Zero hold fee",
+        },
+    ]
+    return pin, rider, hubs
+
+
 def _to_customer_parcel_dto(
     conv: dict[str, Any],
     messages: list[dict[str, Any]],
@@ -516,9 +586,15 @@ def _to_customer_parcel_dto(
         "call_before_arrival": bool(raw_prefs.get("call_before_arrival", True)),
         "no_doorbell": bool(raw_prefs.get("no_doorbell", False)),
         "safe_drop_otp": bool(raw_prefs.get("safe_drop_otp", False)),
+        "drop_mode": str(raw_prefs.get("drop_mode") or "doorstep"),
+        "pickup_point": str(raw_prefs.get("pickup_point") or ""),
         "alternate_contact": str(raw_prefs.get("alternate_contact") or ""),
         "delivery_note": str(raw_prefs.get("delivery_note") or ""),
     }
+    safe_drop_pin, courier_partner, pickup_hubs = _derive_courier_and_pin(conv["awb"], city)
+    raw_fb = draft.get("customer_feedback")
+    customer_feedback = dict(raw_fb) if isinstance(raw_fb, dict) else None
+    callback_requested = bool(draft.get("callback_requested", False) or conv.get("handed_to_ops", False))
     receipt = None
     if is_paid:
         saved_receipt = draft.get("payment_receipt") or {}
@@ -562,6 +638,11 @@ def _to_customer_parcel_dto(
         "language": conv.get("language") or "en",
         "supported_languages": list(brand_cfg.get("languages") or ["en", "hinglish", "hi", "ta"]),
         "preferences": preferences,
+        "safe_drop_pin": safe_drop_pin,
+        "courier_partner": courier_partner,
+        "pickup_hubs": pickup_hubs,
+        "customer_feedback": customer_feedback,
+        "callback_requested": callback_requested,
         "opted_out": bool(conv.get("opted_out")),
         "scheduled_summary": scheduled_summary,
         "working_dates": _next_working_dates(today, count=5),
@@ -673,6 +754,41 @@ def _compute_metrics(db: Database, settings: Settings) -> dict[str, Any]:
     }
 
 
+def _mask_tms_key(key: str | None) -> str:
+    """Return a masked preview of a TMS API key for safe status display."""
+    val = (key or "").strip()
+    if not val:
+        return ""
+    if len(val) <= 10:
+        return f"{val[:2]}***{val[-2:]}" if len(val) > 4 else "***"
+    return f"{val[:8]}…{val[-4:]}"
+
+
+def _persist_env_setting(key: str, value: str, env_path: Path = Path(".env")) -> bool:
+    """Safely update or append KEY=VALUE inside .env without altering unrelated entries."""
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    except OSError:
+        return False
+    prefix = f"{key}="
+    new_line = f"{key}={value}"
+    replaced = False
+    out: list[str] = []
+    for ln in lines:
+        if ln.startswith(prefix):
+            out.append(new_line)
+            replaced = True
+        else:
+            out.append(ln)
+    if not replaced:
+        out.append(new_line)
+    try:
+        env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -713,6 +829,12 @@ def create_app(
             rate_limiter=rate_limiter,
             http_client=client._external_client,
         )
+
+    def _resolve_conv_tms_key(conv: dict[str, Any]) -> str:
+        """Keep synthetic local://pilot conversations isolated from external TMS write-backs."""
+        if conv.get("tms_base_url") == "local://pilot":
+            return ""
+        return (conv.get("tms_api_key") or state["active_tms_key"] or "").strip()
 
     llm_client = PIISafeLLMClient(cfg)
     realtime = RealtimeHub()
@@ -842,6 +964,12 @@ def create_app(
             "tms_base_url": client.base_url,
             "eval_hooks_enabled": cfg.enable_eval_hooks,
             "has_tms_api_key": bool(state["active_tms_key"]),
+            "tms_key_masked": _mask_tms_key(state["active_tms_key"]),
+            "tms_mode": (
+                "local_sandbox"
+                if local_tms.is_local_key(state["active_tms_key"])
+                else ("live_sandbox" if state["active_tms_key"] else "unconfigured")
+            ),
             "llm_provider": ai_stat["provider"],
             "llm_enabled": ai_stat["enabled"],
             "llm_model": ai_stat["model"] if ai_stat["enabled"] else None,
@@ -1013,7 +1141,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Conversation not found")
 
         tms_shipment: dict[str, Any] | None = None
-        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        api_key = _resolve_conv_tms_key(conv)
         if sync_tms and api_key:
             try:
                 c_for_req = orchestrator._client_for(api_key, conv.get("tms_base_url"))
@@ -1049,6 +1177,7 @@ def create_app(
             res = await orchestrator.process_customer_message(
                 conversation_id=conversation_id,
                 text=payload.text,
+                allow_tms_fallback=True,
             )
         except TMSError as exc:
             raise HTTPException(status_code=502, detail=f"TMS sync error: {exc}") from exc
@@ -1156,23 +1285,33 @@ def create_app(
     async def _check_pincode_serviceable(pincode: str, api_key: str | None = None) -> dict[str, Any]:
         key = (api_key or state["active_tms_key"] or "").strip()
         clean = pincode.strip()
+        city_info = _PIN_PREFIX_DIRECTORY.get(clean[:3], ("Metro City", "Regional Express Hub"))
+
+        def _enrich(res_dict: dict[str, Any]) -> dict[str, Any]:
+            if res_dict.get("serviceable"):
+                res_dict.setdefault("city", city_info[0])
+                res_dict.setdefault("hub", city_info[1])
+            return res_dict
+
         if key:
             try:
                 pin_client = _resolve_tms_client(key)
                 res = await pin_client.check_pincode(clean, api_key=key)
                 res["source"] = "local_tms_sandbox" if local_tms.is_local_key(key) else "tms_sandbox"
-                return res
+                return _enrich(res)
             except TMSError as exc:
                 logger.warning("TMS pincode lookup failed (%s), falling back to format check", exc)
 
         valid = clean.isdigit() and len(clean) == 6
         serviceable = valid and not clean.startswith("000") and clean != "999999"
-        return {
-            "pincode": clean,
-            "valid": valid,
-            "serviceable": serviceable,
-            "source": "local_format_validator",
-        }
+        return _enrich(
+            {
+                "pincode": clean,
+                "valid": valid,
+                "serviceable": serviceable,
+                "source": "local_format_validator",
+            }
+        )
 
     async def _apply_resolution_action(
         conv: dict[str, Any],
@@ -1192,7 +1331,7 @@ def create_app(
                     detail=f"This option is not enabled for {conv['brand']} shipments.",
                 )
 
-        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        api_key = _resolve_conv_tms_key(conv)
         req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
         awb = conv["awb"]
         action = payload.action
@@ -1537,7 +1676,7 @@ def create_app(
         if digits not in ("1", "2", "3"):
             raise HTTPException(status_code=422, detail="DTMF digit must be '1', '2', or '3'")
 
-        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        api_key = _resolve_conv_tms_key(conv)
         req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
         awb = conv["awb"]
         now = now_utc_iso()
@@ -1709,8 +1848,8 @@ def create_app(
                 continue
             started = await orchestrator.start_conversation_from_ndr(
                 ndr=row,
-                tms_api_key=state["active_tms_key"] or "",
-                tms_base_url=client.base_url,
+                tms_api_key="",  # Synthetic pilot dataset entries live in local SQLite, not remote TMS tenants
+                tms_base_url="local://pilot",
                 dedupe_by_ndr=True,
             )
             pilot_convs.append(started["conversation"])
@@ -1841,7 +1980,71 @@ def create_app(
         if data.get("api_key"):
             state["active_tms_key"] = data["api_key"]
             client.api_key = data["api_key"]
+            cfg.tms_api_key = data["api_key"]
         return data
+
+    @api.post("/api/tms/config")
+    async def configure_tms(request: Request, payload: TMSConfigRequest):
+        _reject_customer_session(request)
+        new_key = payload.tms_api_key.strip()
+        if len(new_key) < 4:
+            raise HTTPException(status_code=422, detail="TMS API key must be at least 4 characters")
+
+        clean_base = payload.tms_base_url.strip().rstrip("/") if payload.tms_base_url else None
+        if clean_base:
+            if not (clean_base.startswith("https://") or clean_base.startswith("http://")):
+                raise HTTPException(status_code=422, detail="TMS base URL must start with http:// or https://")
+            client.base_url = clean_base
+            cfg.tms_base_url = clean_base
+
+        state["active_tms_key"] = new_key
+        client.api_key = new_key
+        cfg.tms_api_key = new_key
+
+        persisted_env = False
+        if payload.persist_to_env and tms_client is None and not local_tms.is_local_key(new_key):
+            persisted_env = _persist_env_setting("TMS_API_KEY", new_key)
+            if clean_base:
+                _persist_env_setting("TMS_BASE_URL", clean_base)
+            get_settings.cache_clear()
+
+        verified = False
+        total_ndrs: int | None = None
+        verify_error: str | None = None
+        if payload.verify:
+            try:
+                if client._external_client is None and not local_tms.is_local_key(new_key):
+                    verify_client = TMSClient(
+                        base_url=client.base_url,
+                        api_key=new_key,
+                        rate_limiter=rate_limiter,
+                        max_retries=2,
+                        base_backoff=0.1,
+                        timeout_seconds=4.0,
+                    )
+                else:
+                    verify_client = _resolve_tms_client(new_key, client.base_url)
+                res = await verify_client.list_ndrs(status="open", page=1, per_page=1, api_key=new_key)
+                verified = True
+                total_ndrs = int(res.get("total", len(res.get("data", []))))
+            except TMSError as exc:
+                verify_error = str(exc)
+
+        realtime.broadcast("metrics_updated", {"action": "tms_config"})
+        return {
+            "has_tms_api_key": True,
+            "tms_base_url": client.base_url,
+            "tms_key_masked": _mask_tms_key(new_key),
+            "tms_mode": (
+                "local_sandbox"
+                if local_tms.is_local_key(new_key)
+                else "live_sandbox"
+            ),
+            "verified": verified,
+            "total_ndrs": total_ndrs,
+            "verify_error": verify_error,
+            "persisted_env": persisted_env,
+        }
 
     @api.post("/api/tms/sandbox-ndr")
     async def create_live_sandbox_ndr(payload: SandboxNDRRequest):
@@ -2070,7 +2273,7 @@ def create_app(
         app_label = app_labels.get(app_id, "UPI")
         awb = conv["awb"]
         cid = conv["id"]
-        api_key = conv.get("tms_api_key") or state["active_tms_key"]
+        api_key = _resolve_conv_tms_key(conv)
         req_client = orchestrator._client_for(api_key, conv.get("tms_base_url"))
         if api_key and conv.get("payment_mode") != "PREPAID":
             await _run_tms_write_safely(
@@ -2237,7 +2440,11 @@ def create_app(
         user = _require_session_user(request)
         _verify_customer_access(user, conversation_id)
         try:
-            await orchestrator.process_customer_message(conversation_id=conversation_id, text=payload.text)
+            await orchestrator.process_customer_message(
+                conversation_id=conversation_id,
+                text=payload.text,
+                allow_tms_fallback=True,
+            )
         except TMSError as exc:
             raise HTTPException(status_code=502, detail="Could not sync delivery update; please try again.") from exc
         refreshed = db.get_conversation(conversation_id)
@@ -2291,11 +2498,14 @@ def create_app(
         draft = dict(conv.get("draft") or {})
         clean_note = payload.delivery_note.strip()
         clean_alt = payload.alternate_contact.strip()
+        clean_hub = payload.pickup_point.strip()
         prefs = {
             "leave_at_gate": payload.leave_at_gate,
             "call_before_arrival": payload.call_before_arrival,
             "no_doorbell": payload.no_doorbell,
             "safe_drop_otp": payload.safe_drop_otp,
+            "drop_mode": payload.drop_mode,
+            "pickup_point": clean_hub if payload.drop_mode == "hub_pickup" else "",
             "alternate_contact": clean_alt,
             "delivery_note": clean_note,
         }
@@ -2303,7 +2513,9 @@ def create_app(
         updated = db.update_conversation(conversation_id, draft=draft) or conv
 
         labels = []
-        if payload.leave_at_gate:
+        if payload.drop_mode == "hub_pickup":
+            labels.append(f"Hub pickup ({clean_hub or 'Nearest Express Hub'})")
+        elif payload.drop_mode == "security_gate" or payload.leave_at_gate:
             labels.append("Leave with security/gate")
         if payload.call_before_arrival:
             labels.append("Call before arrival")
@@ -2365,6 +2577,67 @@ def create_app(
             "conversation_updated",
             {"conversation_id": conversation_id, "awb": conv["awb"], "action": "language_updated"},
         )
+        return {"order": _build_customer_dto(refreshed)}
+
+    @api.post("/api/customer/orders/{conversation_id}/feedback")
+    async def customer_submit_feedback(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerFeedbackRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        draft = dict(conv.get("draft") or {})
+        feedback = {
+            "rating": payload.rating,
+            "tag": payload.tag.strip(),
+            "comment": payload.comment.strip(),
+            "submitted_at": now_utc_iso(),
+        }
+        draft["customer_feedback"] = feedback
+        updated = db.update_conversation(conversation_id, draft=draft) or conv
+        detail = f"{payload.rating}★" + (f" ({feedback['tag']})" if feedback["tag"] else "")
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="CUSTOMER_RATING",
+            detail=detail,
+        )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "feedback_submitted"})
+        return {"order": _build_customer_dto(updated)}
+
+    @api.post("/api/customer/orders/{conversation_id}/callback")
+    async def customer_request_callback(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerCallbackRequest | None = None,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        reason = (payload.reason if payload else "Requested priority ops callback").strip()
+        draft = dict(conv.get("draft") or {})
+        draft["callback_requested"] = True
+        updated = db.update_conversation(conversation_id, handed_to_ops=True, draft=draft) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="CALLBACK_REQUESTED",
+            detail=mask_pii(reason),
+        )
+        lang = conv.get("language") or "en"
+        ack = {
+            "hi": f"कॉलबैक अनुरोध प्राप्त हुआ ({conv['awb']})। हमारे डिलीवरी विशेषज्ञ 5–10 मिनट में आपसे संपर्क करेंगे।",
+            "hinglish": f"Callback request mil gayi hai ({conv['awb']}). Hamare delivery specialist 5–10 min mein aapse call par baat karenge.",
+            "ta": f"அழைப்பு கோரிக்கை பெறப்பட்டது ({conv['awb']}). எங்கள் டெலிவரி நிபுணர் 5–10 நிமிடங்களில் உங்களைத் தொடர்பு கொள்வார்.",
+        }.get(
+            lang,
+            f"Priority callback scheduled for {conv['awb']}. A delivery specialist from our hub will call you shortly.",
+        )
+        db.add_message(conversation_id, "agent", ack, language=lang)
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "callback_requested"})
         return {"order": _build_customer_dto(refreshed)}
 
     @api.post("/api/customer/orders/{conversation_id}/resume")

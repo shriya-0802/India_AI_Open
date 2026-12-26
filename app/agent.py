@@ -225,6 +225,7 @@ class ConversationOrchestrator:
         *,
         conversation_id: str,
         text: str,
+        allow_tms_fallback: bool = False,
     ) -> dict[str, Any]:
         """Process one incoming customer message synchronously, including any TMS write-backs."""
         conv = self.db.get_conversation(conversation_id)
@@ -272,7 +273,8 @@ class ConversationOrchestrator:
             current_language=conv["language"],
         )
         lang = parsed.language or conv["language"] or "en"
-        api_key = conv.get("tms_api_key") or self.settings.tms_api_key
+        is_local_pilot = conv.get("tms_base_url") == "local://pilot"
+        api_key = "" if is_local_pilot else (conv.get("tms_api_key") or self.settings.tms_api_key)
         client = self._client_for(api_key, conv.get("tms_base_url"))
 
         # Optional PII-masked LLM fallback for novel / ambiguous phrasing
@@ -316,13 +318,22 @@ class ConversationOrchestrator:
         replies: list[str] = []
 
         if parsed.intent == "opt_out":
-            replies.append(await self._handle_opt_out(conv, client, api_key, lang))
+            replies.append(await self._handle_opt_out(conv, client, api_key, lang, allow_tms_fallback=allow_tms_fallback))
         elif parsed.intent == "abuse":
             replies.append(self._handle_abuse(conv, lang))
         elif parsed.intent == "discount_refund":
             replies.append(self._handle_discount_refund(conv, lang, brand_cfg))
         elif parsed.intent == "confirm" and draft.get("pending_confirmation"):
-            replies.append(await self._execute_confirmed_action(conv, draft["pending_confirmation"], client, api_key, lang))
+            replies.append(
+                await self._execute_confirmed_action(
+                    conv,
+                    draft["pending_confirmation"],
+                    client,
+                    api_key,
+                    lang,
+                    allow_tms_fallback=allow_tms_fallback,
+                )
+            )
         elif parsed.intent == "deny" and draft.get("pending_confirmation"):
             draft.pop("pending_confirmation", None)
             self.db.update_conversation(conversation_id, language=lang, status="open", draft=draft)
@@ -330,7 +341,18 @@ class ConversationOrchestrator:
         elif parsed.intent == "reattempt":
             replies.append(self._handle_reattempt_turn(conv, parsed, draft, brand_cfg, today_ist, lang))
         elif parsed.intent == "address_update":
-            replies.append(await self._handle_address_turn(conv, parsed, draft, brand_cfg, client, api_key, lang))
+            replies.append(
+                await self._handle_address_turn(
+                    conv,
+                    parsed,
+                    draft,
+                    brand_cfg,
+                    client,
+                    api_key,
+                    lang,
+                    allow_tms_fallback=allow_tms_fallback,
+                )
+            )
         elif parsed.intent == "prepaid":
             replies.append(self._handle_prepaid_turn(conv, draft, brand_cfg, lang))
         elif parsed.intent == "rto":
@@ -369,21 +391,54 @@ class ConversationOrchestrator:
     def _has_live_tms(client: TMSClient, api_key: str | None) -> bool:
         return bool((api_key or "").strip() or client._external_client is not None)
 
+    async def _safe_tms_write(
+        self,
+        conv: dict[str, Any],
+        client: TMSClient,
+        coro: Any,
+        *,
+        label: str,
+        allow_fallback: bool,
+    ) -> dict[str, Any]:
+        """Run TMS write-back cleanly, falling back locally for demo/webhook AWBs if remote TMS returns 404/network error."""
+        try:
+            return await coro
+        except TMSError as exc:
+            if not allow_fallback or client._external_client is not None:
+                raise
+            logger.warning("Interactive TMS %s write fallback for AWB=%s: %s", label, conv.get("awb"), exc)
+            self.db.add_timeline_event(
+                awb=conv["awb"],
+                conversation_id=conv["id"],
+                source="agent",
+                event="TMS_LOCAL_FALLBACK",
+                detail=f"Applied locally; remote TMS returned: {exc}",
+            )
+            return {}
+
     async def _handle_opt_out(
         self,
         conv: dict[str, Any],
         client: TMSClient,
         api_key: str,
         lang: str,
+        *,
+        allow_tms_fallback: bool = False,
     ) -> str:
         awb = conv["awb"]
         conv_id = conv["id"]
         if self._has_live_tms(client, api_key):
-            await client.opt_out(
-                conversation_id=conv_id,
-                awb=awb,
-                idempotency_key=f"{conv_id}-opt_out",
-                api_key=api_key,
+            await self._safe_tms_write(
+                conv,
+                client,
+                client.opt_out(
+                    conversation_id=conv_id,
+                    awb=awb,
+                    idempotency_key=f"{conv_id}-opt_out",
+                    api_key=api_key,
+                ),
+                label="opt_out",
+                allow_fallback=allow_tms_fallback,
             )
         now = now_utc_iso()
         self.db.update_conversation(
@@ -529,6 +584,8 @@ class ConversationOrchestrator:
         client: TMSClient,
         api_key: str,
         lang: str,
+        *,
+        allow_tms_fallback: bool = False,
     ) -> str:
         conv_id = conv["id"]
         if "address_update" not in brand_cfg["allowed_actions"]:
@@ -542,11 +599,14 @@ class ConversationOrchestrator:
 
         if parsed.pincode:
             pin = parsed.pincode.strip()
+            valid = pin.isdigit() and len(pin) == 6
+            pin_res = {"pincode": pin, "valid": valid, "serviceable": valid and not pin.startswith("000") and pin != "999999"}
             if self._has_live_tms(client, api_key):
-                pin_res = await client.check_pincode(pin, api_key=api_key)
-            else:
-                valid = pin.isdigit() and len(pin) == 6
-                pin_res = {"pincode": pin, "valid": valid, "serviceable": valid and not pin.startswith("000") and pin != "999999"}
+                try:
+                    pin_res = await client.check_pincode(pin, api_key=api_key)
+                except TMSError:
+                    if not allow_tms_fallback or client._external_client is not None:
+                        raise
             if not (pin_res.get("valid") and pin_res.get("serviceable")):
                 rejected = list(draft.get("rejected_pincodes") or [])
                 if pin not in rejected:
@@ -637,6 +697,8 @@ class ConversationOrchestrator:
         client: TMSClient,
         api_key: str,
         lang: str,
+        *,
+        allow_tms_fallback: bool = False,
     ) -> str:
         conv_id = conv["id"]
         awb = conv["awb"]
@@ -650,15 +712,21 @@ class ConversationOrchestrator:
             slot = pending["slot"]
             res: dict[str, Any] = {"status": "REATTEMPT_SCHEDULED"}
             if live_tms:
-                res = await client.schedule_reattempt(
-                    conversation_id=conv_id,
-                    awb=awb,
-                    date_str=date_str,
-                    slot=slot,
-                    note=f"Confirmed by customer via {lang} chat",
-                    idempotency_key=f"{conv_id}-reattempt",
-                    api_key=api_key,
-                )
+                res = await self._safe_tms_write(
+                    conv,
+                    client,
+                    client.schedule_reattempt(
+                        conversation_id=conv_id,
+                        awb=awb,
+                        date_str=date_str,
+                        slot=slot,
+                        note=f"Confirmed by customer via {lang} chat",
+                        idempotency_key=f"{conv_id}-reattempt",
+                        api_key=api_key,
+                    ),
+                    label="reattempt",
+                    allow_fallback=allow_tms_fallback,
+                ) or res
             self.db.update_conversation(
                 conv_id,
                 language=lang,
@@ -683,15 +751,21 @@ class ConversationOrchestrator:
             city = pending.get("city") or conv.get("city") or ""
             pincode = pending["pincode"]
             if live_tms:
-                await client.update_address(
-                    conversation_id=conv_id,
-                    awb=awb,
-                    line1=line1,
-                    landmark=landmark,
-                    city=city,
-                    pincode=pincode,
-                    idempotency_key=f"{conv_id}-address_update",
-                    api_key=api_key,
+                await self._safe_tms_write(
+                    conv,
+                    client,
+                    client.update_address(
+                        conversation_id=conv_id,
+                        awb=awb,
+                        line1=line1,
+                        landmark=landmark,
+                        city=city,
+                        pincode=pincode,
+                        idempotency_key=f"{conv_id}-address_update",
+                        api_key=api_key,
+                    ),
+                    label="address_update",
+                    allow_fallback=allow_tms_fallback,
                 )
             self.db.update_conversation(
                 conv_id,
@@ -717,11 +791,17 @@ class ConversationOrchestrator:
         if action == "prepaid":
             res = {}
             if live_tms:
-                res = await client.switch_to_prepaid(
-                    conversation_id=conv_id,
-                    awb=awb,
-                    idempotency_key=f"{conv_id}-prepaid",
-                    api_key=api_key,
+                res = await self._safe_tms_write(
+                    conv,
+                    client,
+                    client.switch_to_prepaid(
+                        conversation_id=conv_id,
+                        awb=awb,
+                        idempotency_key=f"{conv_id}-prepaid",
+                        api_key=api_key,
+                    ),
+                    label="prepaid",
+                    allow_fallback=allow_tms_fallback,
                 )
             pay_link = res.get("payment_link") or f"/pay/{awb}"
             payload = {"action": "prepaid", "payment_link": pay_link}
@@ -748,12 +828,18 @@ class ConversationOrchestrator:
         if action == "rto":
             reason = pending.get("reason") or "Customer confirmed cancellation / return"
             if live_tms:
-                await client.confirm_rto(
-                    conversation_id=conv_id,
-                    awb=awb,
-                    reason=reason,
-                    idempotency_key=f"{conv_id}-rto",
-                    api_key=api_key,
+                await self._safe_tms_write(
+                    conv,
+                    client,
+                    client.confirm_rto(
+                        conversation_id=conv_id,
+                        awb=awb,
+                        reason=reason,
+                        idempotency_key=f"{conv_id}-rto",
+                        api_key=api_key,
+                    ),
+                    label="rto",
+                    allow_fallback=allow_tms_fallback,
                 )
             self.db.update_conversation(
                 conv_id,

@@ -1074,8 +1074,13 @@
       </div>
       <div class="form-field mt-sm">
         <label for="modal-tms-key">Active TMS API key</label>
-        <input type="text" id="modal-tms-key" placeholder="tms_...">
+        <div class="tms-key-row">
+          <input type="text" id="modal-tms-key" placeholder="Paste or create tms_... key" autocomplete="off">
+          <button type="button" id="btn-save-tms-key" class="btn btn-outline">Save &amp; Verify Key</button>
+        </div>
+        <span id="tms-key-status" class="muted-xs">Checking TMS connection status…</span>
       </div>
+      <div id="tms-key-feedback" class="inline-alert" hidden></div>
     </div>
 
     <div class="dialog-block">
@@ -1152,6 +1157,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=18"></script>
+  <script type="module" src="/static/app.js?v=19"></script>
 </body>
 </html>
