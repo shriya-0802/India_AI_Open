@@ -1,8 +1,17 @@
-import { apiFetch, attachImeSafeEnter, esc, formatTime, getInitials } from "/static/js/api.js?v=16";
+import {
+  apiFetch,
+  attachImeSafeEnter,
+  createSharedRealtimeClient,
+  esc,
+  formatTime,
+  getInitials,
+} from "/static/js/api.js?v=17";
 
 const state = {
   user: null,
   orders: [],
+  listFilter: "all",
+  searchQuery: "",
   selectedId: null,
   selectedOrder: null,
   realtimeSource: null,
@@ -16,6 +25,9 @@ function showToast(text) {
   const announcer = document.getElementById("cust-live-announcer");
   if (announcer) announcer.textContent = text;
   if (!region) return;
+  while (region.children.length >= 2) {
+    region.firstElementChild?.remove();
+  }
   const item = document.createElement("div");
   item.className = "toast-item";
   item.textContent = text;
@@ -169,6 +181,8 @@ function exitCustomerPortal() {
   state.orders = [];
   state.selectedId = null;
   state.selectedOrder = null;
+  const mobBar = document.getElementById("cust-mobile-bar");
+  if (mobBar) mobBar.hidden = true;
   document.getElementById("cust-app-shell").hidden = true;
   document.getElementById("cust-auth-screen").hidden = false;
   setAuthMode("signin");
@@ -198,6 +212,8 @@ function applyOrdersList(orders) {
   if (state.orders.length === 0) {
     state.selectedId = null;
     state.selectedOrder = null;
+    const mobBar = document.getElementById("cust-mobile-bar");
+    if (mobBar) mobBar.hidden = true;
     document.getElementById("cust-empty-state").hidden = false;
     document.getElementById("cust-parcel-detail").hidden = true;
     document.getElementById("hdr-addr-text").textContent = "Enter waybill to track";
@@ -207,8 +223,13 @@ function applyOrdersList(orders) {
   document.getElementById("cust-empty-state").hidden = true;
   document.getElementById("cust-parcel-detail").hidden = false;
 
-  const targetId =
-    state.selectedId && state.orders.some((o) => o.id === state.selectedId)
+  const urlAwb = new URLSearchParams(window.location.search).get("awb")?.trim().toUpperCase();
+  const awbMatch = urlAwb && !state.selectedId
+    ? state.orders.find((o) => String(o.awb || "").toUpperCase() === urlAwb)
+    : null;
+  const targetId = awbMatch
+    ? awbMatch.id
+    : state.selectedId && state.orders.some((o) => o.id === state.selectedId)
       ? state.selectedId
       : state.orders[0].id;
   selectParcel(targetId);
@@ -231,13 +252,31 @@ function upsertOrderInState(order) {
   renderOrderDetail(order);
 }
 
+function getFilteredCustomerOrders() {
+  const q = (state.searchQuery || "").trim().toLowerCase();
+  return (state.orders || []).filter((o) => {
+    if (state.listFilter === "action" && !["action_needed", "confirming"].includes(o.status_key)) return false;
+    if (state.listFilter === "scheduled" && o.status_key !== "scheduled") return false;
+    if (state.listFilter === "paid" && !o.is_paid) return false;
+    if (!q) return true;
+    return [o.item_title, o.brand, o.awb, o.pincode, o.city]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+}
+
 function renderParcelList() {
   const list = document.getElementById("cust-parcel-list");
   if (!state.orders.length) {
     list.innerHTML = '<li class="muted-sm">No parcels linked yet.</li>';
     return;
   }
-  list.innerHTML = state.orders
+  const filtered = getFilteredCustomerOrders();
+  if (!filtered.length) {
+    list.innerHTML = '<li class="muted-sm">No matching orders for this filter.</li>';
+    return;
+  }
+  list.innerHTML = filtered
     .map((o) => {
       const current = o.id === state.selectedId ? 'aria-current="true"' : "";
       const brandBg = esc(o.brand_color || "#1c1c1c");
@@ -318,8 +357,25 @@ function renderOrderDetail(order) {
   const paidBox = document.getElementById("cust-pay-paid");
   const allowed = new Set(order.allowed_actions || []);
   const amt = Math.round(order.amount_inr || 0);
+  const isPausedOrReturned = Boolean(order.opted_out || order.status_key === "returned");
 
-  if (order.status_key === "returned" || order.opted_out || (!order.is_paid && !allowed.has("prepaid"))) {
+  const resumeBanner = document.getElementById("cust-resume-banner");
+  const resumeTitle = document.getElementById("cust-resume-title");
+  const resumeCopy = document.getElementById("cust-resume-copy");
+  if (resumeBanner) {
+    resumeBanner.hidden = !isPausedOrReturned;
+    if (isPausedOrReturned) {
+      if (order.opted_out) {
+        resumeTitle.textContent = "WhatsApp & SMS alerts paused (STOP active)";
+        resumeCopy.textContent = "You opted out of updates. Tap Resume to restore slot selection and notifications.";
+      } else {
+        resumeTitle.textContent = "Order marked for Return to Store (RTO)";
+        resumeCopy.textContent = "Changed your mind? Re-activate this delivery with one tap to pick a slot again.";
+      }
+    }
+  }
+
+  if (isPausedOrReturned || (!order.is_paid && !allowed.has("prepaid"))) {
     payCard.hidden = true;
   } else if (order.is_paid) {
     payCard.hidden = false;
@@ -352,15 +408,79 @@ function renderOrderDetail(order) {
     .join("");
 
   document.getElementById("cust-current-slot-chip").textContent = order.scheduled_summary || "Select a slot";
-  document.getElementById("cust-btn-reschedule").disabled = order.opted_out || !allowed.has("reattempt");
-  document.getElementById("cust-btn-edit-addr").disabled = order.opted_out || !allowed.has("address_update");
-  document.getElementById("cust-btn-open-cancel").hidden = order.opted_out || order.status_key === "returned" || !allowed.has("rto");
+  document.getElementById("cust-btn-reschedule").disabled = isPausedOrReturned || !allowed.has("reattempt");
+  document.getElementById("cust-btn-edit-addr").disabled = isPausedOrReturned || !allowed.has("address_update");
+  document.getElementById("cust-btn-open-cancel").hidden = isPausedOrReturned || !allowed.has("rto");
 
-  // Delivery Address & Bill Summary
+  const mobBar = document.getElementById("cust-mobile-bar");
+  const mobSlotBtn = document.getElementById("mob-btn-slot");
+  const mobPayBtn = document.getElementById("mob-btn-pay");
+  if (mobBar && mobPayBtn) {
+    mobBar.hidden = false;
+    if (isPausedOrReturned) {
+      if (mobSlotBtn) mobSlotBtn.hidden = true;
+      mobPayBtn.textContent = "Resume Delivery";
+      mobPayBtn.className = "btn btn-primary btn-sm";
+      mobPayBtn.dataset.mode = "resume";
+    } else {
+      if (mobSlotBtn) mobSlotBtn.hidden = false;
+      if (order.is_paid) {
+        mobPayBtn.textContent = `Paid ₹${amt} ✓`;
+        mobPayBtn.className = "btn btn-outline btn-sm";
+        mobPayBtn.dataset.mode = "receipt";
+      } else {
+        mobPayBtn.textContent = `Pay ₹${amt} Now`;
+        mobPayBtn.className = "btn btn-green btn-sm";
+        mobPayBtn.dataset.mode = "pay";
+      }
+    }
+  }
+
+  // Delivery Address, Rider Preferences, Bill Summary & Receipt
   document.getElementById("det-addr-line").textContent = order.address_display;
   document.getElementById("bill-item-name").textContent = order.item_title;
   document.getElementById("bill-item-amt").textContent = `₹${amt}`;
   document.getElementById("bill-due-amt").textContent = order.is_paid ? "₹0 (Paid ✓)" : `₹${amt}`;
+
+  const receiptPanel = document.getElementById("cust-receipt-panel");
+  const receiptMeta = document.getElementById("cust-receipt-meta");
+  if (receiptPanel && receiptMeta) {
+    if (order.is_paid && order.payment_receipt) {
+      receiptPanel.hidden = false;
+      receiptMeta.textContent = `${order.payment_receipt.txn_id} · ${order.payment_receipt.app_label} · ₹${Math.round(order.payment_receipt.amount_inr || amt)} Paid`;
+    } else {
+      receiptPanel.hidden = true;
+    }
+  }
+
+  const prefs = order.preferences || {};
+  const gateEl = document.getElementById("pref-leave-gate");
+  const callEl = document.getElementById("pref-call-first");
+  const bellEl = document.getElementById("pref-no-bell");
+  const otpEl = document.getElementById("pref-safe-otp");
+  const altEl = document.getElementById("cust-pref-alt");
+  const noteEl = document.getElementById("cust-pref-note");
+  const prefsBtn = document.getElementById("cust-btn-save-prefs");
+  const prefsSavedBadge = document.getElementById("cust-prefs-saved-badge");
+  if (gateEl) gateEl.checked = Boolean(prefs.leave_at_gate);
+  if (callEl) callEl.checked = prefs.call_before_arrival !== false;
+  if (bellEl) bellEl.checked = Boolean(prefs.no_doorbell);
+  if (otpEl) otpEl.checked = Boolean(prefs.safe_drop_otp);
+  if (altEl) altEl.value = prefs.alternate_contact || "";
+  if (noteEl) noteEl.value = prefs.delivery_note || "";
+  if (prefsBtn) prefsBtn.disabled = isPausedOrReturned;
+  if (prefsSavedBadge) {
+    const hasCustom = Boolean(
+      prefs.leave_at_gate || prefs.no_doorbell || prefs.safe_drop_otp || prefs.alternate_contact || prefs.delivery_note
+    );
+    prefsSavedBadge.hidden = !hasCustom;
+  }
+
+  document.querySelectorAll("#cust-lang-bar [data-cust-lang]").forEach((btn) => {
+    const active = btn.dataset.custLang === (order.language || "en");
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
 
   // Milestones
   document.getElementById("cust-milestones-list").innerHTML = (order.milestones || [])
@@ -492,6 +612,44 @@ document.getElementById("cust-btn-copy-paylink").addEventListener("click", async
   }
 });
 
+document.getElementById("cust-btn-send-paylink-chat")?.addEventListener("click", async () => {
+  if (!state.selectedId) return;
+  await sendShopperChat("Please send me my UPI payment link");
+  document.getElementById("cust-chat-card")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  showToast("Payment link requested in live chat");
+});
+
+document.getElementById("cust-btn-copy-awb")?.addEventListener("click", async () => {
+  const o = state.selectedOrder;
+  if (!o?.awb) return;
+  try {
+    await navigator.clipboard.writeText(o.awb);
+    showToast(`Copied waybill ${o.awb}`);
+  } catch {
+    showToast(`Waybill: ${o.awb}`);
+  }
+});
+
+document.getElementById("cust-btn-share-order")?.addEventListener("click", async () => {
+  const o = state.selectedOrder;
+  if (!o) return;
+  const shareUrl = `${window.location.origin}/customer?awb=${encodeURIComponent(o.awb)}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `Track ${o.item_title}`, text: `Delivery status for ${o.awb}`, url: shareUrl });
+      return;
+    } catch {
+      // Fallback to copy
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showToast("Tracking link copied for sharing");
+  } catch {
+    showToast(shareUrl);
+  }
+});
+
 upiVpaInput.addEventListener("input", () => {
   upiVpaErr.hidden = true;
   upiVpaInput.removeAttribute("aria-invalid");
@@ -545,7 +703,9 @@ document.getElementById("cust-slot-form").addEventListener("submit", async (e) =
   e.preventDefault();
   if (!state.selectedId) return;
   const btn = document.getElementById("cust-btn-reschedule");
+  const prevTxt = btn.textContent;
   btn.disabled = true;
+  btn.textContent = "Confirming Slot…";
   try {
     const dateVal = document.querySelector('#cust-day-pills input[name="slot_date"]:checked')?.value || null;
     const slotVal = document.querySelector('#cust-slot-form input[name="slot"]:checked')?.value || "morning";
@@ -559,7 +719,9 @@ document.getElementById("cust-slot-form").addEventListener("submit", async (e) =
   } catch (err) {
     showToast(err.message);
   } finally {
-    btn.disabled = false;
+    btn.textContent = prevTxt;
+    const o = state.selectedOrder;
+    btn.disabled = Boolean(o?.opted_out || o?.status_key === "returned");
   }
 });
 
@@ -570,7 +732,39 @@ const addrLineEl = document.getElementById("cust-addr-line1");
 const addrLineErr = document.getElementById("cust-addr-line-err");
 const addrPinEl = document.getElementById("cust-addr-pincode");
 const addrPinErr = document.getElementById("cust-addr-pin-err");
+const addrPinLiveEl = document.getElementById("cust-addr-pin-live");
 const addrServerErr = document.getElementById("cust-addr-server-err");
+
+async function checkPincodeCoverage(pin) {
+  if (!addrPinLiveEl) return;
+  const clean = (pin || addrPinEl.value || "").trim();
+  if (!/^\d{6}$/.test(clean)) {
+    addrPinEl.setAttribute("aria-invalid", "true");
+    addrPinErr.hidden = false;
+    addrPinLiveEl.hidden = true;
+    return;
+  }
+  addrPinLiveEl.hidden = false;
+  addrPinLiveEl.className = "pin-live-badge";
+  addrPinLiveEl.textContent = "Checking delivery hub coverage…";
+  try {
+    const info = await apiFetch(`/api/pincodes/${encodeURIComponent(clean)}`);
+    if (info.serviceable) {
+      addrPinLiveEl.className = "pin-live-badge is-ok";
+      addrPinLiveEl.textContent = `✓ Serviceable · ${info.city || "Metro Hub"} (${info.hub || "Local Express"})`;
+    } else {
+      addrPinLiveEl.className = "pin-live-badge is-bad";
+      addrPinLiveEl.textContent = `✕ Not serviceable (${info.reason || "Outside delivery zone"})`;
+    }
+  } catch (err) {
+    addrPinLiveEl.className = "pin-live-badge is-bad";
+    addrPinLiveEl.textContent = `✕ ${err.message || "Could not verify pincode"}`;
+  }
+}
+
+document.getElementById("cust-btn-check-pin")?.addEventListener("click", () => {
+  checkPincodeCoverage(addrPinEl.value);
+});
 
 function openAddressModal() {
   const o = state.selectedOrder;
@@ -582,6 +776,11 @@ function openAddressModal() {
   addrLineErr.hidden = true;
   addrPinErr.hidden = true;
   addrServerErr.hidden = true;
+  if (addrPinLiveEl) {
+    addrPinLiveEl.hidden = true;
+    addrPinLiveEl.textContent = "";
+    addrPinLiveEl.className = "pin-live-badge";
+  }
   addrDialog.showModal();
 }
 
@@ -604,6 +803,12 @@ addrPinEl.addEventListener("input", () => {
   addrPinEl.removeAttribute("aria-invalid");
   addrPinErr.hidden = true;
   addrServerErr.hidden = true;
+  const v = addrPinEl.value.trim();
+  if (/^\d{6}$/.test(v)) {
+    checkPincodeCoverage(v);
+  } else if (addrPinLiveEl) {
+    addrPinLiveEl.hidden = true;
+  }
 });
 addrPinEl.addEventListener("blur", () => {
   const v = addrPinEl.value.trim();
@@ -759,7 +964,123 @@ document.querySelectorAll(".quick-reply-pill").forEach((btn) => {
   btn.addEventListener("click", () => sendShopperChat(btn.dataset.msg));
 });
 
-// ---------- REAL-TIME SSE UPDATES ----------
+// ---------- LEFT SIDEBAR FILTERS, LANGUAGE, PREFERENCES & RECEIPT PRINT ----------
+
+document.getElementById("cust-filter-q")?.addEventListener("input", (e) => {
+  state.searchQuery = e.target.value || "";
+  renderParcelList();
+});
+
+document.querySelectorAll("[data-cust-filter]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.listFilter = btn.dataset.custFilter || "all";
+    document.querySelectorAll("[data-cust-filter]").forEach((b) => {
+      const active = b === btn;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", String(active));
+    });
+    renderParcelList();
+  });
+});
+
+document.querySelectorAll("#cust-lang-bar [data-cust-lang]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    if (!state.selectedId) return;
+    btn.disabled = true;
+    try {
+      state.lastLocalMutationAt = Date.now();
+      const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/language`, {
+        method: "POST",
+        body: JSON.stringify({ language: btn.dataset.custLang }),
+      });
+      upsertOrderInState(res.order);
+      showToast(`Language updated to ${btn.textContent.trim()}`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+});
+
+async function resumeSelectedParcel() {
+  if (!state.selectedId) return;
+  const btn = document.getElementById("cust-btn-resume");
+  const prevTxt = btn?.textContent || "Resume Delivery & Updates";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Resuming…";
+  }
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/resume`, {
+      method: "POST",
+    });
+    upsertOrderInState(res.order);
+    showToast("Delivery updates & slot booking resumed");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevTxt;
+    }
+  }
+}
+
+document.getElementById("cust-btn-resume")?.addEventListener("click", resumeSelectedParcel);
+
+document.getElementById("mob-btn-pay")?.addEventListener("click", () => {
+  const mode = document.getElementById("mob-btn-pay")?.dataset.mode || "pay";
+  if (mode === "resume") {
+    resumeSelectedParcel();
+  } else if (mode === "receipt") {
+    document.getElementById("cust-bill-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    openUpiCheckout();
+  }
+});
+
+document.getElementById("cust-prefs-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const btn = document.getElementById("cust-btn-save-prefs");
+  const prevTxt = btn?.textContent || "Save Instructions";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+  }
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/preferences`, {
+      method: "POST",
+      body: JSON.stringify({
+        leave_at_gate: Boolean(document.getElementById("pref-leave-gate")?.checked),
+        call_before_arrival: Boolean(document.getElementById("pref-call-first")?.checked),
+        no_doorbell: Boolean(document.getElementById("pref-no-bell")?.checked),
+        safe_drop_otp: Boolean(document.getElementById("pref-safe-otp")?.checked),
+        alternate_contact: document.getElementById("cust-pref-alt")?.value.trim() || "",
+        delivery_note: document.getElementById("cust-pref-note")?.value.trim() || "",
+      }),
+    });
+    upsertOrderInState(res.order);
+    showToast("Saved rider & doorstep delivery instructions");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.textContent = prevTxt;
+      const o = state.selectedOrder;
+      btn.disabled = Boolean(o?.opted_out || o?.status_key === "returned");
+    }
+  }
+});
+
+document.getElementById("cust-btn-print-receipt")?.addEventListener("click", () => {
+  window.print();
+});
+
+// ---------- REAL-TIME SSE UPDATES (SHARED ACROSS TABS) ----------
 
 function disconnectRealtimeStream() {
   if (state.realtimeTimer) {
@@ -774,26 +1095,22 @@ function disconnectRealtimeStream() {
 }
 
 function connectRealtimeStream() {
-  if (typeof EventSource === "undefined" || state.realtimeSource) return;
+  if (state.realtimeSource) return;
   const pill = document.getElementById("cust-rt-pill");
-  const es = new EventSource("/api/events/stream");
-  state.realtimeSource = es;
-
-  const markLive = () => pill?.classList.add("is-live");
-  es.addEventListener("connected", markLive);
-  es.onopen = markLive;
-  es.onerror = () => pill?.classList.remove("is-live");
-
-  es.addEventListener("update", () => {
-    if (Date.now() - state.lastLocalMutationAt < 350) return;
-    if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
-    state.realtimeTimer = setTimeout(async () => {
-      try {
-        await loadCustomerOrders({ allowDemoSeed: false });
-      } catch {
-        // Ignore transient reconnect error
-      }
-    }, 120);
+  state.realtimeSource = createSharedRealtimeClient({
+    onConnected: () => pill?.classList.add("is-live"),
+    onDisconnected: () => pill?.classList.remove("is-live"),
+    onUpdate: () => {
+      if (Date.now() - state.lastLocalMutationAt < 350) return;
+      if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
+      state.realtimeTimer = setTimeout(async () => {
+        try {
+          await loadCustomerOrders({ allowDemoSeed: false });
+        } catch {
+          // Ignore transient reconnect error
+        }
+      }, 120);
+    },
   });
 }
 

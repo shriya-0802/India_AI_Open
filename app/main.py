@@ -148,6 +148,19 @@ class CustomerCompletePaymentRequest(BaseModel):
     vpa: str | None = Field(default=None, max_length=120)
 
 
+class CustomerPreferencesRequest(BaseModel):
+    leave_at_gate: bool = False
+    call_before_arrival: bool = True
+    no_doorbell: bool = False
+    safe_drop_otp: bool = False
+    alternate_contact: str = Field(default="", max_length=80)
+    delivery_note: str = Field(default="", max_length=160)
+
+
+class CustomerLanguageRequest(BaseModel):
+    language: str = Field(..., pattern="^(en|hinglish|hi|ta)$")
+
+
 class SignupRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     email: str = Field(..., min_length=5, max_length=160)
@@ -338,6 +351,7 @@ def _sanitize_conversation(conv: dict[str, Any]) -> dict[str, Any]:
     out["has_tms_api_key"] = has_key
     raw_phone = out.pop("customer_phone", None)
     out["customer_phone_masked"] = _mask_phone_display(raw_phone)
+    out["working_dates"] = _next_working_dates(get_ist_today(), count=5)
     return out
 
 
@@ -495,6 +509,28 @@ def _to_customer_parcel_dto(
     else:
         milestones.append({"title": "Next delivery dispatch", "detail": "Waiting for your selection", "done": False})
 
+    draft = conv.get("draft") or {}
+    raw_prefs = draft.get("delivery_preferences") or {}
+    preferences = {
+        "leave_at_gate": bool(raw_prefs.get("leave_at_gate", False)),
+        "call_before_arrival": bool(raw_prefs.get("call_before_arrival", True)),
+        "no_doorbell": bool(raw_prefs.get("no_doorbell", False)),
+        "safe_drop_otp": bool(raw_prefs.get("safe_drop_otp", False)),
+        "alternate_contact": str(raw_prefs.get("alternate_contact") or ""),
+        "delivery_note": str(raw_prefs.get("delivery_note") or ""),
+    }
+    receipt = None
+    if is_paid:
+        saved_receipt = draft.get("payment_receipt") or {}
+        app_map = {"gpay": "Google Pay", "phonepe": "PhonePe", "paytm": "Paytm", "bhim": "BHIM UPI", "upi": "UPI"}
+        raw_app = str(saved_receipt.get("app") or payload.get("app") or "upi")
+        receipt = {
+            "txn_id": saved_receipt.get("txn_id") or payload.get("txn_id") or f"PREPAID-{conv['awb']}",
+            "app_label": saved_receipt.get("app_label") or app_map.get(raw_app, "UPI Online"),
+            "paid_at": saved_receipt.get("paid_at") or payload.get("paid_at") or conv.get("resolved_at") or conv.get("updated_at"),
+            "amount_inr": saved_receipt.get("amount_inr") or round(float(conv.get("cod_amount") or 0), 2),
+        }
+
     return {
         "id": conv["id"],
         "awb": conv["awb"],
@@ -509,6 +545,7 @@ def _to_customer_parcel_dto(
         "upi_pending": upi_pending,
         "payment_status_label": pay_label,
         "payment_link": checkout_url if conv.get("payment_link") else None,
+        "payment_receipt": receipt,
         "checkout_url": checkout_url,
         "status_key": status_key,
         "status_label": status_label,
@@ -523,6 +560,8 @@ def _to_customer_parcel_dto(
         "pincode": pin,
         "address_display": ", ".join(addr_parts) if addr_parts else "Address confirmation requested",
         "language": conv.get("language") or "en",
+        "supported_languages": list(brand_cfg.get("languages") or ["en", "hinglish", "hi", "ta"]),
+        "preferences": preferences,
         "opted_out": bool(conv.get("opted_out")),
         "scheduled_summary": scheduled_summary,
         "working_dates": _next_working_dates(today, count=5),
@@ -2049,11 +2088,20 @@ def create_app(
         txn_id = f"TXN{uuid.uuid4().hex[:10].upper()}"
         amount = round(float(conv.get("cod_amount") or 0))
         now = now_utc_iso()
+        draft = dict(conv.get("draft") or {})
+        draft["payment_receipt"] = {
+            "txn_id": txn_id,
+            "app": app_id,
+            "app_label": app_label,
+            "paid_at": now,
+            "amount_inr": amount,
+        }
         updated = db.update_conversation(
             cid,
             status="resolved",
             payment_mode="PREPAID",
             payment_link=f"/pay/{awb}",
+            draft=draft,
             outcome_action="prepaid",
             outcome_payload={
                 "action": "prepaid",
@@ -2228,6 +2276,127 @@ def create_app(
         if calls:
             db.update_voice_call(calls[0]["id"], status="completed", dtmf_choice=payload.digit)
         return {"order": _build_customer_dto(updated)}
+
+    @api.post("/api/customer/orders/{conversation_id}/preferences")
+    async def customer_update_preferences(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerPreferencesRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Order notifications are paused.")
+
+        draft = dict(conv.get("draft") or {})
+        clean_note = payload.delivery_note.strip()
+        clean_alt = payload.alternate_contact.strip()
+        prefs = {
+            "leave_at_gate": payload.leave_at_gate,
+            "call_before_arrival": payload.call_before_arrival,
+            "no_doorbell": payload.no_doorbell,
+            "safe_drop_otp": payload.safe_drop_otp,
+            "alternate_contact": clean_alt,
+            "delivery_note": clean_note,
+        }
+        draft["delivery_preferences"] = prefs
+        updated = db.update_conversation(conversation_id, draft=draft) or conv
+
+        labels = []
+        if payload.leave_at_gate:
+            labels.append("Leave with security/gate")
+        if payload.call_before_arrival:
+            labels.append("Call before arrival")
+        if payload.no_doorbell:
+            labels.append("Silent drop (no bell)")
+        if payload.safe_drop_otp:
+            labels.append("Share Safe-Drop PIN")
+        if clean_alt:
+            labels.append(f"Alt receiver: {mask_pii(clean_alt)}")
+        if clean_note:
+            labels.append(f"Note: {mask_pii(clean_note)}")
+        summary = ", ".join(labels) if labels else "Standard doorstep handover"
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="PREFERENCES_UPDATED",
+            detail=summary,
+        )
+        db.add_message(
+            conversation_id,
+            "agent",
+            f"Saved delivery instructions for rider ({summary}).",
+            language=conv.get("language"),
+        )
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": conversation_id, "awb": conv["awb"], "action": "preferences_updated"},
+        )
+        return {"order": _build_customer_dto(refreshed)}
+
+    @api.post("/api/customer/orders/{conversation_id}/language")
+    async def customer_update_language(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerLanguageRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated = db.update_conversation(conversation_id, language=payload.language) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="LANGUAGE_UPDATED",
+            detail=f"Customer switched language to {payload.language}",
+        )
+        greetings = {
+            "en": "Got it! We'll continue assisting you in English.",
+            "hinglish": "Bilkul! Ab hum aapse Hinglish mein baat karenge.",
+            "hi": "जी बिल्कुल! अब हम आपकी सहायता हिन्दी में करेंगे।",
+            "ta": "சரி! இனி உங்களுக்கு தமிழில் உதவி செய்வோம்.",
+        }
+        if not conv.get("opted_out"):
+            db.add_message(conversation_id, "agent", greetings.get(payload.language, greetings["en"]), language=payload.language)
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": conversation_id, "awb": conv["awb"], "action": "language_updated"},
+        )
+        return {"order": _build_customer_dto(refreshed)}
+
+    @api.post("/api/customer/orders/{conversation_id}/resume")
+    async def customer_resume_order(request: Request, conversation_id: str):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        updated = db.update_conversation(
+            conversation_id,
+            opted_out=False,
+            status="open",
+            outcome_action=None,
+            resolved_at=None,
+        ) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="DELIVERY_RESUMED",
+            detail="Shopper re-enabled delivery scheduling & updates from portal",
+        )
+        db.add_message(
+            conversation_id,
+            "agent",
+            f"Welcome back! Delivery updates for order {conv['awb']} are active again — pick a convenient slot anytime.",
+            language=conv.get("language"),
+        )
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": conversation_id, "awb": conv["awb"], "action": "customer_resumed"},
+        )
+        return {"order": _build_customer_dto(refreshed)}
 
     # --- Workspace Auth (Login / Sign Up / Operator Session) ---
 

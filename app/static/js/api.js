@@ -336,23 +336,123 @@ export function showToast(message) {
 }
 
 export async function apiFetch(url, options = {}) {
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
+  const { timeoutMs: _drop, ...fetchOptions } = options;
+  const ctrl = !fetchOptions.signal && typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl && timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   const opts = {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
+    headers: { "Content-Type": "application/json", ...(fetchOptions.headers || {}) },
+    ...(ctrl ? { signal: ctrl.signal } : {}),
+    ...fetchOptions,
   };
-  const resp = await fetch(url, opts);
-  const text = await resp.text();
-  let data = {};
   try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { detail: text };
+    const resp = await fetch(url, opts);
+    const text = await resp.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { detail: text };
+    }
+    if (!resp.ok) {
+      throw new Error(data.detail || `Request failed (${resp.status})`);
+    }
+    return data;
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Server took too long to respond — please try again.");
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  if (!resp.ok) {
-    throw new Error(data.detail || `Request failed (${resp.status})`);
+}
+
+/**
+ * Subscribe to live workspace updates using a SharedWorker (one HTTP/1.1 SSE socket across all open tabs),
+ * with a visibility-gated EventSource fallback so browser connections are never exhausted.
+ */
+export function createSharedRealtimeClient({ onConnected, onDisconnected, onUpdate }) {
+  let closed = false;
+  let workerPort = null;
+  let fallbackEs = null;
+
+  const stopFallback = () => {
+    if (fallbackEs) {
+      fallbackEs.close();
+      fallbackEs = null;
+    }
+  };
+
+  const onPageHide = () => close();
+  window.addEventListener("pagehide", onPageHide);
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("pagehide", onPageHide);
+    document.removeEventListener("visibilitychange", onVisibilityFallback);
+    if (workerPort) {
+      try {
+        workerPort.postMessage({ type: "close" });
+        workerPort.close();
+      } catch {
+        // Ignore worker teardown error
+      }
+      workerPort = null;
+    }
+    stopFallback();
+    onDisconnected?.();
   }
-  return data;
+
+  function startFallback() {
+    if (closed || fallbackEs || typeof EventSource === "undefined" || document.hidden) return;
+    const es = new EventSource("/api/events/stream");
+    fallbackEs = es;
+    es.addEventListener("connected", () => onConnected?.());
+    es.onopen = () => onConnected?.();
+    es.onerror = () => onDisconnected?.();
+    es.addEventListener("update", (ev) => {
+      let data = {};
+      try {
+        data = JSON.parse(ev.data || "{}");
+      } catch {
+        data = {};
+      }
+      onUpdate?.(data);
+    });
+  }
+
+  function onVisibilityFallback() {
+    if (document.hidden) {
+      stopFallback();
+    } else if (!workerPort) {
+      startFallback();
+    }
+  }
+
+  if (typeof SharedWorker !== "undefined") {
+    try {
+      const worker = new SharedWorker("/static/js/sse-worker.js?v=1", { name: "dellivery-sse-hub" });
+      workerPort = worker.port;
+      workerPort.onmessage = (ev) => {
+        if (closed) return;
+        const msg = ev.data || {};
+        if (msg.type === "connected") onConnected?.();
+        else if (msg.type === "disconnected") onDisconnected?.();
+        else if (msg.type === "update") onUpdate?.(msg.data || {});
+      };
+      workerPort.start();
+      return { close };
+    } catch {
+      workerPort = null;
+    }
+  }
+
+  document.addEventListener("visibilitychange", onVisibilityFallback);
+  startFallback();
+  return { close };
 }
 
 export function attachImeSafeEnter(textarea, form) {

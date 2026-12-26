@@ -230,6 +230,7 @@ textarea {
 input[type="text"],
 input[type="email"],
 input[type="password"],
+input[type="search"],
 textarea {
   inline-size: 100%;
   min-block-size: 46px;
@@ -755,10 +756,13 @@ textarea:user-invalid {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 16px;
+  padding: 15px;
   box-shadow: var(--shadow-card);
   position: sticky;
   inset-block-start: 78px;
+  max-block-size: calc(100dvh - 96px);
+  display: flex;
+  flex-direction: column;
 }
 
 .sidebar-head {
@@ -788,8 +792,9 @@ textarea:user-invalid {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-block-size: 72dvh;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-block-size: 180px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1700,20 +1705,7 @@ dialog.checkout-dialog::backdrop {
 
 /* ---------- Responsive ---------- */
 
-@media (max-width: 920px) {
-  .auth-page,
-  .tracker-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-right {
-    display: none;
-  }
-
-  .orders-sidebar {
-    position: static;
-  }
-}
+/* Responsive sidebar override moved cleanly after base sidebar rules below */
 
 @media (max-width: 640px) {
   .tracker-container,
@@ -1752,5 +1744,607 @@ dialog.checkout-dialog::backdrop {
   *::after {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* ---------- Enriched Left Side Panel Controls ---------- */
+
+.sidebar-search-wrap {
+  margin-block-end: 10px;
+}
+
+.sidebar-search-input {
+  min-block-size: 38px !important;
+  padding: 6px 12px !important;
+  font-size: 0.84rem !important;
+}
+
+.sidebar-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block-end: 12px;
+}
+
+.side-filter-pill {
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.side-filter-pill:hover {
+  border-color: var(--swiggy);
+  color: var(--ink);
+}
+
+.side-filter-pill.active {
+  background: var(--swiggy);
+  border-color: var(--swiggy);
+  color: #ffffff;
+}
+
+.sidebar-divider {
+  border-block-start: 1px solid var(--line);
+  margin: 14px 0 12px;
+}
+
+.sidebar-mini-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+  margin-block-end: 7px;
+}
+
+.side-lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.side-lang-btn {
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink-muted);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.side-lang-btn:hover {
+  border-color: var(--swiggy);
+  color: var(--ink);
+}
+
+.side-lang-btn.active {
+  background: var(--swiggy-tint);
+  border-color: var(--swiggy);
+  color: var(--swiggy-dark);
+}
+
+.sidebar-jump-links {
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar-jump-links a {
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+
+.sidebar-jump-links a:hover {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+/* ---------- Rider & Doorstep Preferences Card ---------- */
+
+.prefs-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prefs-toggles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 8px;
+}
+
+.pref-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--surface-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.pref-chip input {
+  accent-color: var(--swiggy);
+  inline-size: 15px;
+  block-size: 15px;
+}
+
+.pref-chip:has(> input:checked) {
+  border-color: var(--swiggy);
+  background: var(--swiggy-tint);
+  color: var(--ink);
+}
+
+.prefs-note-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+/* ---------- Receipt Strip ---------- */
+
+.receipt-strip {
+  margin-block-start: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid #b7ebd0;
+  background: var(--green-tint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.receipt-strip strong {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--blinkit-green);
+}
+
+/* ---------- Modern FAQ Details Accordion ---------- */
+
+.faq-accordion h2 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+}
+
+.faq-accordion details {
+  border-block-start: 1px solid var(--line);
+  padding-block: 10px;
+}
+
+.faq-accordion details:last-of-type {
+  border-block-end: 1px solid var(--line);
+}
+
+.faq-accordion summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.faq-accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-accordion summary::before {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  border-right: 2px solid var(--swiggy-dark);
+  border-bottom: 2px solid var(--swiggy-dark);
+  transform: rotate(-45deg);
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.faq-accordion details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.faq-accordion details p {
+  margin: 8px 0 4px 18px;
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .faq-accordion details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+    transition: block-size 0.26s ease-in-out, content-visibility 0.26s ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+
+  .faq-accordion details:not([open])::details-content {
+    block-size: 0;
+  }
+}
+
+/* ---------- Overflow Safety, Typography & New Consumer Controls ---------- */
+
+html,
+body {
+  max-inline-size: 100%;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+.tracker-grid > *,
+.surface-card,
+.partner-strip > *,
+.pay-flex > *,
+.address-summary-row > *,
+.chat-composer > * {
+  min-inline-size: 0;
+}
+
+.order-stage {
+  min-inline-size: 0;
+  container: stage / inline-size;
+}
+
+.address-summary-row strong {
+  overflow-wrap: anywhere;
+}
+
+.partner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.resume-banner {
+  padding: 15px 18px;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.resume-banner strong {
+  display: block;
+  font-size: 0.94rem;
+  color: #92400e;
+}
+
+.resume-banner p {
+  margin: 3px 0 0;
+}
+
+.pay-mini-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.prefs-extra-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.prefs-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block-start: 4px;
+}
+
+.pin-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pin-live-badge {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.pin-live-badge.is-ok {
+  color: var(--blinkit-green);
+}
+
+.pin-live-badge.is-bad {
+  color: var(--zomato-red);
+}
+
+.mobile-action-bar {
+  display: none;
+}
+
+/* ---------- Container Queries on Main Tracker Stage ---------- */
+
+@container stage (max-inline-size: 620px) {
+  .partner-strip,
+  .pay-flex,
+  .prefs-submit-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .partner-actions {
+    justify-content: flex-start;
+  }
+
+  .pay-cta-col {
+    align-items: stretch;
+  }
+
+  .pay-cta-col .btn-green {
+    inline-size: 100%;
+  }
+
+  .pay-mini-links {
+    justify-content: flex-start;
+  }
+
+  .prefs-extra-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .prefs-submit-row .btn-dark {
+    inline-size: 100%;
+  }
+
+  .day-pills-grid {
+    grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  }
+
+  .slot-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Tablet & Mobile Sidebar Adaptation (After Base Rules for Clean Cascade) ---------- */
+
+@media (max-width: 960px) {
+  .auth-page,
+  .tracker-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .auth-right {
+    display: none;
+  }
+
+  .orders-sidebar {
+    position: static;
+    max-block-size: none;
+    block-size: auto;
+    padding: 14px;
+  }
+
+  .sidebar-divider {
+    margin: 10px 0 8px;
+  }
+
+  .orders-list {
+    flex: 0 0 auto;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(220px, 74%);
+    align-content: start;
+    block-size: auto;
+    min-block-size: 0;
+    max-block-size: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 8px;
+    padding-block-end: 6px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .orders-list > li {
+    scroll-snap-align: start;
+  }
+
+  .side-lang-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .sidebar-jump-links {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    margin-block-start: 10px;
+    padding-block-start: 8px;
+    padding-block-end: 2px;
+  }
+
+  .sidebar-jump-links a {
+    white-space: nowrap;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    padding: 6px 10px;
+    min-block-size: 0;
+  }
+}
+
+/* ---------- Mobile Adaptation & Sticky Bottom Bar ---------- */
+
+@media (max-width: 768px) {
+  html {
+    scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .top-nav-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .nav-search {
+    order: 3;
+    flex: 1 1 100%;
+    max-inline-size: 100%;
+  }
+
+  .location-pill {
+    max-inline-size: 170px;
+  }
+
+  .tracker-container {
+    padding: 12px 12px calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .map-status-banner {
+    padding: 14px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .section-card,
+  .pay-card {
+    padding: 16px;
+  }
+
+  .toast-stack {
+    inset-block-end: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-action-bar:not([hidden]) {
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    z-index: 45;
+    display: grid;
+    grid-template-columns: 1fr 1.35fr;
+    gap: 10px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    border-block-start: 1px solid var(--line);
+    box-shadow: 0 -8px 22px rgba(17, 24, 39, 0.08);
+  }
+}
+
+@media (max-width: 520px) {
+  .side-lang-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .map-labels-row {
+    flex-wrap: wrap;
+    inset-inline: 8px;
+    inset-block-end: 6px;
+  }
+
+  .nav-left {
+    gap: 8px;
+  }
+
+  .loc-title {
+    display: none;
+  }
+
+  .location-pill {
+    max-inline-size: 118px;
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .profile-chip {
+    display: none;
+  }
+
+  .sync-badge {
+    padding: 4px 8px;
+    font-size: 0.72rem;
+  }
+}
+
+/* ---------- Coarse Pointer / Touch Targets ---------- */
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+
+  button,
+  .btn,
+  .side-filter-pill,
+  .side-lang-btn,
+  .sidebar-jump-links a,
+  .pref-chip,
+  .quick-reply-pill,
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    min-block-size: var(--target-size);
+  }
+
+  .day-pill-card,
+  .slot-choice-card {
+    min-block-size: 54px;
+  }
+}
+
+@media print {
+  .top-nav,
+  .orders-sidebar,
+  #cust-slot-card,
+  #cust-prefs-card,
+  #cust-chat-card,
+  #cust-resume-banner,
+  #cust-mobile-bar,
+  .faq-accordion,
+  .toast-stack {
+    display: none !important;
   }
 }

@@ -8,6 +8,7 @@ import {
   apiFetch,
   attachImeSafeEnter,
   avatarColorClass,
+  createSharedRealtimeClient,
   esc,
   formatDuration,
   formatSignedInr,
@@ -24,7 +25,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=16";
+} from "./js/api.js?v=17";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -35,7 +36,7 @@ import {
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=16";
+} from "./js/charts.js?v=17";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -341,6 +342,39 @@ document.getElementById("btn-logout").addEventListener("click", async () => {
 const mobileDrawer = document.getElementById("mobile-nav-drawer");
 const mobileMount = document.getElementById("mobile-nav-mount");
 const desktopNav = document.querySelector(".sidebar-nav");
+const leftSidebar = document.getElementById("left-sidebar");
+const btnToggleSidebar = document.getElementById("btn-toggle-sidebar");
+const btnOpenMobileNav = document.getElementById("btn-open-mobile-nav");
+
+function applySidebarCollapsed(collapsed) {
+  if (!leftSidebar || !appShell) return;
+  appShell.classList.toggle("sidebar-collapsed", collapsed);
+  if (btnToggleSidebar) {
+    btnToggleSidebar.setAttribute("aria-expanded", String(!collapsed));
+    btnToggleSidebar.setAttribute("aria-label", collapsed ? "Expand side panel" : "Collapse side panel");
+  }
+  try {
+    localStorage.setItem("dellivery_sidebar_collapsed", collapsed ? "1" : "0");
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+try {
+  if (localStorage.getItem("dellivery_sidebar_collapsed") === "1") {
+    applySidebarCollapsed(true);
+  }
+} catch {
+  // Ignore unavailable storage
+}
+
+btnToggleSidebar?.addEventListener("click", () => {
+  applySidebarCollapsed(!appShell.classList.contains("sidebar-collapsed"));
+});
+
+mobileDrawer?.addEventListener("close", () => {
+  btnOpenMobileNav?.setAttribute("aria-expanded", "false");
+});
 
 function switchView(viewId, animate = true) {
   const apply = () => {
@@ -383,7 +417,10 @@ if (desktopNav) {
   syncMobileNavClone();
 }
 
-document.getElementById("btn-open-mobile-nav").addEventListener("click", () => mobileDrawer.showModal());
+btnOpenMobileNav?.addEventListener("click", () => {
+  btnOpenMobileNav.setAttribute("aria-expanded", "true");
+  mobileDrawer.showModal();
+});
 document.getElementById("btn-close-mobile-nav").addEventListener("click", () => mobileDrawer.close());
 
 // ---------- HEALTH, METRICS & OVERVIEW ----------
@@ -720,16 +757,38 @@ function renderInboxDetail(detail) {
   sendBtn.disabled = Boolean(c.opted_out);
 
   const itemSummary = c.items && c.items.length ? c.items.map((it) => `${it.name} ×${it.qty || 1}`).join(", ") : "Standard parcel";
+  const prefs = c.draft?.delivery_preferences || null;
+  const prefTags = [];
+  if (prefs?.leave_at_gate) prefTags.push("Leave at gate");
+  if (prefs?.call_before_arrival) prefTags.push("Call first");
+  if (prefs?.no_doorbell) prefTags.push("Silent drop");
+  if (prefs?.safe_drop_otp) prefTags.push("Safe-Drop PIN");
+  if (prefs?.alternate_contact) prefTags.push(`Alt: ${prefs.alternate_contact}`);
+  if (prefs?.delivery_note) prefTags.push(prefs.delivery_note);
+  const receiptTxn = c.draft?.payment_receipt?.txn_id || c.outcome_payload?.txn_id;
+
   document.getElementById("prop-grid").innerHTML = `
     <dt>Issue</dt><dd>${esc(humanIssue(c.reason_code))}</dd>
     <dt>Brand</dt><dd>${esc(c.brand)}</dd>
     <dt>Items</dt><dd>${esc(itemSummary)}</dd>
-    <dt>Payment</dt><dd>₹${Math.round(c.cod_amount || 0)} · ${esc(humanPayment(c.payment_mode))}${c.payment_link ? ` <a href="${esc(c.payment_link)}" target="_blank" rel="noopener noreferrer" class="inline-verify-btn">Pay link ↗</a>` : ""}</dd>
+    <dt>Payment</dt><dd>₹${Math.round(c.cod_amount || 0)} · ${esc(humanPayment(c.payment_mode))}${receiptTxn ? ` <span class="badge badge-resolved mono-num">${esc(receiptTxn)}</span>` : c.payment_link ? ` <a href="${esc(c.payment_link)}" target="_blank" rel="noopener noreferrer" class="inline-verify-btn">Pay link ↗</a>` : ""}</dd>
     <dt>Address</dt><dd>${esc(c.address_line1 || "—")}</dd>
     <dt>Pincode</dt><dd class="mono-num">${esc(c.pincode || "—")} ${c.pincode ? '<button type="button" id="btn-inline-pin-verify" class="inline-verify-btn">Check</button>' : ""}</dd>
+    ${prefTags.length ? `<dt>Rider Note</dt><dd>${esc(prefTags.join(" · "))}</dd>` : ""}
     <dt>Waybill</dt><dd class="mono-num">${esc(c.awb)}</dd>
     <dt>Outreach</dt><dd class="mono-num">₹${(c.cost_inr || 0).toFixed(2)}</dd>
   `;
+
+  const opsDateSel = document.getElementById("ops-date-select");
+  if (opsDateSel && Array.isArray(c.working_dates) && c.working_dates.length) {
+    const prevDate = opsDateSel.value;
+    opsDateSel.innerHTML = c.working_dates
+      .map((d) => `<option value="${esc(d.date)}">${esc(d.label)}</option>`)
+      .join("");
+    if (prevDate && c.working_dates.some((d) => d.date === prevDate)) {
+      opsDateSel.value = prevDate;
+    }
+  }
 
   const inlinePinBtn = document.getElementById("btn-inline-pin-verify");
   if (inlinePinBtn && c.pincode) {
@@ -1235,6 +1294,79 @@ document.querySelectorAll(".ops-quick-action").forEach((btn) => {
   });
 });
 
+document.getElementById("ops-custom-slot-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const dateVal = document.getElementById("ops-date-select")?.value || null;
+  const slotVal = document.getElementById("ops-slot-select")?.value || "morning";
+  const btn = document.getElementById("btn-ops-custom-schedule");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-action`, {
+      method: "POST",
+      body: JSON.stringify({ action: "reattempt", date: dateVal, slot: slotVal }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+    const payload = res?.conversation?.outcome_payload || {};
+    showToast(`Scheduled re-attempt: ${payload.date || dateVal} (${payload.slot || slotVal})`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById("btn-export-csv")?.addEventListener("click", () => {
+  const rows = state.conversations || [];
+  if (!rows.length) {
+    showToast("Load or select orders before exporting CSV");
+    return;
+  }
+  const csvEsc = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+  const headers = ["AWB", "Customer", "Brand", "Status", "Issue", "Language", "City", "Pincode", "Payment", "AmountINR", "OutreachCostINR"];
+  const lines = [
+    headers.join(","),
+    ...rows.map((r) =>
+      [
+        r.awb,
+        r.customer_name || "",
+        r.brand,
+        r.status,
+        r.reason_code,
+        r.language,
+        r.city || "",
+        r.pincode || "",
+        r.payment_mode,
+        Math.round(r.cod_amount || 0),
+        (r.cost_inr || 0).toFixed(2),
+      ]
+        .map(csvEsc)
+        .join(",")
+    ),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `dellivery-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${rows.length} orders to CSV`);
+});
+
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && appShell && !appShell.hidden) {
+    const searchEl = document.getElementById("filter-search");
+    if (searchEl && state.activeView === "view-inbox") {
+      e.preventDefault();
+      searchEl.focus();
+    }
+  }
+});
+
 // ---------- WHATSAPP CHANNEL SIMULATOR ----------
 
 const waForm = document.getElementById("wa-chat-form");
@@ -1535,6 +1667,10 @@ document.querySelectorAll(".pin-sample-chip").forEach((btn) => {
 
 const tmsModal = document.getElementById("tms-modal");
 document.getElementById("btn-open-tms-modal").addEventListener("click", () => tmsModal.showModal());
+document.getElementById("btn-sidebar-new-ndr")?.addEventListener("click", () => {
+  tmsModal.showModal();
+  document.getElementById("sb-name")?.focus();
+});
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
 
 function attachDialogBackdropDismiss(dlg) {
@@ -1672,41 +1808,29 @@ function disconnectRealtimeStream() {
 }
 
 function connectRealtimeStream() {
-  if (typeof EventSource === "undefined") return;
   if (state.realtimeSource) return;
-
   const rtPill = document.getElementById("realtime-pill");
-  const es = new EventSource("/api/events/stream");
-  state.realtimeSource = es;
+  state.realtimeSource = createSharedRealtimeClient({
+    onConnected: () => rtPill?.classList.add("is-live"),
+    onDisconnected: () => rtPill?.classList.remove("is-live"),
+    onUpdate: (payload = {}) => {
+      if (Date.now() - state.lastLocalMutationAt < 350) return;
 
-  const markLive = () => rtPill?.classList.add("is-live");
-  es.addEventListener("connected", markLive);
-  es.onopen = markLive;
-  es.onerror = () => rtPill?.classList.remove("is-live");
-
-  es.addEventListener("update", (ev) => {
-    let payload = {};
-    try {
-      payload = JSON.parse(ev.data || "{}");
-    } catch {
-      payload = {};
-    }
-    if (Date.now() - state.lastLocalMutationAt < 350) return;
-
-    if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
-    state.realtimeTimer = setTimeout(async () => {
-      try {
-        await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
-        if (state.selectedId && (!payload.conversation_id || payload.conversation_id === state.selectedId)) {
-          await selectConversation(state.selectedId);
+      if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
+      state.realtimeTimer = setTimeout(async () => {
+        try {
+          await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+          if (state.selectedId && (!payload.conversation_id || payload.conversation_id === state.selectedId)) {
+            await selectConversation(state.selectedId);
+          }
+          if (payload.type === "brand_updated" && state.activeView === "view-brands") {
+            await loadBrands();
+          }
+        } catch {
+          // Ignore transient sync error during reconnect
         }
-        if (payload.type === "brand_updated" && state.activeView === "view-brands") {
-          await loadBrands();
-        }
-      } catch {
-        // Ignore transient sync error during reconnect
-      }
-    }, 100);
+      }, 100);
+    },
   });
 }
 

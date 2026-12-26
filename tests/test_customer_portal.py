@@ -235,6 +235,43 @@ def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
                 assert r_paid.json()["order"]["is_paid"] is True
                 assert r_paid.json()["order"]["amount_due_inr"] == 0.0
                 assert r_paid.json()["txn_id"].startswith("TXN")
+                assert r_paid.json()["order"]["payment_receipt"]["txn_id"] == r_paid.json()["txn_id"]
+                _ = realtime_q.get_nowait()
+
+                # Delivery instructions + language preference persistence
+                r_prefs = await client.post(
+                    f"/api/customer/orders/{cid}/preferences",
+                    json={
+                        "leave_at_gate": True,
+                        "call_before_arrival": True,
+                        "no_doorbell": True,
+                        "safe_drop_otp": True,
+                        "alternate_contact": "Priya (Sister)",
+                        "delivery_note": "Hand over to security guard at Gate 2",
+                    },
+                )
+                assert r_prefs.status_code == 200
+                assert r_prefs.json()["order"]["preferences"]["leave_at_gate"] is True
+                assert r_prefs.json()["order"]["preferences"]["safe_drop_otp"] is True
+                assert "Priya" in r_prefs.json()["order"]["preferences"]["alternate_contact"]
+                assert "Gate 2" in r_prefs.json()["order"]["preferences"]["delivery_note"]
+                _ = realtime_q.get_nowait()
+
+                r_lang = await client.post(
+                    f"/api/customer/orders/{cid}/language",
+                    json={"language": "hinglish"},
+                )
+                assert r_lang.status_code == 200
+                assert r_lang.json()["order"]["language"] == "hinglish"
+                _ = realtime_q.get_nowait()
+
+                # Paid UPI TXN receipt persists even after a follow-up slot reschedule
+                r_rebook = await client.post(
+                    f"/api/customer/orders/{cid}/reschedule",
+                    json={"date": "2026-12-29", "slot": "evening"},
+                )
+                assert r_rebook.status_code == 200
+                assert r_rebook.json()["order"]["payment_receipt"]["txn_id"] == r_paid.json()["txn_id"]
                 _ = realtime_q.get_nowait()
 
                 r_call = await client.post(f"/api/customer/orders/{cid}/call-me")
@@ -253,6 +290,12 @@ def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
                 r_cancel = await client.post(f"/api/customer/orders/{cid}/cancel")
                 assert r_cancel.status_code == 200
                 assert r_cancel.json()["order"]["status_key"] == "returned"
+                _ = realtime_q.get_nowait()
+
+                r_resume = await client.post(f"/api/customer/orders/{cid}/resume")
+                assert r_resume.status_code == 200
+                assert r_resume.json()["order"]["status_key"] == "action_needed"
+                assert r_resume.json()["order"]["opted_out"] is False
                 _ = realtime_q.get_nowait()
         finally:
             app.state.ctx["realtime"].unsubscribe(realtime_q)

@@ -1,15 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
-  <link rel="icon" type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%23fc8019'/%3E%3Cpath d='M10 13.5L18 9l8 4.5v9L18 27l-8-4.5v-9z' stroke='%23ffffff' stroke-width='2.1' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 13.5L18 18l8-4.5M18 18v9' stroke='%23ffffff' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/styles.css?v=16">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%23fc8019'/%3E%3Cpath d='M10 13.5L18 9l8 4.5v9L18 27l-8-4.5v-9z' stroke='%23ffffff' stroke-width='2.1' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 13.5L18 18l8-4.5M18 18v9' stroke='%23ffffff' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css?v=17">
 </head>
-
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
@@ -22,11 +19,9 @@
         <header class="auth-brand">
           <div class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 36 36" width="36" height="36" fill="none">
-              <rect width="36" height="36" rx="10" fill="#fc8019" />
-              <path d="M10.5 14L18 9.8l7.5 4.2v8L18 26.2 10.5 22v-8z" stroke="#ffffff" stroke-width="2"
-                stroke-linejoin="round" />
-              <path d="M10.5 14L18 18.2l7.5-4.2M18 18.2v8" stroke="#ffffff" stroke-width="1.8"
-                stroke-linejoin="round" />
+              <rect width="36" height="36" rx="10" fill="#fc8019"/>
+              <path d="M10.5 14L18 9.8l7.5 4.2v8L18 26.2 10.5 22v-8z" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M10.5 14L18 18.2l7.5-4.2M18 18.2v8" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
             </svg>
           </div>
           <div class="auth-brand-copy">
@@ -39,10 +34,8 @@
         </header>
 
         <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
-          <button type="button" role="tab" id="tab-signin" aria-selected="true" class="auth-tab active"
-            data-auth-mode="signin">Partner Sign in</button>
-          <button type="button" role="tab" id="tab-signup" aria-selected="false" class="auth-tab"
-            data-auth-mode="signup">Create Partner Account</button>
+          <button type="button" role="tab" id="tab-signin" aria-selected="true" class="auth-tab active" data-auth-mode="signin">Partner Sign in</button>
+          <button type="button" role="tab" id="tab-signup" aria-selected="false" class="auth-tab" data-auth-mode="signup">Create Partner Account</button>
         </div>
 
         <div id="auth-alert" class="inline-alert inline-alert-error" role="alert" hidden></div>
@@ -51,49 +44,50 @@
         <form id="login-form" class="auth-form" method="POST" action="/api/auth/login">
           <div class="auth-intro">
             <h1>Sign in to Partner Desk</h1>
-            <p>Confirm failed COD slots with shoppers on WhatsApp &amp; Voice IVR, update addresses cleanly, and sync
-              back to TMS without duplicate bookings.</p>
+            <p>Confirm failed COD slots with shoppers on WhatsApp &amp; Voice IVR, update addresses cleanly, and sync back to TMS without duplicate bookings.</p>
           </div>
 
           <div class="form-field">
             <label for="login-email">Work email</label>
             <div class="input-icon-wrap">
-              <svg aria-hidden="true" class="field-icon" viewBox="0 0 20 20" width="16" height="16" fill="none">
-                <rect x="2.5" y="4.5" width="15" height="11" rx="2" stroke="currentColor" stroke-width="1.5" />
-                <path d="M3.5 6l6.5 4.6L16.5 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-              <input type="email" id="login-email" name="email" autocomplete="username" autocorrect="off"
-                autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="fatima@dellivery.in" required>
+              <svg aria-hidden="true" class="field-icon" viewBox="0 0 20 20" width="16" height="16" fill="none"><rect x="2.5" y="4.5" width="15" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 6l6.5 4.6L16.5 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <input
+                type="email"
+                id="login-email"
+                name="email"
+                autocomplete="username"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                enterkeyhint="next"
+                placeholder="fatima@dellivery.in"
+                required
+              >
             </div>
           </div>
 
           <div class="form-field">
             <label for="login-password">Password</label>
             <div class="password-field input-icon-wrap">
-              <svg aria-hidden="true" class="field-icon" viewBox="0 0 20 20" width="16" height="16" fill="none">
-                <rect x="4" y="9" width="12" height="7.5" rx="2" stroke="currentColor" stroke-width="1.5" />
-                <path d="M6.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9" stroke="currentColor" stroke-width="1.5"
-                  stroke-linecap="round" />
-              </svg>
-              <input type="password" id="login-password" name="password" autocomplete="current-password"
-                enterkeyhint="done" placeholder="Enter your password" required>
-              <button type="button" class="pw-toggle" data-target="login-password" aria-pressed="false"
-                aria-label="Show password">
-                <svg aria-hidden="true" class="icon-eye" viewBox="0 0 20 20" width="16" height="16" fill="none">
-                  <path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor"
-                    stroke-width="1.5" />
-                  <circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5" />
-                </svg>
+              <svg aria-hidden="true" class="field-icon" viewBox="0 0 20 20" width="16" height="16" fill="none"><rect x="4" y="9" width="12" height="7.5" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <input
+                type="password"
+                id="login-password"
+                name="password"
+                autocomplete="current-password"
+                enterkeyhint="done"
+                placeholder="Enter your password"
+                required
+              >
+              <button type="button" class="pw-toggle" data-target="login-password" aria-pressed="false" aria-label="Show password">
+                <svg aria-hidden="true" class="icon-eye" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>
               </button>
             </div>
           </div>
 
           <button type="submit" id="btn-login-submit" class="btn btn-brand btn-lg btn-block">
             <span>Sign in to Partner Desk</span>
-            <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none">
-              <path d="M4 9h10m0 0-3.5-3.5M14 9l-3.5 3.5" stroke="currentColor" stroke-width="1.7"
-                stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M4 9h10m0 0-3.5-3.5M14 9l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
 
           <p class="auth-switch-copy">
@@ -152,14 +146,31 @@
 
           <div class="form-field">
             <label for="signup-name">Full name</label>
-            <input type="text" id="signup-name" name="full_name" autocomplete="name" enterkeyhint="next"
-              placeholder="Aarav Mehta" required>
+            <input
+              type="text"
+              id="signup-name"
+              name="full_name"
+              autocomplete="name"
+              enterkeyhint="next"
+              placeholder="Aarav Mehta"
+              required
+            >
           </div>
 
           <div class="form-field">
             <label for="signup-email">Work email</label>
-            <input type="email" id="signup-email" name="email" autocomplete="username" autocorrect="off"
-              autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="aarav@dellivery.in" required>
+            <input
+              type="email"
+              id="signup-email"
+              name="email"
+              autocomplete="username"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="next"
+              placeholder="aarav@dellivery.in"
+              required
+            >
           </div>
 
           <div class="two-col">
@@ -190,29 +201,26 @@
               <span id="pw-strength-label" class="muted-hint">Min 8 characters</span>
             </div>
             <div class="password-field input-icon-wrap">
-              <svg aria-hidden="true" class="field-icon" viewBox="0 0 20 20" width="16" height="16" fill="none">
-                <rect x="4" y="9" width="12" height="7.5" rx="2" stroke="currentColor" stroke-width="1.5" />
-                <path d="M6.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9" stroke="currentColor" stroke-width="1.5"
-                  stroke-linecap="round" />
-              </svg>
-              <input type="password" id="signup-password" name="password" autocomplete="new-password" minlength="8"
-                aria-describedby="pw-strength-label" enterkeyhint="done" placeholder="At least 8 characters" required>
-              <button type="button" class="pw-toggle" data-target="signup-password" aria-pressed="false"
-                aria-label="Show password">
-                <svg aria-hidden="true" class="icon-eye" viewBox="0 0 20 20" width="16" height="16" fill="none">
-                  <path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor"
-                    stroke-width="1.5" />
-                  <circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5" />
-                </svg>
+              <svg aria-hidden="true" class="field-icon" viewBox="0 0 20 20" width="16" height="16" fill="none"><rect x="4" y="9" width="12" height="7.5" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <input
+                type="password"
+                id="signup-password"
+                name="password"
+                autocomplete="new-password"
+                minlength="8"
+                aria-describedby="pw-strength-label"
+                enterkeyhint="done"
+                placeholder="At least 8 characters"
+                required
+              >
+              <button type="button" class="pw-toggle" data-target="signup-password" aria-pressed="false" aria-label="Show password">
+                <svg aria-hidden="true" class="icon-eye" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>
               </button>
             </div>
-            <div class="pw-meter-track" aria-hidden="true">
-              <div id="pw-strength-bar" class="pw-meter-fill"></div>
-            </div>
+            <div class="pw-meter-track" aria-hidden="true"><div id="pw-strength-bar" class="pw-meter-fill"></div></div>
           </div>
 
-          <button type="submit" id="btn-signup-submit" class="btn btn-brand btn-lg btn-block">Create account &amp;
-            continue</button>
+          <button type="submit" id="btn-signup-submit" class="btn btn-brand btn-lg btn-block">Create account &amp; continue</button>
 
           <p class="auth-switch-copy">
             Already registered?
@@ -234,9 +242,14 @@
         </div>
 
         <div class="showcase-photo-wrap">
-          <img src="/static/images/hero-courier.jpg"
+          <img
+            src="/static/images/hero-courier.jpg"
             alt="A smiling delivery partner handing a sealed parcel to a shopper at a sunlit doorstep"
-            class="showcase-photo" fetchpriority="high" width="1200" height="900">
+            class="showcase-photo"
+            fetchpriority="high"
+            width="1200"
+            height="900"
+          >
           <div class="showcase-order-float">
             <span class="float-badge-green">UPI Paid ✓ · Re-attempted</span>
             <strong>₹799 COD → Confirmed Tomorrow 9–1 PM</strong>
@@ -246,8 +259,7 @@
 
         <div class="showcase-body">
           <h2>Turn missed COD drop-offs into completed doorstep deliveries.</h2>
-          <p>Reach shoppers politely in minutes via WhatsApp-style chat or voice IVR, verify landmarks &amp; pincodes
-            live, collect instant UPI pay links, and write back idempotently to TMS.</p>
+          <p>Reach shoppers politely in minutes via WhatsApp-style chat or voice IVR, verify landmarks &amp; pincodes live, collect instant UPI pay links, and write back idempotently to TMS.</p>
           <div class="showcase-metrics">
             <div class="showcase-metric">
               <strong>18%</strong>
@@ -267,154 +279,153 @@
     </aside>
   </div>
 
-  <!-- AUTHENTICATED PARTNER WORKSPACE (SWIGGY / ZOMATO / BLINKIT TOPBAR SHELL) -->
+  <!-- AUTHENTICATED PARTNER WORKSPACE (LEFT SIDE PANEL SHELL) -->
   <div id="app-shell" class="app-shell" hidden>
+    <!-- Mobile Slide-In Navigation Drawer -->
     <dialog id="mobile-nav-drawer" class="mobile-drawer" closedby="any" aria-label="Navigation menu">
       <div class="drawer-head">
         <span class="brand-name">Dellivery Partner</span>
-        <button type="button" id="btn-close-mobile-nav" class="btn btn-icon-neutral"
-          aria-label="Close navigation">✕</button>
+        <button type="button" id="btn-close-mobile-nav" class="btn btn-icon-neutral" aria-label="Close navigation" autofocus>✕</button>
       </div>
       <div id="mobile-nav-mount"></div>
     </dialog>
 
-    <!-- Single-row compact Sticky Partner Topbar (Swiggy/Zomato Partner Style) -->
-    <header class="partner-topbar" aria-label="Primary workspace bar">
-      <div class="topbar-left">
-        <button type="button" id="btn-open-mobile-nav" class="btn btn-outline btn-icon-only mobile-only"
-          aria-label="Open navigation">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none">
-            <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.75"
-              stroke-linecap="round" />
-          </svg>
-        </button>
-
-        <div class="topbar-brand">
+    <!-- Swiggy / Blinkit Crisp Daylight Left Side Panel -->
+    <aside id="left-sidebar" class="left-sidebar" aria-label="Workspace navigation panel">
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
           <div class="brand-badge-sm" aria-hidden="true">
-            <svg viewBox="0 0 30 30" width="28" height="28" fill="none">
-              <rect width="30" height="30" rx="8" fill="#fc8019" />
-              <path d="M8.8 11.8L15 8.2l6.2 3.6v6.4L15 21.8l-6.2-3.6v-6.4z" stroke="#ffffff" stroke-width="1.7"
-                stroke-linejoin="round" />
-              <path d="M8.8 11.8L15 15.4l6.2-3.6M15 15.4v6.4" stroke="#ffffff" stroke-width="1.5"
-                stroke-linejoin="round" />
+            <svg viewBox="0 0 30 30" width="30" height="30" fill="none">
+              <rect width="30" height="30" rx="8" fill="#fc8019"/>
+              <path d="M8.8 11.8L15 8.2l6.2 3.6v6.4L15 21.8l-6.2-3.6v-6.4z" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round"/>
+              <path d="M8.8 11.8L15 15.4l6.2-3.6M15 15.4v6.4" stroke="#ffffff" stroke-width="1.55" stroke-linejoin="round"/>
             </svg>
           </div>
-          <div class="topbar-brand-text">
+          <div class="sidebar-brand-copy">
             <span class="topbar-title">Dellivery</span>
             <span id="sidebar-portal-subtitle" class="topbar-subtitle">Partner Desk</span>
           </div>
         </div>
-
-        <nav class="partner-nav sidebar-nav" aria-label="Primary">
-          <button type="button" class="nav-item active" data-view="view-inbox" aria-current="page">
-            <span class="nav-label">Orders Inbox</span>
-            <span class="nav-count" id="nav-badge-open">0</span>
-          </button>
-
-          <button type="button" class="nav-item" data-view="view-overview">
-            <span class="nav-label">Business Summary</span>
-          </button>
-
-          <button type="button" class="nav-item" data-view="view-whatsapp">
-            <span class="nav-label">Shopper View</span>
-          </button>
-
-          <button type="button" class="nav-item" data-view="view-brands">
-            <span class="nav-label">Brand Rules</span>
-          </button>
-
-          <button type="button" class="nav-item" data-view="view-eval">
-            <span class="nav-label">Pincode &amp; QA</span>
-          </button>
-        </nav>
+        <button type="button" id="btn-toggle-sidebar" class="sidebar-collapse-btn" title="Collapse or expand side panel" aria-label="Collapse side panel" aria-expanded="true">
+          <svg aria-hidden="true" viewBox="0 0 18 18" width="15" height="15" fill="none"><path d="M11 4.5L6.5 9l4.5 4.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
 
-      <div class="topbar-right">
-        <div id="sidebar-tms-card" class="topbar-tms-card">
-          <button type="button" id="btn-open-tms-modal" class="tms-pill-btn"
-            title="Configure TMS API Key & Live Polling">
+      <div class="sidebar-role-wrap">
+        <span id="sidebar-role-pill" class="role-chip-side">NDR Desk Lead</span>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Primary">
+        <button type="button" class="nav-item active" data-view="view-inbox" aria-current="page" title="Delivery Orders Inbox">
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M3.5 5.5A1.5 1.5 0 0 1 5 4h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5v-9z" stroke="currentColor" stroke-width="1.65"/><path d="M3.5 11.5h3.8l1.2 2h3l1.2-2h3.8" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/></svg>
+          <span class="nav-label">Orders Inbox</span>
+          <span class="nav-count" id="nav-badge-open">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="view-overview" title="Partner Business Summary">
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M4 15.5V9.5M8.5 15.5V5M13 15.5v-4M17 15.5H3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="nav-label">Business Summary</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="view-whatsapp" title="Shopper View Simulator">
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 3.5A6.5 6.5 0 0 0 4.4 13.3L3.5 16.5l3.3-.9A6.5 6.5 0 1 0 10 3.5z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/></svg>
+          <span class="nav-label">Shopper View</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="view-brands" title="Brand Partner Rules">
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M4 6h12M4 10h12M4 14h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="nav-label">Brand Rules</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="view-eval" title="Pincode Serviceability and QA">
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 3.5l5.5 2.1v4.4c0 3.4-2.3 5.7-5.5 6.6-3.2-.9-5.5-3.2-5.5-6.6V5.6L10 3.5z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="M7.5 10.2l1.8 1.8 3.4-3.6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="nav-label">Pincode &amp; QA</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-quick-group">
+        <span class="sidebar-section-label">Quick Actions</span>
+        <button type="button" id="btn-sidebar-new-ndr" class="sidebar-action-link">
+          <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span class="nav-label">New Test Delivery</span>
+        </button>
+        <a href="/customer" target="_blank" rel="noopener noreferrer" class="sidebar-action-link">
+          <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M7 4.5H4.5A1.5 1.5 0 0 0 3 6v7.5A1.5 1.5 0 0 0 4.5 15H12a1.5 1.5 0 0 0 1.5-1.5V11M10.5 3H15v4.5M15 3l-6.5 6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="nav-label">Customer Portal ↗</span>
+        </a>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div id="sidebar-tms-card" class="sidebar-tms-card">
+          <div class="tms-card-top">
             <span class="tms-dot" id="tms-dot" aria-hidden="true"></span>
-            <span id="health-pill" class="tms-pill-label">Local Sandbox</span>
-          </button>
+            <span id="health-pill" class="tms-card-status">Local Pilot Mode</span>
+          </div>
+          <button type="button" id="btn-open-tms-modal" class="btn btn-sm btn-outline btn-block">Connect Live TMS</button>
         </div>
 
-        <div class="topbar-user-pill">
+        <div class="sidebar-user-box">
           <div class="avatar-circle avatar-orange avatar-sm" id="user-initials">FK</div>
-          <div class="topbar-user-copy">
-            <div class="topbar-user-line">
-              <strong id="user-display-name">Fatima Khan</strong>
-              <span id="sidebar-role-pill" class="role-chip-light">NDR Lead</span>
-            </div>
-            <span id="user-display-sub" class="topbar-user-sub">Gurugram NDR Desk</span>
+          <div class="sidebar-user-copy">
+            <strong id="user-display-name">Fatima Khan</strong>
+            <span id="user-display-sub" class="sidebar-user-sub">Gurugram NDR Desk</span>
           </div>
           <button type="button" id="btn-logout" class="btn-icon-ghost" title="Sign out" aria-label="Sign out">
-            <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none">
-              <path d="M11.5 12.5L15 9m0 0-3.5-3.5M15 9H6.5M8.5 3.5H5A1.5 1.5 0 0 0 3.5 5v8A1.5 1.5 0 0 0 5 14.5h3.5"
-                stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M11.5 12.5L15 9m0 0-3.5-3.5M15 9H6.5M8.5 3.5H5A1.5 1.5 0 0 0 3.5 5v8A1.5 1.5 0 0 0 5 14.5h3.5" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
       </div>
-    </header>
+    </aside>
 
-    <!-- Main Content Column (Non-sticky View Toolbar + Full-width Canvas) -->
+    <!-- Main Right Workspace (No top tabs!) -->
     <div class="workspace-main">
-      <section class="view-toolbar" aria-label="Current section controls">
+      <header class="workspace-topbar" aria-label="Active workspace header">
         <div class="toolbar-title-group">
-          <div class="toolbar-headline-row">
-            <h1 id="view-title">Delivery Orders Inbox</h1>
-            <span id="realtime-pill" class="sync-status-pill" title="Real-time updates via Server-Sent Events">
-              <span class="pulse-green" aria-hidden="true"></span>
-              <span>Live Sync</span>
-            </span>
+          <button type="button" id="btn-open-mobile-nav" class="btn btn-outline btn-icon-only mobile-only" aria-label="Open navigation" aria-controls="mobile-nav-drawer" aria-expanded="false">
+            <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+          </button>
+          <div>
+            <div class="toolbar-headline-row">
+              <h1 id="view-title">Delivery Orders Inbox</h1>
+              <span id="realtime-pill" class="sync-status-pill" title="Real-time updates via Server-Sent Events">
+                <span class="pulse-green" aria-hidden="true"></span>
+                <span>Live Sync</span>
+              </span>
+            </div>
+            <p id="view-subtitle">Confirm COD slots, fix landmarks, and send UPI pay links across 4 languages.</p>
           </div>
-          <p id="view-subtitle">Confirm COD slots, fix landmarks, and send UPI pay links across 4 languages.</p>
         </div>
 
         <div class="toolbar-actions">
-          <button type="button" id="btn-open-ai-modal" class="btn btn-outline btn-sm"
-            title="Configure Gemini AI & Voice Engine">
+          <button type="button" id="btn-open-ai-modal" class="btn btn-outline btn-sm" title="Configure Gemini AI & Voice Engine">
             <span class="status-dot" id="ai-dot" aria-hidden="true"></span>
             <span id="ai-pill-label">Gemini AI</span>
           </button>
-          <a href="/customer" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Shopper Portal
-            ↗</a>
+          <button type="button" id="btn-export-csv" class="btn btn-outline btn-sm" title="Download visible orders report as CSV">Export CSV</button>
           <button type="button" id="btn-customer-voice-header" class="btn btn-brand btn-sm" hidden>
-            <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none">
-              <path
-                d="M4.2 3.3h2.6l1.1 2.9-1.5 1.1a9.2 9.2 0 0 0 4.3 4.3l1.1-1.5 2.9 1.1v2.6a1.3 1.3 0 0 1-1.4 1.3A11.3 11.3 0 0 1 2.9 4.7a1.3 1.3 0 0 1 1.3-1.4z"
-                stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none"><path d="M4.2 3.3h2.6l1.1 2.9-1.5 1.1a9.2 9.2 0 0 0 4.3 4.3l1.1-1.5 2.9 1.1v2.6a1.3 1.3 0 0 1-1.4 1.3A11.3 11.3 0 0 1 2.9 4.7a1.3 1.3 0 0 1 1.3-1.4z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
             Request AI Voice Call
           </button>
           <button type="button" id="btn-seed-pilot" class="btn btn-brand btn-sm">
-            <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none">
-              <path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none"><path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
             Load Sample Orders
           </button>
           <button type="button" id="btn-refresh-all" class="btn btn-outline btn-sm">
-            <svg aria-hidden="true" viewBox="0 0 18 18" width="13" height="13" fill="none">
-              <path d="M14.5 9a5.5 5.5 0 1 1-1.6-3.9M14.5 3.5v2.6h-2.6" stroke="currentColor" stroke-width="1.6"
-                stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 18 18" width="13" height="13" fill="none"><path d="M14.5 9a5.5 5.5 0 1 1-1.6-3.9M14.5 3.5v2.6h-2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Refresh
           </button>
         </div>
-      </section>
+      </header>
 
       <main id="main-content" class="view-container" tabindex="-1">
-        <!-- VIEW 1: DELIVERY ORDERS INBOX (SWIGGY / BLINKIT STORE DESK) -->
+        <!-- VIEW 1: DELIVERY ORDERS INBOX -->
         <section id="view-inbox" class="app-view inbox-layout">
           <div class="inbox-queue-col">
             <div class="queue-filter-box">
               <div class="input-icon-wrap">
-                <svg aria-hidden="true" class="field-icon" viewBox="0 0 18 18" width="15" height="15" fill="none">
-                  <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.5" />
-                  <path d="M12 12l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                </svg>
+                <svg aria-hidden="true" class="field-icon" viewBox="0 0 18 18" width="15" height="15" fill="none"><circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M12 12l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                 <label for="filter-search" class="visually-hidden">Search customer, brand, city, or order</label>
-                <input type="search" id="filter-search" placeholder="Search order, shopper, brand, AWB…">
+                <input type="search" id="filter-search" placeholder="Search order, shopper, brand, AWB… (⌘K)">
               </div>
               <div class="filter-row-two">
                 <select id="filter-status" class="branded-select" aria-label="Filter by status">
@@ -458,11 +469,16 @@
 
           <div class="inbox-chat-col">
             <div id="detail-empty" class="friendly-empty">
-              <img src="/static/images/delivery-journey.jpg" alt="Delivery partner parcel illustration"
-                class="empty-hero-illus" width="340" height="190" loading="lazy">
+              <img
+                src="/static/images/delivery-journey.jpg"
+                alt="Delivery partner parcel illustration"
+                class="empty-hero-illus"
+                width="340"
+                height="190"
+                loading="lazy"
+              >
               <h2>Select an order to assist the shopper</h2>
-              <p>Pick an order thread on the left or load 18 pilot deliveries across English, Hinglish, हिन्दी, and
-                தமிழ்.</p>
+              <p>Pick an order thread on the left or load 18 pilot deliveries across English, Hinglish, हिन्दी, and தமிழ்.</p>
               <div class="empty-cta-row">
                 <button type="button" id="btn-empty-seed" class="btn btn-brand">Load Sample Orders</button>
                 <button type="button" id="btn-empty-sim" class="btn btn-outline">Start Shopper Test Chat</button>
@@ -501,44 +517,31 @@
                 <div class="composer-header">
                   <div class="composer-header-bar">
                     <div class="mode-pills" role="radiogroup" aria-label="Choose who is replying">
-                      <button type="button" class="mode-pill is-active" data-compose-mode="ops">Reply as Partner
-                        Desk</button>
+                      <button type="button" class="mode-pill is-active" data-compose-mode="ops">Reply as Partner Desk</button>
                       <button type="button" class="mode-pill" data-compose-mode="customer">Simulate Shopper</button>
                     </div>
                     <div class="composer-bar-tools">
-                      <button type="button" id="btn-ai-suggest" class="btn btn-xs btn-orange-soft">Suggest AI
-                        Reply</button>
-                      <button type="button" id="btn-toggle-presets" class="btn btn-xs btn-ghost" hidden>Sample Replies
-                        ▾</button>
+                      <button type="button" id="btn-ai-suggest" class="btn btn-xs btn-orange-soft">Suggest AI Reply</button>
+                      <button type="button" id="btn-toggle-presets" class="btn btn-xs btn-ghost" hidden>Sample Replies ▾</button>
                     </div>
                   </div>
                   <div id="quick-phrase-wrap" class="quick-samples" hidden>
-                    <button type="button" class="sample-chip" data-sample="Deliver tomorrow morning please">Tomorrow
-                      AM</button>
-                    <button type="button" class="sample-chip" data-sample="Parso shaam mein aa jao bhaiya">Parso
-                      shaam</button>
-                    <button type="button" class="sample-chip"
-                      data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102">Wrong
-                      pin 41102</button>
+                    <button type="button" class="sample-chip" data-sample="Deliver tomorrow morning please">Tomorrow AM</button>
+                    <button type="button" class="sample-chip" data-sample="Parso shaam mein aa jao bhaiya">Parso shaam</button>
+                    <button type="button" class="sample-chip" data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102">Wrong pin 41102</button>
                     <button type="button" class="sample-chip" data-sample="Sorry, 411021 hai">Fix pin 411021</button>
-                    <button type="button" class="sample-chip" data-sample="Can I pay via UPI link?">UPI online
-                      link</button>
+                    <button type="button" class="sample-chip" data-sample="Can I pay via UPI link?">UPI online link</button>
                     <button type="button" class="sample-chip" data-sample="Yes, correct">Confirm yes</button>
-                    <button type="button" class="sample-chip sample-chip-stop" data-sample="STOP">Opt-out
-                      (STOP)</button>
+                    <button type="button" class="sample-chip sample-chip-stop" data-sample="STOP">Opt-out (STOP)</button>
                   </div>
                 </div>
 
                 <div class="composer-row">
                   <label for="inbox-composer-input" class="visually-hidden">Write message</label>
-                  <textarea id="inbox-composer-input" rows="2"
-                    placeholder="Reply to the shopper cleanly (auto-switches thread to Partner Desk)…"></textarea>
+                  <textarea id="inbox-composer-input" rows="2" placeholder="Reply to the shopper cleanly (auto-switches thread to Partner Desk)…"></textarea>
                   <button type="submit" id="btn-inbox-send" class="btn btn-brand">
                     <span>Send</span>
-                    <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none">
-                      <path d="M2.5 9l12.5-5.5L11.5 16l-2.8-5.2L2.5 9z" stroke="currentColor" stroke-width="1.6"
-                        stroke-linejoin="round" />
-                    </svg>
+                    <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none"><path d="M2.5 9l12.5-5.5L11.5 16l-2.8-5.2L2.5 9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
                   </button>
                 </div>
               </form>
@@ -547,10 +550,15 @@
 
           <aside class="inbox-details-col scroller" aria-label="Order summary and activity">
             <div id="context-empty" class="empty-details">
-              <img src="/static/images/empty-dispatch.jpg" alt="Parcel box and pin emblem" class="empty-mini-img"
-                width="140" height="105" loading="lazy">
-              <p>Recovery stage, order metadata, one-click resolutions, IVR voice controls, and event history appear
-                here.</p>
+              <img
+                src="/static/images/empty-dispatch.jpg"
+                alt="Parcel box and pin emblem"
+                class="empty-mini-img"
+                width="140"
+                height="105"
+                loading="lazy"
+              >
+              <p>Recovery stage, order metadata, delivery instructions, custom slot scheduling, IVR voice controls, and event history appear here.</p>
             </div>
 
             <div id="context-panel" hidden>
@@ -569,39 +577,43 @@
 
               <div class="detail-block">
                 <h3>Quick Resolutions</h3>
-                <p class="help-xs">Confirm an outcome cleanly in one click:</p>
+                <p class="help-xs">Confirm an outcome in one click or choose a working day:</p>
                 <div class="resolution-btns">
-                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="reattempt">Schedule
-                    next working morning</button>
-                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="prepaid">Switch to
-                    UPI online pay</button>
-                  <button type="button" class="btn btn-sm btn-danger-soft ops-quick-action" data-action="rto">Mark as
-                    Return (RTO)</button>
+                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="reattempt">Schedule next working morning</button>
+                  <button type="button" class="btn btn-sm btn-outline ops-quick-action" data-action="prepaid">Switch to UPI online pay</button>
+                  <button type="button" class="btn btn-sm btn-danger-soft ops-quick-action" data-action="rto">Mark as Return (RTO)</button>
                 </div>
+
+                <form id="ops-custom-slot-form" class="ops-custom-slot">
+                  <label for="ops-date-select" class="help-xs">Custom working date &amp; window:</label>
+                  <div class="custom-slot-row">
+                    <select id="ops-date-select" class="branded-select" aria-label="Delivery working date"></select>
+                    <select id="ops-slot-select" class="branded-select" aria-label="Time slot">
+                      <option value="morning">9 AM–1 PM</option>
+                      <option value="afternoon">1 PM–5 PM</option>
+                      <option value="evening">5 PM–9 PM</option>
+                    </select>
+                    <button type="submit" id="btn-ops-custom-schedule" class="btn btn-sm btn-brand">Set</button>
+                  </div>
+                </form>
               </div>
 
               <div id="voice-panel" class="detail-block voice-card" hidden>
                 <div class="detail-block-head">
                   <div class="voice-title-eq">
-                    <div class="eq-bars" id="voice-eq" aria-hidden="true">
-                      <span></span><span></span><span></span><span></span>
-                    </div>
+                    <div class="eq-bars" id="voice-eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                     <h3>Automated Voice Call</h3>
                     <span id="voice-status-badge" class="badge badge-neutral">Ready</span>
                   </div>
                   <button type="button" id="btn-speak-voice" class="btn btn-xs btn-outline">Play AI Voice</button>
                 </div>
-                <audio id="voice-audio-player" class="voice-audio-el" controls preload="none"
-                  aria-details="voice-script-preview"></audio>
+                <audio id="voice-audio-player" class="voice-audio-el" controls preload="none" aria-details="voice-script-preview"></audio>
                 <p id="voice-script-preview" class="voice-script-box"></p>
                 <p class="help-xs">Simulate customer keypad press during call:</p>
                 <div class="keypad-row">
-                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="1">Press 1 ·
-                    Re-attempt</button>
-                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="2">Press 2 · UPI
-                    Link</button>
-                  <button type="button" class="btn btn-xs btn-danger-soft dtmf-btn" data-digit="3">Press 3 ·
-                    Cancel</button>
+                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="1">Press 1 · Re-attempt</button>
+                  <button type="button" class="btn btn-xs btn-outline dtmf-btn" data-digit="2">Press 2 · UPI Link</button>
+                  <button type="button" class="btn btn-xs btn-danger-soft dtmf-btn" data-digit="3">Press 3 · Cancel</button>
                 </div>
               </div>
 
@@ -613,21 +625,18 @@
           </aside>
         </section>
 
-        <!-- VIEW 2: PARTNER BUSINESS SUMMARY (SWIGGY / ZOMATO PAYOUT & SLA STYLE) -->
+        <!-- VIEW 2: PARTNER BUSINESS SUMMARY -->
         <section id="view-overview" class="app-view view-scroll" hidden>
           <div class="overview-banner">
             <div class="overview-banner-text">
               <span class="banner-eyebrow">PARTNER RECOVERY LEDGER · LAST-MILE COD</span>
               <h2>Save ₹150–₹200 per delivery by rescuing COD orders before dispatch lock</h2>
-              <p>Track shopper response rate, multilingual conversion across English, Hinglish, Hindi &amp; Tamil, and
-                net reverse-freight avoided across 2,000 D2C partner brands.</p>
+              <p>Track shopper response rate, multilingual conversion across English, Hinglish, Hindi &amp; Tamil, and net reverse-freight avoided across 2,000 D2C partner brands.</p>
               <div class="banner-ring-pill">
                 <div class="ring-inline" aria-label="Rescue rate indicator">
                   <svg class="ring-svg" viewBox="0 0 96 96" width="68" height="68">
-                    <circle cx="48" cy="48" r="40" fill="none" stroke="#e9eaee" stroke-width="8" />
-                    <circle id="overview-ring-arc" cx="48" cy="48" r="40" fill="none" stroke="#fc8019" stroke-width="8"
-                      stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33"
-                      transform="rotate(-90 48 48)" />
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="#e9eaee" stroke-width="8"/>
+                    <circle id="overview-ring-arc" cx="48" cy="48" r="40" fill="none" stroke="#fc8019" stroke-width="8" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33" transform="rotate(-90 48 48)"/>
                   </svg>
                   <div class="ring-center">
                     <strong id="overview-ring-pct" class="mono-num">0%</strong>
@@ -635,15 +644,20 @@
                 </div>
                 <div>
                   <strong class="ring-caption-title">Current NDR Rescue Rate</strong>
-                  <p class="muted-xs">Percentage of missed COD orders converted into scheduled drop-offs or UPI paid.
-                  </p>
+                  <p class="muted-xs">Percentage of missed COD orders converted into scheduled drop-offs or UPI paid.</p>
                 </div>
               </div>
             </div>
             <div class="overview-banner-visual">
-              <img src="/static/images/delivery-journey.jpg"
-                alt="Dellivery van, parcel box, message bubble, and location pin" class="banner-illus-img" width="640"
-                height="360" fetchpriority="low" loading="lazy">
+              <img
+                src="/static/images/delivery-journey.jpg"
+                alt="Dellivery van, parcel box, message bubble, and location pin"
+                class="banner-illus-img"
+                width="640"
+                height="360"
+                fetchpriority="low"
+                loading="lazy"
+              >
               <div class="photo-corner-pill">
                 <span class="pulse-green" aria-hidden="true"></span>
                 <span>4 Languages · Real-Time TMS Sync</span>
@@ -656,19 +670,12 @@
               <div class="kpi-head-row">
                 <span class="kpi-name">Customers Reached</span>
                 <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none">
-                    <circle cx="7" cy="6.2" r="2.7" stroke="currentColor" stroke-width="1.5" />
-                    <path d="M2.5 14.5a4.5 4.5 0 0 1 9 0" stroke="currentColor" stroke-width="1.5"
-                      stroke-linecap="round" />
-                  </svg>
+                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><circle cx="7" cy="6.2" r="2.7" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 14.5a4.5 4.5 0 0 1 9 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                 </span>
               </div>
               <div class="kpi-num-spark">
                 <strong class="kpi-num mono-num" id="kpi-contacted">0</strong>
-                <svg class="kpi-sparkline spark-orange" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true">
-                  <path d="M2 20 C 16 18, 22 12, 34 14 S 54 6, 68 9 T 86 4" fill="none" stroke="currentColor"
-                    stroke-width="2" stroke-linecap="round" />
-                </svg>
+                <svg class="kpi-sparkline spark-orange" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 20 C 16 18, 22 12, 34 14 S 54 6, 68 9 T 86 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               </div>
               <span class="kpi-foot" id="kpi-open-sub">0 waiting reply · 0 confirming</span>
             </article>
@@ -677,19 +684,12 @@
               <div class="kpi-head-row">
                 <span class="kpi-name">Deliveries Rescued</span>
                 <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none">
-                    <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" />
-                    <path d="M6.2 9.2l2 2 3.8-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
-                      stroke-linejoin="round" />
-                  </svg>
+                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M6.2 9.2l2 2 3.8-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </span>
               </div>
               <div class="kpi-num-spark">
                 <strong class="kpi-num mono-num" id="kpi-rescued">0%</strong>
-                <svg class="kpi-sparkline spark-green" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true">
-                  <path d="M2 22 C 18 20, 32 16, 44 12 S 68 7, 86 3" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" />
-                </svg>
+                <svg class="kpi-sparkline spark-green" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 22 C 18 20, 32 16, 44 12 S 68 7, 86 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               </div>
               <span class="kpi-foot" id="kpi-rescued-sub">0 rescued via chat or IVR</span>
             </article>
@@ -698,18 +698,12 @@
               <div class="kpi-head-row">
                 <span class="kpi-name">Median Resolution Time</span>
                 <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none">
-                    <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" />
-                    <path d="M9 5.5V9l2.4 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                  </svg>
+                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M9 5.5V9l2.4 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                 </span>
               </div>
               <div class="kpi-num-spark">
                 <strong class="kpi-num mono-num" id="kpi-ttr">0s</strong>
-                <svg class="kpi-sparkline spark-dark" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true">
-                  <path d="M2 6 C 20 8, 34 15, 48 16 S 70 19, 86 21" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" />
-                </svg>
+                <svg class="kpi-sparkline spark-dark" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 6 C 20 8, 34 15, 48 16 S 70 19, 86 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               </div>
               <span class="kpi-foot" id="kpi-resolved-sub">0% closed · Avg 0s</span>
             </article>
@@ -718,18 +712,12 @@
               <div class="kpi-head-row">
                 <span class="kpi-name">Net Freight Saved</span>
                 <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none">
-                    <path d="M5.5 4.5h7M5.5 7.5h7M8.5 4.5a3 3 0 0 1 0 6H5.5l5.5 4.5" stroke="currentColor"
-                      stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
+                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M5.5 4.5h7M5.5 7.5h7M8.5 4.5a3 3 0 0 1 0 6H5.5l5.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </span>
               </div>
               <div class="kpi-num-spark">
                 <strong class="kpi-num mono-num" id="kpi-savings">₹0</strong>
-                <svg class="kpi-sparkline spark-amber" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true">
-                  <path d="M2 21 C 22 21, 34 14, 52 10 S 70 6, 86 3" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" />
-                </svg>
+                <svg class="kpi-sparkline spark-amber" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 21 C 22 21, 34 14, 52 10 S 70 6, 86 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               </div>
               <span class="kpi-foot" id="kpi-cost-sub">₹0.00 cost / rescue vs ₹175 RTO</span>
             </article>
@@ -776,9 +764,14 @@
                 </div>
               </div>
               <div class="desk-photo-frame mt-sm">
-                <img src="/static/images/ops-team.jpg"
+                <img
+                  src="/static/images/ops-team.jpg"
                   alt="Partner operations specialist at Gurugram desk coordinating courier re-attempts"
-                  class="desk-photo-img" width="640" height="360" loading="lazy">
+                  class="desk-photo-img"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                >
                 <div class="desk-photo-caption">
                   <span class="badge badge-resolved">Zero Cold Calls</span>
                   <span>Shoppers confirm via WhatsApp or IVR before ops steps in.</span>
@@ -793,21 +786,14 @@
               <p class="muted-xs">Rescued share across English, Hinglish, हिन्दी &amp; தமிழ்.</p>
               <div class="chart-legend" aria-hidden="true">
                 <span class="chart-legend-item"><i class="legend-swatch" style="background:#0c831f"></i>Rescued</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#fc8019"></i>In
-                  progress</span>
+                <span class="chart-legend-item"><i class="legend-swatch" style="background:#fc8019"></i>In progress</span>
                 <span class="chart-legend-item"><i class="legend-swatch" style="background:#d97706"></i>Team help</span>
                 <span class="chart-legend-item"><i class="legend-swatch" style="background:#e23744"></i>RTO</span>
               </div>
               <div id="chart-by-lang" class="stacked-viz" role="region" aria-label="Language performance bars"></div>
               <table class="data-table">
                 <thead>
-                  <tr>
-                    <th>Language</th>
-                    <th>Total</th>
-                    <th>Rescued</th>
-                    <th>Return (RTO)</th>
-                    <th>Team Help</th>
-                  </tr>
+                  <tr><th>Language</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
                 </thead>
                 <tbody id="table-by-lang"></tbody>
               </table>
@@ -818,22 +804,14 @@
               <p class="muted-xs">Recovery conversion across all 5 COD exception types.</p>
               <div class="chart-legend" aria-hidden="true">
                 <span class="chart-legend-item"><i class="legend-swatch" style="background:#0c831f"></i>Rescued</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#fc8019"></i>In
-                  progress</span>
+                <span class="chart-legend-item"><i class="legend-swatch" style="background:#fc8019"></i>In progress</span>
                 <span class="chart-legend-item"><i class="legend-swatch" style="background:#d97706"></i>Team help</span>
                 <span class="chart-legend-item"><i class="legend-swatch" style="background:#e23744"></i>RTO</span>
               </div>
-              <div id="chart-by-reason" class="stacked-viz" role="region" aria-label="Failure reason performance bars">
-              </div>
+              <div id="chart-by-reason" class="stacked-viz" role="region" aria-label="Failure reason performance bars"></div>
               <table class="data-table">
                 <thead>
-                  <tr>
-                    <th>Delivery Issue</th>
-                    <th>Total</th>
-                    <th>Rescued</th>
-                    <th>Return (RTO)</th>
-                    <th>Team Help</th>
-                  </tr>
+                  <tr><th>Delivery Issue</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
                 </thead>
                 <tbody id="table-by-reason"></tbody>
               </table>
@@ -857,16 +835,12 @@
             <div class="customer-hero-copy">
               <span class="banner-eyebrow">SHOPPER ORDER CARE</span>
               <h2 id="customer-welcome-heading">Manage your missed deliveries cleanly</h2>
-              <p>Pick any order below to choose a delivery slot, update your landmark, pay online via UPI, or talk to
-                our voice assistant.</p>
+              <p>Pick any order below to choose a delivery slot, update your landmark, pay online via UPI, or talk to our voice assistant.</p>
             </div>
             <div class="customer-hero-kpis">
-              <div class="mini-stat-card"><span>Active Holds</span><strong id="cust-kpi-open"
-                  class="mono-num">0</strong></div>
-              <div class="mini-stat-card mini-stat-green"><span>Rescheduled</span><strong id="cust-kpi-rescued"
-                  class="mono-num">0</strong></div>
-              <div class="mini-stat-card mini-stat-orange"><span>UPI Links Ready</span><strong id="cust-kpi-upi"
-                  class="mono-num">0</strong></div>
+              <div class="mini-stat-card"><span>Active Holds</span><strong id="cust-kpi-open" class="mono-num">0</strong></div>
+              <div class="mini-stat-card mini-stat-green"><span>Rescheduled</span><strong id="cust-kpi-rescued" class="mono-num">0</strong></div>
+              <div class="mini-stat-card mini-stat-orange"><span>UPI Links Ready</span><strong id="cust-kpi-upi" class="mono-num">0</strong></div>
             </div>
           </div>
 
@@ -900,8 +874,14 @@
             <div class="portal-main-grid">
               <section class="portal-order-card" aria-label="Customer friendly parcel summary">
                 <div class="portal-illus-band">
-                  <img src="/static/images/delivery-journey.jpg" alt="Delivery van and parcel care graphic"
-                    class="portal-illus-img" width="340" height="190" loading="lazy">
+                  <img
+                    src="/static/images/delivery-journey.jpg"
+                    alt="Delivery van and parcel care graphic"
+                    class="portal-illus-img"
+                    width="340"
+                    height="190"
+                    loading="lazy"
+                  >
                 </div>
                 <div class="portal-order-body">
                   <div class="portal-order-top">
@@ -911,8 +891,7 @@
                     </div>
                     <div id="portal-status-badge"></div>
                   </div>
-                  <p id="portal-order-sub" class="muted-xs">View step-by-step progress and tap quick shopper replies
-                    below.</p>
+                  <p id="portal-order-sub" class="muted-xs">View step-by-step progress and tap quick shopper replies below.</p>
 
                   <div id="wa-stage-mount" class="mt-sm"></div>
 
@@ -920,13 +899,11 @@
                     <h3>Shopper Quick Reply Actions</h3>
                     <p class="help-xs">Simulate a customer tapping one of these replies on WhatsApp:</p>
                     <div class="portal-action-grid">
-                      <button type="button" class="portal-action-tile wa-chip"
-                        data-sample="Deliver tomorrow morning please">
+                      <button type="button" class="portal-action-tile wa-chip" data-sample="Deliver tomorrow morning please">
                         <strong>Morning Slot</strong>
                         <span>Next working day</span>
                       </button>
-                      <button type="button" class="portal-action-tile wa-chip"
-                        data-sample="Parso shaam mein aa jao bhaiya">
+                      <button type="button" class="portal-action-tile wa-chip" data-sample="Parso shaam mein aa jao bhaiya">
                         <strong>Evening (Hinglish)</strong>
                         <span>Day+2 5 PM – 9 PM</span>
                       </button>
@@ -934,8 +911,7 @@
                         <strong>Pay via UPI Online</strong>
                         <span>Skip cash at door</span>
                       </button>
-                      <button type="button" class="portal-action-tile wa-chip"
-                        data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 411021">
+                      <button type="button" class="portal-action-tile wa-chip" data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 411021">
                         <strong>Update Landmark</strong>
                         <span>Verify address live</span>
                       </button>
@@ -943,8 +919,7 @@
                         <strong>Tamil Morning</strong>
                         <span>நாளை மறுநாள் காலை</span>
                       </button>
-                      <button type="button" class="portal-action-tile portal-tile-confirm wa-chip"
-                        data-sample="Yes, correct">
+                      <button type="button" class="portal-action-tile portal-tile-confirm wa-chip" data-sample="Yes, correct">
                         <strong>Confirm Selection</strong>
                         <span>Lock delivery update</span>
                       </button>
@@ -954,40 +929,28 @@
                   <div id="portal-voice-panel" class="portal-voice-card mt-md">
                     <div class="detail-block-head">
                       <div class="voice-title-eq">
-                        <div class="eq-bars" id="portal-voice-eq" aria-hidden="true">
-                          <span></span><span></span><span></span><span></span>
-                        </div>
+                        <div class="eq-bars" id="portal-voice-eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                         <h3>Automated Voice Call IVR</h3>
                         <span id="portal-voice-status" class="badge badge-neutral">Available</span>
                       </div>
                       <div class="inline-actions">
-                        <button type="button" id="btn-portal-trigger-voice" class="btn btn-xs btn-brand">Call Me
-                          Now</button>
-                        <button type="button" id="btn-portal-play-voice" class="btn btn-xs btn-outline">Play
-                          Voice</button>
+                        <button type="button" id="btn-portal-trigger-voice" class="btn btn-xs btn-brand">Call Me Now</button>
+                        <button type="button" id="btn-portal-play-voice" class="btn btn-xs btn-outline">Play Voice</button>
                       </div>
                     </div>
-                    <audio id="portal-voice-audio" class="voice-audio-el" controls preload="none"
-                      aria-details="portal-voice-script"></audio>
-                    <p id="portal-voice-script" class="voice-script-box">Tap Call Me Now to trigger an interactive voice
-                      call in the customer's language.</p>
+                    <audio id="portal-voice-audio" class="voice-audio-el" controls preload="none" aria-details="portal-voice-script"></audio>
+                    <p id="portal-voice-script" class="voice-script-box">Tap Call Me Now to trigger an interactive voice call in the customer's language.</p>
                     <div class="keypad-row">
-                      <button type="button" class="btn btn-xs btn-outline portal-dtmf-btn" data-digit="1">Press 1 ·
-                        Re-attempt</button>
-                      <button type="button" class="btn btn-xs btn-outline portal-dtmf-btn" data-digit="2">Press 2 · UPI
-                        Link</button>
-                      <button type="button" class="btn btn-xs btn-danger-soft portal-dtmf-btn" data-digit="3">Press 3 ·
-                        Cancel</button>
+                      <button type="button" class="btn btn-xs btn-outline portal-dtmf-btn" data-digit="1">Press 1 · Re-attempt</button>
+                      <button type="button" class="btn btn-xs btn-outline portal-dtmf-btn" data-digit="2">Press 2 · UPI Link</button>
+                      <button type="button" class="btn btn-xs btn-danger-soft portal-dtmf-btn" data-digit="3">Press 3 · Cancel</button>
                     </div>
                   </div>
 
                   <div class="portal-footer-bar">
-                    <button type="button" class="sample-chip sample-chip-stop wa-chip" data-sample="STOP">Test Opt-Out
-                      (STOP)</button>
-                    <button type="button" id="btn-toggle-wa-state" class="btn btn-xs btn-outline">Inspect Sync
-                      State</button>
-                    <a href="/customer" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline">Open
-                      Customer-Only Portal ↗</a>
+                    <button type="button" class="sample-chip sample-chip-stop wa-chip" data-sample="STOP">Test Opt-Out (STOP)</button>
+                    <button type="button" id="btn-toggle-wa-state" class="btn btn-xs btn-outline">Inspect Sync State</button>
+                    <a href="/customer" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline">Open Customer-Only Portal ↗</a>
                   </div>
                 </div>
               </section>
@@ -1001,11 +964,7 @@
                       <div>
                         <div class="wa-verified-row">
                           <strong id="wa-contact-name">Dellivery Support</strong>
-                          <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="#0c831f">
-                            <circle cx="8" cy="8" r="7" />
-                            <path d="M5 8.2l2 2 4-4.2" stroke="#fff" stroke-width="1.6" fill="none"
-                              stroke-linecap="round" />
-                          </svg>
+                          <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="#0c831f"><circle cx="8" cy="8" r="7"/><path d="M5 8.2l2 2 4-4.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
                         </div>
                         <span id="wa-contact-sub" class="muted-xs">Pick a thread to preview live WhatsApp</span>
                       </div>
@@ -1016,14 +975,9 @@
 
                   <form id="wa-chat-form" class="wa-composer-bar">
                     <label for="wa-chat-input" class="visually-hidden">Type customer reply</label>
-                    <textarea id="wa-chat-input" rows="1"
-                      placeholder="Reply in EN, Hinglish, हिन्दी, தமிழ்…"></textarea>
-                    <button type="submit" id="wa-send-btn" class="btn btn-green btn-phone-send"
-                      aria-label="Send message">
-                      <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none">
-                        <path d="M2.5 9l12.5-5.5L11.5 16l-2.8-5.2L2.5 9z" stroke="currentColor" stroke-width="1.7"
-                          stroke-linejoin="round" />
-                      </svg>
+                    <textarea id="wa-chat-input" rows="1" placeholder="Reply in EN, Hinglish, हिन्दी, தமிழ்…"></textarea>
+                    <button type="submit" id="wa-send-btn" class="btn btn-green btn-phone-send" aria-label="Send message">
+                      <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M2.5 9l12.5-5.5L11.5 16l-2.8-5.2L2.5 9z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
                     </button>
                   </form>
                 </section>
@@ -1042,8 +996,7 @@
           <div class="brands-layout">
             <aside class="card brand-nav-card">
               <h2>Partner Brands</h2>
-              <p class="muted-xs">Customize tone, permitted customer actions, voice IVR &amp; languages per D2C brand.
-              </p>
+              <p class="muted-xs">Customize tone, permitted customer actions, voice IVR &amp; languages per D2C brand.</p>
               <div id="brand-selector-list" class="brand-nav-list"></div>
             </aside>
             <section class="card brand-editor-card" id="brand-editor-wrap">
@@ -1059,35 +1012,40 @@
               <div class="card-head">
                 <div>
                   <h2>300-Conversation Quality Audit</h2>
-                  <p class="muted-xs">Verifies all 300 customer scenarios across 9 outcomes and 4 scripts against policy
-                    &amp; ₹ cost guardrails.</p>
+                  <p class="muted-xs">Verifies all 300 customer scenarios across 9 outcomes and 4 scripts against policy &amp; ₹ cost guardrails.</p>
                 </div>
                 <button type="button" id="btn-run-eval" class="btn btn-brand">Run 300-Sample Check</button>
               </div>
               <div id="eval-metrics-box" class="mt-md">
-                <p class="muted-xs">Click <strong>Run 300-Sample Check</strong> to compute accuracy and outreach unit
-                  economics.</p>
+                <p class="muted-xs">Click <strong>Run 300-Sample Check</strong> to compute accuracy and outreach unit economics.</p>
               </div>
             </section>
 
             <section class="card" id="pincode-check-card">
               <h2>Indian Pincode Serviceability</h2>
-              <p class="muted-xs">Validate an Indian 6-digit delivery pincode live before syncing a shopper's address
-                update.</p>
+              <p class="muted-xs">Validate an Indian 6-digit delivery pincode live before syncing a shopper's address update.</p>
               <div id="pincode-radar-mount" class="mt-sm"></div>
               <div class="pincode-quick-chips mt-sm" aria-label="Try sample pincodes">
                 <button type="button" class="sample-chip pin-sample-chip" data-pin="560038">560038 (Bengaluru)</button>
                 <button type="button" class="sample-chip pin-sample-chip" data-pin="411021">411021 (Pune)</button>
                 <button type="button" class="sample-chip pin-sample-chip" data-pin="41102">41102 (Invalid)</button>
-                <button type="button" class="sample-chip pin-sample-chip" data-pin="999999">999999
-                  (Unserviceable)</button>
+                <button type="button" class="sample-chip pin-sample-chip" data-pin="999999">999999 (Unserviceable)</button>
               </div>
               <form id="pincode-form" class="pincode-form mt-sm" novalidate>
                 <div class="form-field">
                   <label for="pincode-input">6-digit pincode</label>
                   <div class="pincode-input-row">
-                    <input type="text" id="pincode-input" name="pincode" required pattern="\d{6}" inputmode="numeric"
-                      maxlength="7" placeholder="560038" data-error="pincode-error">
+                    <input
+                      type="text"
+                      id="pincode-input"
+                      name="pincode"
+                      required
+                      pattern="\d{6}"
+                      inputmode="numeric"
+                      maxlength="7"
+                      placeholder="560038"
+                      data-error="pincode-error"
+                    >
                     <button type="submit" class="btn btn-brand">Verify Pincode</button>
                   </div>
                   <div id="pincode-error" class="error-msg">
@@ -1095,8 +1053,7 @@
                   </div>
                 </div>
               </form>
-              <div id="pincode-result" class="pincode-box mt-sm">Enter or tap a sample pincode above to check delivery
-                coverage.</div>
+              <div id="pincode-result" class="pincode-box mt-sm">Enter or tap a sample pincode above to check delivery coverage.</div>
             </section>
           </div>
         </section>
@@ -1107,8 +1064,7 @@
   <!-- LIVE TMS SANDBOX DIALOG -->
   <dialog id="tms-modal" closedby="any" aria-labelledby="tms-modal-title">
     <h1 id="tms-modal-title" class="dialog-title">Connect Live TMS Sandbox</h1>
-    <p class="muted-xs">Create a key on the hosted TMS sandbox or fall back automatically to local <code>/v1/*</code>
-      delivery sync.</p>
+    <p class="muted-xs">Create a key on the hosted TMS sandbox or fall back automatically to local <code>/v1/*</code> delivery sync.</p>
 
     <div class="dialog-block">
       <h2>1. Sandbox Key &amp; Sync</h2>
@@ -1161,14 +1117,12 @@
   <!-- GEMINI AI ENGINE CONFIG DIALOG -->
   <dialog id="ai-modal" closedby="any" aria-labelledby="ai-modal-title">
     <h1 id="ai-modal-title" class="dialog-title">Gemini AI Engine Settings</h1>
-    <p class="muted-xs">All customer PII (names, phones, street lines) is masked cleanly before sending prompts or voice
-      scripts to Google Gemini.</p>
+    <p class="muted-xs">All customer PII (names, phones, street lines) is masked cleanly before sending prompts or voice scripts to Google Gemini.</p>
 
     <form id="ai-config-form" class="stack-form mt-sm">
       <div class="form-field">
         <label for="ai-key-input">Gemini API Key (<code>GEMINI_API_KEY</code>)</label>
-        <input type="password" id="ai-key-input" autocomplete="off"
-          placeholder="Leave blank to keep existing active key">
+        <input type="password" id="ai-key-input" autocomplete="off" placeholder="Leave blank to keep existing active key">
         <span id="ai-current-status" class="muted-xs">Checking Gemini status…</span>
       </div>
       <div class="two-col">
@@ -1198,7 +1152,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=16"></script>
+  <script type="module" src="/static/app.js?v=18"></script>
 </body>
-
 </html>

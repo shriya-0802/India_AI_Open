@@ -1,6 +1,6 @@
 /** Swiggy / Zomato / Blinkit style daylight charts, hub route map, status stepper, and merchant cards. */
 
-import { esc, formatSignedInr, humanIssue, humanLang } from "./api.js?v=16";
+import { esc, formatSignedInr, humanIssue, humanLang } from "./api.js?v=17";
 
 const STAGE_ICONS = {
   check: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
