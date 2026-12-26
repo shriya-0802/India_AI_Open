@@ -3,6 +3,7 @@
 import {
   DOUBLE_CHECK_SVG,
   VIEW_META,
+  animateCounter,
   apiFetch,
   attachImeSafeEnter,
   avatarColorClass,
@@ -18,16 +19,18 @@ import {
   runWithViewTransition,
   showToast,
   statusBadge,
-} from "./js/api.js?v=10";
+} from "./js/api.js?v=11";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
+  renderHubNetworkCard,
   renderOutcomeBreakdown,
+  renderPincodeRadarGraphic,
   renderRecoveryTrajectory,
   renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=10";
+} from "./js/charts.js?v=11";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -279,16 +282,21 @@ async function refreshHealthAndMetrics() {
 }
 
 function renderOverview(m) {
-  document.getElementById("kpi-contacted").textContent = m.contacted;
+  animateCounter(document.getElementById("kpi-contacted"), m.contacted || 0, (v) => String(Math.round(v)));
   document.getElementById("kpi-open-sub").textContent = `${m.open_count} waiting reply · ${m.awaiting_confirmation_count} confirming`;
-  document.getElementById("kpi-rescued").textContent = `${m.rescued_pct}%`;
+  animateCounter(
+    document.getElementById("kpi-rescued"),
+    m.rescued_pct || 0,
+    (v) => `${(Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, "")}%`
+  );
   document.getElementById("kpi-rescued-sub").textContent = `${m.rescued_count} rescued via chat or IVR`;
-  document.getElementById("kpi-ttr").textContent = formatDuration(m.median_time_to_resolve_sec);
+  animateCounter(document.getElementById("kpi-ttr"), m.median_time_to_resolve_sec || 0, (v) => formatDuration(Math.round(v)));
   document.getElementById("kpi-resolved-sub").textContent = `${m.resolved_pct}% closed · Avg ${formatDuration(m.avg_time_to_resolve_sec)}`;
-  document.getElementById("kpi-savings").textContent = formatSignedInr(m.net_savings_inr);
+  animateCounter(document.getElementById("kpi-savings"), m.net_savings_inr || 0, (v) => formatSignedInr(Math.round(v)));
   document.getElementById("kpi-cost-sub").textContent = `₹${m.avg_cost_per_rescued_inr} cost / rescue vs ₹${m.assumed_rto_cost_inr} RTO`;
 
   updateOverviewRing(m.rescued_pct);
+  renderHubNetworkCard(document.getElementById("hub-network-mount"), m);
   renderOutcomeBreakdown(document.getElementById("dist-bars"), m);
   renderRecoveryTrajectory(document.getElementById("trajectory-mount"), m);
   renderStackedComparisonList(document.getElementById("chart-by-lang"), m.by_language, true);
@@ -560,6 +568,18 @@ function renderInboxDetail(detail) {
 
 function renderWhatsAppView(detail) {
   const { conversation: c, messages } = detail;
+  const brandTag = document.getElementById("portal-brand-tag");
+  const orderTitle = document.getElementById("portal-order-title");
+  const orderSub = document.getElementById("portal-order-sub");
+  const statusEl = document.getElementById("portal-status-badge");
+  const firstItem = c.items && c.items[0] ? c.items[0].name : "COD Parcel";
+
+  if (brandTag) brandTag.textContent = `${c.brand} · ${humanPayment(c.payment_mode)} ₹${Math.round(c.cod_amount || 0)}`;
+  if (orderTitle) orderTitle.textContent = `${c.customer_name || "Customer"} — ${firstItem}`;
+  if (orderSub) orderSub.textContent = `${humanIssue(c.reason_code)} · ${c.city || "Last-mile hub"} ${c.pincode || ""} · Waybill ${c.awb}`;
+  if (statusEl) statusEl.innerHTML = statusBadge(c);
+  renderStageTracker(document.getElementById("wa-stage-mount"), c, messages);
+
   document.getElementById("wa-contact-name").textContent = `${c.brand} Support · ${c.customer_name || c.awb}`;
   document.getElementById("wa-contact-sub").textContent = `${humanIssue(c.reason_code)} · ${humanLang(c.language)} · Waybill ${c.awb}`;
 
@@ -640,17 +660,29 @@ document.getElementById("btn-refresh-all").addEventListener("click", async () =>
 const composerInput = document.getElementById("inbox-composer-input");
 const composerForm = document.getElementById("inbox-composer-form");
 const quickWrap = document.getElementById("quick-phrase-wrap");
+const btnTogglePresets = document.getElementById("btn-toggle-presets");
 attachImeSafeEnter(composerInput, composerForm);
+
+if (btnTogglePresets) {
+  btnTogglePresets.addEventListener("click", () => {
+    quickWrap.hidden = !quickWrap.hidden;
+    btnTogglePresets.textContent = quickWrap.hidden ? "Sample Replies ▾" : "Hide Sample Replies ▴";
+  });
+}
 
 document.querySelectorAll("[data-compose-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.composeMode = btn.dataset.composeMode;
     document.querySelectorAll("[data-compose-mode]").forEach((b) => b.classList.toggle("is-active", b === btn));
-    quickWrap.hidden = state.composeMode !== "customer";
-    composerInput.placeholder =
-      state.composeMode === "customer"
-        ? "Write as the customer (English, Hinglish, हिन्दी, தமிழ்) or tap a sample reply above…"
-        : "Write a helpful message to the customer (switches thread to human takeover)…";
+    const isCustomer = state.composeMode === "customer";
+    quickWrap.hidden = !isCustomer;
+    if (btnTogglePresets) {
+      btnTogglePresets.hidden = !isCustomer;
+      btnTogglePresets.textContent = isCustomer ? "Hide Sample Replies ▴" : "Sample Replies ▾";
+    }
+    composerInput.placeholder = isCustomer
+      ? "Write as the customer (English, Hinglish, हिन्दी, தமிழ்) or tap a sample reply above…"
+      : "Write a warm, helpful reply to the shopper (switches thread to human care)…";
     composerInput.focus();
   });
 });
@@ -800,7 +832,7 @@ document.getElementById("wa-quickstart-form").addEventListener("submit", async (
 document.getElementById("btn-toggle-wa-state").addEventListener("click", (e) => {
   const drawer = document.getElementById("wa-state-drawer");
   drawer.hidden = !drawer.hidden;
-  e.currentTarget.textContent = drawer.hidden ? "Show Technical Sync" : "Hide Technical Sync";
+  e.currentTarget.textContent = drawer.hidden ? "Inspect Sync State" : "Hide Sync State";
 });
 
 // ---------- BRAND RULES ----------
@@ -1013,11 +1045,18 @@ document.getElementById("btn-run-eval").addEventListener("click", async () => {
 
 const pincodeForm = document.getElementById("pincode-form");
 const pincodeInput = document.getElementById("pincode-input");
+const pincodeRadarMount = document.getElementById("pincode-radar-mount");
+if (pincodeRadarMount) {
+  pincodeRadarMount.innerHTML = renderPincodeRadarGraphic("idle", "6-DIGIT PIN");
+}
 
 async function checkPincode(rawPin) {
   const resultEl = document.getElementById("pincode-result");
   const clean = (rawPin || "").trim();
   if (!/^\d{6}$/.test(clean)) {
+    if (pincodeRadarMount) {
+      pincodeRadarMount.innerHTML = renderPincodeRadarGraphic("invalid", clean || "INVALID");
+    }
     resultEl.className = "pincode-box mt-sm is-invalid";
     resultEl.innerHTML = `
       <strong class="mono-num">Pincode ${esc(clean || "—")}</strong> ·
@@ -1027,6 +1066,9 @@ async function checkPincode(rawPin) {
     return;
   }
   const res = await apiFetch(`/api/pincodes/${encodeURIComponent(clean)}`);
+  if (pincodeRadarMount) {
+    pincodeRadarMount.innerHTML = renderPincodeRadarGraphic(res.serviceable ? "valid" : "invalid", res.pincode || clean);
+  }
   const sourceLabel =
     res.source === "local_format_validator"
       ? "Local 6-digit PIN format check"

@@ -1,6 +1,6 @@
-/** Modular interactive SVG graphics, connected stepper rails, and crisp non-distorting data visualizations. */
+/** Modular interactive SVG graphics, hub network map, radar pin, and data visualizations. */
 
-import { esc, formatSignedInr, humanIssue, humanLang } from "./api.js?v=10";
+import { esc, formatSignedInr, humanIssue, humanLang } from "./api.js?v=11";
 
 const STAGE_ICONS = {
   check: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -10,7 +10,7 @@ const STAGE_ICONS = {
   sync: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9M13.5 8a5.5 5.5 0 0 1-9.4 3.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M12 1.8v2.5H9.5M4 14.2v-2.5h2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
-/** Render 4-step connected SVG recovery stage rail for the selected conversation. */
+/** Render 4-step connected SVG recovery stage rail for a delivery thread. */
 export function renderStageTracker(container, conv, messages = []) {
   if (!container) return;
   if (!conv) {
@@ -30,7 +30,7 @@ export function renderStageTracker(container, conv, messages = []) {
     { n: 3, label: "Verified", icon: STAGE_ICONS.verify },
     {
       n: 4,
-      label: st === "rto_confirmed" ? "RTO Sync" : st === "escalated" ? "Ops Desk" : "TMS Sync",
+      label: st === "rto_confirmed" ? "RTO Sync" : st === "escalated" ? "Ops Desk" : "Scheduled",
       icon: STAGE_ICONS.sync,
     },
   ];
@@ -75,12 +75,12 @@ export function renderOutcomeBreakdown(container, metrics) {
   const total = Math.max(1, metrics.total_conversations);
   const rows = [
     {
-      label: "Rescued deliveries (Re-attempt / Address / UPI)",
+      label: "Rescued deliveries (Slot / Address / UPI)",
       count: metrics.rescued_count,
       cls: "fill-emerald",
     },
     {
-      label: "Active threads (Open / Awaiting confirmation)",
+      label: "Active threads (Open / Confirming)",
       count: metrics.open_count + metrics.awaiting_confirmation_count,
       cls: "fill-blue",
     },
@@ -120,7 +120,7 @@ export function renderOutcomeBreakdown(container, metrics) {
       <div class="channel-mix-box">
         <div class="dist-row-head">
           <span>Outreach Channel Mix</span>
-          <span class="muted-xs mono-num">${chatRescued} chat · ${voiceCalls} voice IVR · ${humanOps} specialist</span>
+          <span class="muted-xs mono-num">${chatRescued} chat · ${voiceCalls} voice IVR · ${humanOps} ops</span>
         </div>
         <div class="stacked-track stacked-track-sm">
           <div class="seg-fill seg-emerald" style="inline-size:${(chatRescued / chTotal) * 100}%"></div>
@@ -131,17 +131,16 @@ export function renderOutcomeBreakdown(container, metrics) {
     `;
 }
 
-/** Render smooth non-distorted vector trajectory spline (no SVG text scaling) + Freight ROI strip. */
+/** Render smooth non-distorted vector trajectory spline + Freight ROI strip. */
 export function renderRecoveryTrajectory(container, metrics) {
   if (!container || !metrics) return;
   const total = Math.max(1, metrics.total_conversations || 0);
   const rescued = metrics.rescued_count || 0;
   const pct = Math.round((rescued / total) * 100);
 
-  // Build progressive funnel heights from Alert -> First Reply -> Confirmed -> Synced (0..100 scale -> y=104..18)
   const pts = [
     { x: 10, y: 98 },
-    { x: 112, y: 104 - Math.round(Math.min(100, (total - (metrics.open_count || 0)) / total * 78)) },
+    { x: 112, y: 104 - Math.round(Math.min(100, ((total - (metrics.open_count || 0)) / total) * 78)) },
     { x: 214, y: 104 - Math.round(Math.min(100, ((rescued + (metrics.awaiting_confirmation_count || 0)) / total) * 78)) },
     { x: 316, y: 104 - Math.round(Math.min(100, (rescued / total) * 82)) },
     { x: 410, y: 104 - Math.round(Math.min(100, (rescued / total) * 86)) },
@@ -155,21 +154,25 @@ export function renderRecoveryTrajectory(container, metrics) {
       <svg viewBox="0 0 420 116" preserveAspectRatio="none" class="trajectory-svg" aria-hidden="true">
         <defs>
           <linearGradient id="trajArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#0d7a69" stop-opacity="0.26"/>
-            <stop offset="100%" stop-color="#0d7a69" stop-opacity="0.01"/>
+            <stop offset="0%" stop-color="#0d9488" stop-opacity="0.32"/>
+            <stop offset="100%" stop-color="#4f46e5" stop-opacity="0.02"/>
+          </linearGradient>
+          <linearGradient id="trajStroke" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#4f46e5"/>
+            <stop offset="100%" stop-color="#0d9488"/>
           </linearGradient>
         </defs>
         <line x1="0" y1="28" x2="420" y2="28" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1"/>
         <line x1="0" y1="68" x2="420" y2="68" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1"/>
         <path d="${areaD}" fill="url(#trajArea)"/>
-        <path d="${pathD}" fill="none" stroke="#0d7a69" stroke-width="3" stroke-linecap="round" class="traj-line-anim"/>
-        ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#ffffff" stroke="#0d7a69" stroke-width="2.5"/>`).join("")}
+        <path d="${pathD}" fill="none" stroke="url(#trajStroke)" stroke-width="3" stroke-linecap="round" class="traj-line-anim"/>
+        ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#ffffff" stroke="#0d9488" stroke-width="2.5"/>`).join("")}
       </svg>
       <div class="trajectory-axis-labels">
         <span>NDR Alert</span>
         <span>Reached</span>
         <span>Confirmed</span>
-        <span>TMS Sync (${pct}%)</span>
+        <span>Synced (${pct}%)</span>
       </div>
     </div>
     <div class="roi-mini-grid">
@@ -178,23 +181,68 @@ export function renderRecoveryTrajectory(container, metrics) {
         <strong class="mono-num text-emerald">${formatSignedInr(metrics.gross_rto_savings_inr)}</strong>
       </div>
       <div class="roi-mini-tile">
-        <span class="muted-xs">Chat &amp; Voice Cost</span>
+        <span class="muted-xs">Chat &amp; Voice Spend</span>
         <strong class="mono-num">${formatSignedInr(metrics.total_cost_inr)}</strong>
       </div>
       <div class="roi-mini-tile roi-mini-accent">
-        <span class="muted-xs">Net Savings</span>
+        <span class="muted-xs">Net Saved</span>
         <strong class="mono-num text-emerald">${formatSignedInr(metrics.net_savings_inr)}</strong>
       </div>
     </div>
   `;
 }
 
-/** Render crisp HTML/CSS stacked bar chart (never distorts typography across screen sizes). */
+/** Render animated Indian Delivery Hub Network graphic inside Overview. */
+export function renderHubNetworkCard(container, metrics) {
+  if (!container) return;
+  const rescued = metrics?.rescued_count ?? 10;
+  container.innerHTML = `
+    <div class="hub-map-shell">
+      <svg viewBox="0 0 420 205" class="hub-network-svg" role="img" aria-label="Indian last-mile delivery recovery hubs network">
+        <defs>
+          <radialGradient id="hubGlow" cx="50%" cy="45%" r="55%">
+            <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="420" height="205" rx="12" fill="#0f172a"/>
+        <circle cx="205" cy="95" r="105" fill="url(#hubGlow)"/>
+        <!-- Stylized Subcontinent Silhouette Path -->
+        <path d="M188 18 L216 26 L225 48 L254 58 L295 62 L322 78 L302 96 L282 94 L272 118 L244 136 L224 166 L206 188 L190 166 L170 132 L154 96 L128 84 L138 62 L166 52 L175 30 Z"
+          fill="#162238" stroke="#334155" stroke-width="1.4" stroke-linejoin="round"/>
+        <!-- Animated Delivery Arcs from Gurugram Hub -->
+        <path class="hub-arc" d="M196 52 Q 160 80, 152 108" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <path class="hub-arc" d="M196 52 Q 245 85, 206 146" fill="none" stroke="#818cf8" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <path class="hub-arc" d="M196 52 Q 230 105, 224 164" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <path class="hub-arc" d="M196 52 Q 242 64, 272 78" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="5 4"/>
+        <!-- Hub Pulse Nodes -->
+        <g>
+          <circle cx="196" cy="52" r="10" fill="#14b8a6" fill-opacity="0.25" class="hub-pulse"/>
+          <circle cx="196" cy="52" r="4.5" fill="#2dd4bf"/>
+          <circle cx="152" cy="108" r="3.8" fill="#38bdf8"/>
+          <circle cx="166" cy="116" r="3.2" fill="#2dd4bf"/>
+          <circle cx="206" cy="146" r="4" fill="#818cf8"/>
+          <circle cx="224" cy="164" r="3.8" fill="#fbbf24"/>
+          <circle cx="272" cy="78" r="3.4" fill="#2dd4bf"/>
+        </g>
+      </svg>
+      <div class="hub-pills-row">
+        <span class="hub-chip"><i class="hub-dot" style="background:#2dd4bf"></i>Gurugram HQ</span>
+        <span class="hub-chip"><i class="hub-dot" style="background:#38bdf8"></i>Mumbai &amp; Pune</span>
+        <span class="hub-chip"><i class="hub-dot" style="background:#818cf8"></i>Bengaluru</span>
+        <span class="hub-chip"><i class="hub-dot" style="background:#fbbf24"></i>Chennai</span>
+        <span class="hub-chip mono-num">${rescued} rescued live</span>
+      </div>
+    </div>
+  `;
+}
+
+/** Render crisp HTML/CSS stacked bar chart (never distorts typography). */
 export function renderStackedComparisonList(containerEl, dataMap, isLang = true) {
   if (!containerEl) return;
   const entries = Object.entries(dataMap || {});
   if (entries.length === 0) {
-    containerEl.innerHTML = '<p class="muted-xs">Load sample deliveries from the header to view visual analytics.</p>';
+    containerEl.innerHTML = '<p class="muted-xs">Load sample orders from the header to view visual analytics.</p>';
     return;
   }
 
@@ -236,7 +284,7 @@ export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, init
   if (!containerEl) return;
   const entries = Object.entries(byBrand || {}).sort((a, b) => (b[1].rescued || 0) - (a[1].rescued || 0) || (b[1].total || 0) - (a[1].total || 0));
   if (entries.length === 0) {
-    containerEl.innerHTML = '<p class="muted-xs">Load sample deliveries to compare partner brand performance.</p>';
+    containerEl.innerHTML = '<p class="muted-xs">Load sample orders to compare partner brand performance.</p>';
     return;
   }
 
@@ -250,7 +298,7 @@ export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, init
             <span class="avatar-circle ${avatarClassFn(brand)}" aria-hidden="true">${esc(initialsFn(brand))}</span>
             <div class="brand-perf-meta">
               <strong>${esc(brand)}</strong>
-              <span class="muted-xs">${v.rescued}/${v.total} deliveries rescued</span>
+              <span class="muted-xs">${v.rescued}/${v.total} orders rescued</span>
             </div>
             <span class="mono-num brand-perf-pct">${pct}%</span>
           </div>
@@ -263,6 +311,28 @@ export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, init
       `;
     })
     .join("");
+}
+
+/** Render animated Radar Pin SVG for Pincode Serviceability. */
+export function renderPincodeRadarGraphic(state = "idle", pinLabel = "") {
+  const palette =
+    state === "valid"
+      ? { ring: "#10b981", pin: "#0d7a69", bg: "#ecfdf5" }
+      : state === "invalid"
+      ? { ring: "#ef4444", pin: "#dc2626", bg: "#fef2f2" }
+      : { ring: "#6366f1", pin: "#4f46e5", bg: "#eef2ff" };
+
+  return `
+    <div class="radar-graphic-box" style="background:${palette.bg}">
+      <svg viewBox="0 0 110 88" width="96" height="76" aria-hidden="true" class="radar-svg">
+        <circle cx="55" cy="48" r="34" fill="none" stroke="${palette.ring}" stroke-opacity="0.22" stroke-width="1.5" class="radar-ring-outer"/>
+        <circle cx="55" cy="48" r="22" fill="none" stroke="${palette.ring}" stroke-opacity="0.38" stroke-width="1.5" class="radar-ring-inner"/>
+        <path d="M55 16c-11 0-20 9-20 20 0 14 20 34 20 34s20-20 20-34c0-11-9-20-20-20z" fill="${palette.pin}"/>
+        <circle cx="55" cy="35" r="7.5" fill="#ffffff"/>
+      </svg>
+      <span class="radar-pin-tag mono-num">${esc(pinLabel || "6-DIGIT PIN")}</span>
+    </div>
+  `;
 }
 
 /** Render compact SVG donut chart for 300-conversation benchmark accuracy. */

@@ -1,25 +1,25 @@
-/** Shared API client, human-friendly formatting, toast notifications, and view-transition helpers. */
+/** Shared API client, human-friendly formatting, animated counters, toast notifications, and view transitions. */
 
 export const VIEW_META = {
   "view-inbox": {
-    title: "Customer Inbox",
-    subtitle: "Manage failed COD deliveries, step in manually, or test customer replies",
+    title: "Delivery Recovery Inbox",
+    subtitle: "Help shoppers resolve missed COD deliveries in 4 languages with instant TMS sync",
   },
   "view-overview": {
     title: "Impact Overview",
-    subtitle: "Track rescued deliveries, language performance, and freight cost savings",
+    subtitle: "Live rescue velocity, Indian hub coverage, language conversion, and freight savings",
   },
   "view-whatsapp": {
-    title: "Customer Chat Simulator",
-    subtitle: "Preview the customer's WhatsApp experience across 4 regional languages",
+    title: "Customer Self-Service Portal",
+    subtitle: "Experience the shopper's WhatsApp journey & one-tap delivery care options live",
   },
   "view-brands": {
-    title: "Brand Rules",
-    subtitle: "Tailor assistant voice, allowed customer actions, and fallback triggers per brand",
+    title: "Brand Voice & Rules",
+    subtitle: "Customize brand personality, permitted shopper self-service actions, and voice fallback",
   },
   "view-eval": {
-    title: "Quality & Pincodes",
-    subtitle: "Audit 300 real customer dialogues and verify serviceability before updating addresses",
+    title: "Serviceability & Quality",
+    subtitle: "Check Indian pincode coverage live and audit 300 customer recovery conversations",
   },
 };
 
@@ -33,10 +33,10 @@ export const ISSUE_LABELS = {
 
 export const STATUS_LABELS = {
   open: "Needs reply",
-  awaiting_confirmation: "Waiting confirm",
-  resolved: "Delivery rescued",
+  awaiting_confirmation: "Confirming",
+  resolved: "Rescued",
   escalated: "Team follow-up",
-  rto_confirmed: "Return confirmed",
+  rto_confirmed: "Returned (RTO)",
   opted_out: "Unsubscribed",
 };
 
@@ -66,7 +66,7 @@ export const EVAL_ACTION_LABELS = {
   no_promise: "Policy guard (no discount)",
 };
 
-const AVATAR_CLASSES = ["avatar-teal", "avatar-amber", "avatar-blue", "avatar-rose", "avatar-violet"];
+const AVATAR_CLASSES = ["avatar-teal", "avatar-indigo", "avatar-amber", "avatar-rose", "avatar-violet"];
 
 export const DOUBLE_CHECK_SVG =
   '<svg aria-hidden="true" class="msg-tick" viewBox="0 0 16 11" width="14" height="10" fill="none"><path d="M1.2 5.6L4.2 8.6L10.2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.4 8.6L7.4 8.6L13.6 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -157,6 +157,34 @@ export function formatTime(iso) {
   }
 }
 
+/** Smoothly animate numeric KPI readout while respecting reduced-motion settings. */
+export function animateCounter(el, targetValue, formatterFn) {
+  if (!el) return;
+  const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const target = Number(targetValue || 0);
+  if (prefersReduced) {
+    el.textContent = formatterFn(target);
+    return;
+  }
+  const start = Number(el.dataset.prevNum ?? 0);
+  if (start === target && el.textContent.trim() !== "0" && el.textContent.trim() !== "0%") {
+    el.textContent = formatterFn(target);
+    return;
+  }
+  el.dataset.prevNum = String(target);
+  const duration = 520;
+  const t0 = performance.now();
+  function step(now) {
+    const p = Math.min(1, (now - t0) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const cur = start + (target - start) * eased;
+    el.textContent = formatterFn(cur);
+    if (p < 1) requestAnimationFrame(step);
+    else el.textContent = formatterFn(target);
+  }
+  requestAnimationFrame(step);
+}
+
 export function runWithViewTransition(updateFn, focusTarget = null) {
   const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   if (!document.startViewTransition || prefersReduced) {
@@ -207,10 +235,10 @@ export function showToast(message) {
   toastRegion.appendChild(item);
   announce(message);
 
-  let timer = setTimeout(closeToast, 4000);
+  let timer = setTimeout(closeToast, 3600);
   item.addEventListener("focusin", () => clearTimeout(timer));
   item.addEventListener("focusout", () => {
-    timer = setTimeout(closeToast, 2400);
+    timer = setTimeout(closeToast, 2200);
   });
 }
 
