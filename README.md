@@ -6,10 +6,11 @@ An AI agent that reaches Dellivery's COD customers on a WhatsApp-style chat, in 
 
 | | |
 |---|---|
-| **Live demo** | _Not deployed yet._ Add the URL here after following [Deploy](#deploy). |
-| **Ops console** | `/` (partner staff) |
-| **Customer portal** | `/customer` |
-| **API docs** | `/docs` (FastAPI OpenAPI) |
+| **Live demo** | https://dellivery-ndr-agent-production.up.railway.app (Ops console `/` · Customer portal `/customer`) |
+| **Ops console** | [/](https://dellivery-ndr-agent-production.up.railway.app/) (partner staff) |
+| **Customer portal** | [/customer](https://dellivery-ndr-agent-production.up.railway.app/customer) |
+| **API docs** | [/docs](https://dellivery-ndr-agent-production.up.railway.app/docs) (FastAPI OpenAPI) |
+| **Health check** | [/api/health](https://dellivery-ndr-agent-production.up.railway.app/api/health) |
 | **Architecture** | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | **Discovery note** | [docs/discovery.md](docs/discovery.md) |
 | **Walkthrough notes** | [docs/walkthrough_notes.md](docs/walkthrough_notes.md) |
@@ -107,11 +108,10 @@ Caveat: 100% is on the *provided* sample set, which the rules were tuned against
 | Bonus | Pincode serviceability check | Done | `GET /api/pincodes/{pincode}` → TMS `/v1/pincodes`, format-check fallback |
 | Bonus | Replies in Tamil / Hindi script | Done | Devanagari and Tamil script supported in NLU and replies |
 | Extra | Customer portal (browse, bag, pay, track, drop-spot pin), four role portals, Reset Data | Done | `/customer`, `/`, `POST /api/prototype/reset` |
-| Eng | Public repo, live link | **Open** | Repo ready to push; live URL not yet deployed (see below) |
+| Eng | Public repo, live link | Done | [GitHub](https://github.com/shriya-0802/India_AI_Open) · [Live Railway App](https://dellivery-ndr-agent-production.up.railway.app) |
 
 ### Known limitations (honest list)
 
-- **No live URL yet.** Needs a host with a persistent disk (SQLite) and long-lived connections (SSE).
 - **WhatsApp is simulated** by a web chat; no Meta/BSP integration.
 - **Voice is simulated** (see table).
 - `POST /api/webhooks/tms` does not verify a signature; add one before exposing it to a real TMS.
@@ -120,11 +120,10 @@ Caveat: 100% is on the *provided* sample set, which the rules were tuned against
 
 ## Deploy
 
-The repo ships a `Dockerfile` that honours `$PORT`. Any container host works (Railway, Render, Fly.io, Cloud Run). Requirements:
+Live on Railway (`dellivery-ndr-agent`) using [Dockerfile](Dockerfile) (`$PORT`, persistent volume mounted at `/data` with `DATABASE_PATH=/data/dellivery.db`, `ENABLE_EVAL_HOOKS=true`, and host secrets `TMS_API_KEY` + `GEMINI_API_KEY` configured outside the repository).
 
-1. Mount a persistent volume and point `DATABASE_PATH` at it.
-2. Set `ENABLE_EVAL_HOOKS=true` and, optionally, `TMS_API_KEY` / `GEMINI_API_KEY` as **host secrets**, not in the repo.
-3. Open the URL in an incognito window, sign in with a demo login, and confirm `GET /api/health` returns 200. Then paste the URL in the table at the top.
+1. Health check: `GET https://dellivery-ndr-agent-production.up.railway.app/api/health` returns `200` (`eval_hooks_enabled: true`, `tms_mode: "live_sandbox"`, `llm_provider: "gemini"`).
+2. Re-deploying on another container host (Railway, Render, Fly.io, Cloud Run): mount a persistent disk at `DATABASE_PATH`, set `ENABLE_EVAL_HOOKS=true`, and provide `TMS_API_KEY` / `GEMINI_API_KEY` as **host secrets**, not in the repo.
 
 ## AI usage log
 
