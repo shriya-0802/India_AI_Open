@@ -10,6 +10,8 @@ import {
 const state = {
   user: null,
   orders: [],
+  addresses: [],
+  bag: [],
   listFilter: "all",
   searchQuery: "",
   selectedId: null,
@@ -23,8 +25,202 @@ const state = {
   categories: [],
   shopCategory: "all",
   shopQuery: "",
+  shopSort: "featured",
+  shopDeal: "",
   checkoutProduct: null,
+  quickViewProduct: null,
+  quickViewQty: 1,
+  uiLang: "en",
 };
+
+const BAG_STORAGE_KEY = "dellivery_customer_bag_v1";
+
+const PORTAL_COPY = {
+  en: {
+    brandSub: "Orders & Delivery Help",
+    tabOrders: "My Orders",
+    tabShop: "Shop Products",
+    savedAddrBtn: "Saved Addresses",
+    langLabel: "Choose Language",
+    bagLabel: "Bag",
+    liveLabel: "Live",
+    shopHintTitle: "Shop Directly From Brands",
+    shopHintCopy: "Anything you order appears straight in My Orders, visible only to you.",
+    emptyTitle: "No orders in your account yet",
+    emptyBtn: "Browse Products",
+    nextPrefix: "Next step:",
+    tabSlot: "🕒 Time Slot & Instructions",
+    tabBill: "🧾 Items & Payment Bill",
+    tabHelp: "📍 History, Rate & Help",
+    confirmBtn: "Confirm New Time",
+    editAddrBtn: "Change Address",
+    callbackBtn: "Call Me Back",
+    reportBtn: "Report Problem",
+    cancelBtn: "Cancel Order",
+    reorderBtn: "Order Again",
+    otpTitle: "Delivery OTP Code",
+    otpHelp: "Give this 4-digit code to your rider only after your parcel is in your hands.",
+    chatSub: "Reply in English, Hinglish, हिन्दी, or தமிழ்",
+    qrConfirm: "✓ Yes, confirm",
+    qrConfirmMsg: "Yes confirm please",
+    qrs: [
+      { label: "Tomorrow morning", msg: "Deliver tomorrow morning please" },
+      { label: "Tomorrow evening", msg: "Deliver tomorrow evening between 5 PM and 9 PM" },
+      { label: "Call at gate", msg: "Please call when outside my gate" },
+    ],
+  },
+  hinglish: {
+    brandSub: "Orders aur Delivery Madad",
+    tabOrders: "Mere Orders",
+    tabShop: "Shopping Karein",
+    savedAddrBtn: "Saved Addresses",
+    langLabel: "Bhasha Chunein",
+    bagLabel: "Bag",
+    liveLabel: "Live",
+    shopHintTitle: "Brands Se Direct Order Karein",
+    shopHintCopy: "Aapka har order turant Mere Orders mein dikhega.",
+    emptyTitle: "Abhi koi active order nahi hai",
+    emptyBtn: "Products Dekhein",
+    nextPrefix: "Agla step:",
+    tabSlot: "🕒 Time Slot aur Instructions",
+    tabBill: "🧾 Samaan aur Bill",
+    tabHelp: "📍 Track History aur Help",
+    confirmBtn: "Naya Time Confirm Karein",
+    editAddrBtn: "Address Badlein",
+    callbackBtn: "Call Request Karein",
+    reportBtn: "Problem Batayein",
+    cancelBtn: "Order Cancel Karein",
+    reorderBtn: "Dobara Order Karein",
+    otpTitle: "Delivery OTP Code",
+    otpHelp: "Parcel haath mein milne ke baad hi rider ko yeh 4-digit code dein.",
+    chatSub: "Hinglish, English, हिन्दी ya தமிழ் mein baat karein",
+    qrConfirm: "✓ Haan sahi hai",
+    qrConfirmMsg: "Haan sahi hai",
+    qrs: [
+      { label: "Kal subah bhejein", msg: "Kal subah deliver kar dena please" },
+      { label: "Parso shaam", msg: "Parso shaam mein aa jao bhaiya" },
+      { label: "Gate par call karein", msg: "Gate par aakar call kar lena" },
+    ],
+  },
+  hi: {
+    brandSub: "ऑर्डर और डिलीवरी सहायता",
+    tabOrders: "मेरे ऑर्डर",
+    tabShop: "शॉपिंग करें",
+    savedAddrBtn: "सहेजे गए पते",
+    langLabel: "भाषा चुनें",
+    bagLabel: "बैग",
+    liveLabel: "लाइव",
+    shopHintTitle: "सीधे ब्रांड से ऑर्डर करें",
+    shopHintCopy: "आपका हर ऑर्डर सीधे मेरे ऑर्डर में दिखेगा।",
+    emptyTitle: "अभी कोई सक्रिय ऑर्डर नहीं है",
+    emptyBtn: "प्रोडक्ट्स देखें",
+    nextPrefix: "अगला कदम:",
+    tabSlot: "🕒 समय स्लॉट और निर्देश",
+    tabBill: "🧾 सामान और बिल",
+    tabHelp: "📍 इतिहास, रेटिंग और मदद",
+    confirmBtn: "नया समय पक्का करें",
+    editAddrBtn: "पता बदलें",
+    callbackBtn: "कॉल वापस पाएं",
+    reportBtn: "समस्या बताएं",
+    cancelBtn: "ऑर्डर रद्द करें",
+    reorderBtn: "फिर से ऑर्डर करें",
+    otpTitle: "डिलीवरी OTP कोड",
+    otpHelp: "पार्सल हाथ में मिलने के बाद ही राइडर को यह 4 अंकों का कोड बताएं।",
+    chatSub: "हिन्दी, Hinglish, English या தமிழ் में लिखें",
+    qrConfirm: "✓ हाँ सही है",
+    qrConfirmMsg: "हाँ सही है",
+    qrs: [
+      { label: "कल सुबह भेजें", msg: "कल सुबह डिलीवर करें" },
+      { label: "कल शाम 5-9 बजे", msg: "कल शाम 5 से 9 बजे के बीच भेजें" },
+      { label: "गेट पर कॉल करें", msg: "गेट पर आकर कॉल करें" },
+    ],
+  },
+  ta: {
+    brandSub: "ஆர்டர்கள் & டெலிவரி உதவி",
+    tabOrders: "என் ஆர்டர்கள்",
+    tabShop: "பொருட்கள் வாங்க",
+    savedAddrBtn: "சேமித்த முகவரிகள்",
+    langLabel: "மொழியைத் தேர்ந்தெடுக்கவும்",
+    bagLabel: "பை",
+    liveLabel: "நேரலை",
+    shopHintTitle: "பிராண்டுகளிடம் நேரடியாக வாங்க",
+    shopHintCopy: "நீங்கள் ஆர்டர் செய்யும் அனைத்தும் என் ஆர்டர்கள் பகுதியில் தெரியும்.",
+    emptyTitle: "செயலில் ஆர்டர்கள் எதுவும் இல்லை",
+    emptyBtn: "பொருட்களைப் பார்க்க",
+    nextPrefix: "அடுத்த படி:",
+    tabSlot: "🕒 நேரம் & குறிப்புகள்",
+    tabBill: "🧾 பொருட்கள் & பில்",
+    tabHelp: "📍 நிலை & உதவி",
+    confirmBtn: "புதிய நேரத்தை உறுதி செய்க",
+    editAddrBtn: "முகவரி மாற்று",
+    callbackBtn: "அழைப்பு கோருங்கள்",
+    reportBtn: "புகார் தெரிவிக்க",
+    cancelBtn: "ஆர்டர் ரத்து செய்",
+    reorderBtn: "மீண்டும் ஆர்டர் செய்",
+    otpTitle: "டெலிவரி OTP குறியீடு",
+    otpHelp: "பார்சலைப் பெற்ற பிறகே இந்த 4 இலக்க குறியீட்டை ரைடரிடம் சொல்லுங்கள்.",
+    chatSub: "தமிழ், English, Hinglish அல்லது हिन्दी-யில் பேசுங்கள்",
+    qrConfirm: "✓ ஆம் சரி",
+    qrConfirmMsg: "ஆம் சரி",
+    qrs: [
+      { label: "நாளை காலை", msg: "நாளை காலை டெலிவரி செய்யுங்கள்" },
+      { label: "நாளை மாலை", msg: "நாளை மாலை 5 முதல் 9 மணிக்குள் அனுப்புங்கள்" },
+      { label: "கேட்டில் கால் செய்யுங்கள்", msg: "வெளியே வந்ததும் கால் செய்யுங்கள்" },
+    ],
+  },
+};
+
+function applyPortalLanguage(langCode) {
+  const code = PORTAL_COPY[langCode] ? langCode : "en";
+  state.uiLang = code;
+  const t = PORTAL_COPY[code];
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt("ui-brand-sub", t.brandSub);
+  setTxt("nav-cust-orders", t.tabOrders);
+  setTxt("nav-cust-shop", t.tabShop);
+  setTxt("ui-saved-addr-btn", t.savedAddrBtn);
+  setTxt("ui-lang-label", t.langLabel);
+  setTxt("ui-bag-btn-label", t.bagLabel);
+  setTxt("ui-live-label", t.liveLabel);
+  setTxt("ui-shop-hint-title", t.shopHintTitle);
+  setTxt("ui-shop-hint-copy", t.shopHintCopy);
+  setTxt("ui-empty-title", t.emptyTitle);
+  setTxt("cust-empty-browse-btn", t.emptyBtn);
+  setTxt("ui-next-step-prefix", t.nextPrefix);
+  setTxt("tab-btn-slots", t.tabSlot);
+  setTxt("tab-btn-bill", t.tabBill);
+  setTxt("tab-btn-help", t.tabHelp);
+  setTxt("cust-btn-reschedule", t.confirmBtn);
+  setTxt("cust-btn-edit-addr", t.editAddrBtn);
+  setTxt("cust-btn-open-issue", t.reportBtn);
+  setTxt("cust-btn-open-cancel", t.cancelBtn);
+  setTxt("cust-btn-reorder", t.reorderBtn);
+  setTxt("ui-otp-title", t.otpTitle);
+  setTxt("ui-otp-help", t.otpHelp);
+  setTxt("ui-chat-sub", t.chatSub);
+  const cb = document.getElementById("cust-btn-callback");
+  if (cb && !state.selectedOrder?.callback_requested) cb.textContent = t.callbackBtn;
+  const qrConf = document.getElementById("cust-qr-confirm");
+  if (qrConf) {
+    qrConf.textContent = t.qrConfirm;
+    qrConf.dataset.msg = t.qrConfirmMsg;
+  }
+  ["cust-qr-1", "cust-qr-2", "cust-qr-3"].forEach((id, idx) => {
+    const el = document.getElementById(id);
+    if (el && t.qrs[idx]) {
+      el.textContent = t.qrs[idx].label;
+      el.dataset.msg = t.qrs[idx].msg;
+    }
+  });
+  document.querySelectorAll("#cust-lang-bar [data-cust-lang]").forEach((btn) => {
+    const on = btn.dataset.custLang === code;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+}
 
 function showToast(text) {
   const region = document.getElementById("cust-toast-region");
@@ -180,18 +376,30 @@ async function enterCustomerPortal(user) {
   const first = (user.full_name || "Shopper").trim().split(/\s+/)[0];
   document.getElementById("cust-user-initials").textContent = getInitials(user.full_name);
   document.getElementById("cust-user-name").textContent = first;
+  restoreBagFromStorage();
+  updateBagUI();
+  applyPortalLanguage(state.uiLang || "en");
 
   connectRealtimeStream();
-  await loadCustomerOrders({ allowDemoSeed: true });
+  await Promise.all([
+    loadCustomerOrders({ allowDemoSeed: true }),
+    loadSavedAddresses(),
+  ]);
 }
 
 function exitCustomerPortal() {
   disconnectRealtimeStream();
   state.user = null;
   state.orders = [];
+  state.addresses = [];
+  state.bag = [];
   state.catalog = [];
   state.selectedId = null;
   state.selectedOrder = null;
+  state.uiLang = "en";
+  updateBagUI();
+  renderSavedAddressesUI();
+  applyPortalLanguage("en");
   delete document.body.dataset.custMode;
   const shopPanel = document.getElementById("cust-shop-panel");
   if (shopPanel) shopPanel.hidden = true;
@@ -230,7 +438,10 @@ function applyOrdersList(orders) {
     if (mobBar) mobBar.hidden = true;
     document.getElementById("cust-empty-state").hidden = false;
     document.getElementById("cust-parcel-detail").hidden = true;
-    document.getElementById("hdr-addr-text").textContent = "Enter waybill to track";
+    const defAddr = state.addresses.find((a) => a.is_default) || state.addresses[0];
+    document.getElementById("hdr-addr-text").textContent = defAddr
+      ? `${defAddr.label}: ${defAddr.address_line1}`
+      : "Enter Tracking # to track";
     return;
   }
 
@@ -335,10 +546,12 @@ function renderOrderDetail(order) {
   statusBar.className = `map-status-banner is-${order.status_key}`;
   document.getElementById("cust-banner-kicker").textContent =
     order.status_key === "scheduled"
-      ? `CONFIRMED · ATTEMPT #${order.attempt_no || 1}`
+      ? `CONFIRMED · VISIT #${order.attempt_no || 1}`
       : order.status_key === "returned"
-        ? `CANCELLED · ATTEMPT #${order.attempt_no || 1}`
-        : `ATTEMPT #${order.attempt_no || 1} · ACTION NEEDED`;
+        ? `CANCELLED · RETURNING TO STORE`
+        : order.status_key === "unsubscribed"
+          ? `ALERTS PAUSED`
+          : `DELIVERY #${order.attempt_no || 1} MISSED · CHOOSE NEXT STEP`;
   const awbCodeEl = document.getElementById("det-awb-code");
   if (awbCodeEl) awbCodeEl.textContent = order.awb;
 
@@ -347,16 +560,21 @@ function renderOrderDetail(order) {
   if (order.status_key === "scheduled") {
     headingEl.textContent = order.scheduled_summary || "Delivery confirmed!";
     copyEl.textContent = order.is_paid
-      ? "Paid online via UPI — ₹0 cash required at your doorstep."
-      : `Delivery scheduled cleanly for ${order.awb}.`;
+      ? "Already paid online — ₹0 cash needed when your parcel reaches you."
+      : `Delivery booked for Tracking #${order.awb}.`;
   } else if (order.status_key === "returned") {
-    headingEl.textContent = "Order cancelled & returning";
-    copyEl.textContent = "No further delivery attempts will be scheduled for this parcel.";
+    headingEl.textContent = "Order cancelled & heading back";
+    copyEl.textContent = "Our rider won't attempt delivery again unless you tap Resume.";
+  } else if (order.status_key === "unsubscribed") {
+    headingEl.textContent = "Order notifications are paused";
+    copyEl.textContent = "Tap Resume above whenever you want delivery updates or to pick a slot.";
   } else {
-    headingEl.textContent = "Pick a delivery slot or pay via UPI";
+    headingEl.textContent = "Choose when we should deliver next";
     copyEl.textContent = order.issue_summary;
   }
   document.getElementById("det-status-pill").textContent = order.status_label;
+  const plainNextEl = document.getElementById("det-plain-next-step");
+  if (plainNextEl) plainNextEl.textContent = order.plain_next_step || "";
 
   const stepVal = Math.max(1, Math.min(4, Number(order.progress_step || 2)));
   const fillEl = document.getElementById("cust-stepper-fill");
@@ -492,19 +710,55 @@ function renderOrderDetail(order) {
   if (itemsListEl) {
     const items = order.items || [{ name: order.item_title, qty: 1 }];
     itemsListEl.innerHTML = items
-      .map(
-        (it) => `
+      .map((it) => {
+        const thumb = it.image_url
+          ? `<img src="${esc(it.image_url)}" alt="" class="item-thumb-mini" width="46" height="36" loading="lazy">`
+          : "";
+        const priceNote = it.unit_price_inr ? ` · ₹${Math.round(it.unit_price_inr)}` : "";
+        return `
         <li class="item-row">
-          <div>
-            <strong>${esc(it.name || order.item_title)}</strong>
-            <span class="muted-xs">${esc(order.brand)} · Waybill ${esc(order.awb)}</span>
+          <div class="item-row-left">
+            ${thumb}
+            <div>
+              <strong>${esc(it.name || order.item_title)}</strong>
+              <span class="muted-xs">${esc(order.brand)} · Tracking #${esc(order.awb)}${esc(priceNote)}</span>
+            </div>
           </div>
           <span class="item-qty-chip mono-num">Qty ${Number(it.qty || 1)}</span>
         </li>
-      `
+      `;
+      })
+      .join("");
+  }
+
+  const toggleAlertsBtn = document.getElementById("cust-btn-toggle-alerts");
+  if (toggleAlertsBtn) {
+    toggleAlertsBtn.textContent = order.opted_out ? "Turn Alerts On" : "Pause Alerts";
+    toggleAlertsBtn.disabled = order.status_key === "returned";
+  }
+
+  const issuesBox = document.getElementById("cust-issues-box");
+  const issuesList = document.getElementById("cust-issues-list");
+  const reports = order.issue_reports || [];
+  if (issuesBox && issuesList) {
+    issuesBox.hidden = reports.length === 0;
+    issuesList.innerHTML = reports
+      .map(
+        (rep) => `
+      <li class="issue-ticket-row">
+        <div>
+          <strong>${esc(rep.issue_label)} · <span class="mono-num">${esc(rep.id)}</span></strong>
+          <span class="muted-xs">${esc(rep.note || "")}</span>
+        </div>
+        <span class="slot-badge">${esc(rep.status_label || "Open")}</span>
+      </li>
+    `
       )
       .join("");
   }
+
+  const reportBtn = document.getElementById("cust-btn-open-issue");
+  if (reportBtn) reportBtn.disabled = Boolean(order.opted_out);
 
   document.getElementById("bill-item-name").textContent = order.item_title;
   document.getElementById("bill-item-amt").textContent = `₹${amt}`;
@@ -574,11 +828,7 @@ function renderOrderDetail(order) {
   const fbComment = document.getElementById("cust-fb-comment");
   if (fbComment) fbComment.value = fb?.comment || "";
 
-  document.querySelectorAll("#cust-lang-bar [data-cust-lang]").forEach((btn) => {
-    const active = btn.dataset.custLang === (order.language || "en");
-    btn.classList.toggle("active", active);
-    btn.setAttribute("aria-pressed", String(active));
-  });
+  applyPortalLanguage(order.language || "en");
 
   // Milestones
   document.getElementById("cust-milestones-list").innerHTML = (order.milestones || [])
@@ -608,20 +858,10 @@ function renderOrderDetail(order) {
   }
 
   const confirmQr = document.getElementById("cust-qr-confirm");
-  if (confirmQr) {
-    confirmQr.hidden = order.status_key !== "confirming";
-    confirmQr.dataset.msg =
-      order.language === "ta"
-        ? "ஆம் சரி"
-        : order.language === "hi"
-          ? "हाँ सही है"
-          : order.language === "en"
-            ? "Yes confirm please"
-            : "Haan sahi hai";
-  }
+  if (confirmQr) confirmQr.hidden = order.status_key !== "confirming";
 
   // Live Chat Messages
-  document.getElementById("cust-chat-title").textContent = `${order.brand} Delivery Care`;
+  document.getElementById("cust-chat-title").textContent = `${order.brand} Delivery Help`;
   const feed = document.getElementById("cust-chat-messages");
   feed.innerHTML = (order.messages || [])
     .map(
@@ -665,7 +905,7 @@ document.getElementById("cust-track-form").addEventListener("submit", async (e) 
   e.preventDefault();
   const awb = trackInput.value.trim().toUpperCase();
   if (awb.length < 3) {
-    showTrackErr("Enter a valid waybill number (e.g. DLV884120).");
+    showTrackErr("Enter a valid Tracking # (e.g. DLV884120).");
     trackInput.focus();
     return;
   }
@@ -699,7 +939,7 @@ function openUpiCheckout() {
   if (!o) return;
   const amt = Math.round(o.amount_inr || 0);
   document.getElementById("upi-dialog-title").textContent = `Pay ₹${amt} to ${o.brand}`;
-  document.getElementById("upi-dialog-sub").textContent = `Waybill ${o.awb} · Instant UPI confirmation with ₹0 cash due at doorstep.`;
+  document.getElementById("upi-dialog-sub").textContent = `Tracking #${o.awb} · Instant payment confirmation with ₹0 cash at door.`;
   document.getElementById("upi-confirm-pay-btn").textContent = `Complete Payment · ₹${amt}`;
   document.getElementById("upi-checkout-body").hidden = false;
   document.getElementById("upi-success-state").hidden = true;
@@ -949,7 +1189,10 @@ document.getElementById("cust-btn-check-pin")?.addEventListener("click", () => {
 
 function openAddressModal() {
   const o = state.selectedOrder;
-  if (!o) return;
+  if (!o) {
+    openSavedAddressesDialog();
+    return;
+  }
   addrLineEl.value = o.address_line1 || "";
   addrPinEl.value = o.pincode || "";
   addrLineEl.removeAttribute("aria-invalid");
@@ -962,6 +1205,13 @@ function openAddressModal() {
     addrPinLiveEl.textContent = "";
     addrPinLiveEl.className = "pin-live-badge";
   }
+  renderQuickSavedAddressPills("addr-saved-quick", ({ address_line1, landmark, pincode }) => {
+    addrLineEl.value = address_line1 || "";
+    const lm = document.getElementById("cust-addr-landmark");
+    if (lm) lm.value = landmark || "";
+    addrPinEl.value = pincode || "";
+    checkPincodeCoverage(pincode);
+  });
   addrDialog.showModal();
 }
 
@@ -1028,9 +1278,16 @@ document.getElementById("cust-addr-form").addEventListener("submit", async (e) =
       method: "POST",
       body: JSON.stringify({ address_line1: line1, landmark, pincode: pin }),
     });
+    if (document.getElementById("cust-addr-save-book")?.checked) {
+      await apiFetch("/api/customer/addresses", {
+        method: "POST",
+        body: JSON.stringify({ label: "Home", address_line1: line1, landmark, pincode: pin, make_default: true }),
+      }).catch(() => {});
+      await loadSavedAddresses();
+    }
     addrDialog.close();
     upsertOrderInState(res.order);
-    showToast(`Address updated for pincode ${pin}`);
+    showToast(`Delivery address updated for PIN ${pin}`);
   } catch (err) {
     addrServerErr.textContent = err.message;
     addrServerErr.hidden = false;
@@ -1159,19 +1416,105 @@ function renderCatalogCategories() {
   });
 }
 
+function getBagCount() {
+  return (state.bag || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+}
+
+function getBagItemQty(productId) {
+  const found = (state.bag || []).find((i) => i.product_id === productId);
+  return found ? Number(found.quantity || 0) : 0;
+}
+
+function persistBagToStorage() {
+  try {
+    localStorage.setItem(BAG_STORAGE_KEY, JSON.stringify(state.bag || []));
+  } catch {
+    // Ignore storage quota / privacy mode
+  }
+}
+
+function restoreBagFromStorage() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BAG_STORAGE_KEY) || "[]");
+    if (Array.isArray(raw)) {
+      state.bag = raw
+        .filter((x) => x && typeof x.product_id === "string" && Number(x.quantity) > 0)
+        .map((x) => ({ product_id: x.product_id, quantity: Math.min(5, Math.max(1, Number(x.quantity))) }));
+    }
+  } catch {
+    state.bag = [];
+  }
+}
+
+function withBagTransition(fn) {
+  if (
+    typeof document.startViewTransition === "function" &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    document.startViewTransition(() => fn());
+  } else {
+    fn();
+  }
+}
+
+function setBagItemQty(productId, deltaOrAbs, { isDelta = false, announce = true } = {}) {
+  const prod = (state.catalog || []).find((p) => p.id === productId);
+  if (!prod && isDelta && deltaOrAbs > 0) return;
+  const apply = () => {
+    const idx = (state.bag || []).findIndex((i) => i.product_id === productId);
+    const cur = idx >= 0 ? Number(state.bag[idx].quantity || 0) : 0;
+    const next = Math.min(5, Math.max(0, isDelta ? cur + deltaOrAbs : deltaOrAbs));
+    if (next <= 0) {
+      if (idx >= 0) state.bag.splice(idx, 1);
+    } else if (idx >= 0) {
+      state.bag[idx].quantity = next;
+    } else {
+      state.bag.push({ product_id: productId, quantity: next });
+    }
+    persistBagToStorage();
+    updateBagUI();
+    renderCatalogGrid();
+    renderBagDrawerContents();
+  };
+  withBagTransition(apply);
+  if (announce && prod) {
+    showToast(getBagItemQty(productId) > 0 ? `Updated ${prod.name} in Bag` : `Removed ${prod.name} from Bag`);
+  }
+}
+
+function updateBagUI() {
+  const count = getBagCount();
+  const badge = document.getElementById("bag-count-badge");
+  const hdrBtn = document.getElementById("hdr-btn-bag");
+  if (badge) badge.textContent = String(count);
+  if (hdrBtn) hdrBtn.classList.toggle("has-items", count > 0);
+}
+
 function renderCatalogGrid() {
   const grid = document.getElementById("shop-products-grid");
   const emptyNote = document.getElementById("shop-empty-note");
   if (!grid) return;
   const q = (state.shopQuery || "").trim().toLowerCase();
-  const filtered = (state.catalog || []).filter((p) => {
+  let filtered = (state.catalog || []).filter((p) => {
     if (state.shopCategory !== "all" && p.category !== state.shopCategory) return false;
+    if (state.shopDeal === "under600" && Number(p.price_inr || 0) > 600) return false;
+    if (state.shopDeal === "discount40" && Number(p.discount_pct || 0) < 40) return false;
     if (q) {
       const hay = `${p.name} ${p.brand} ${p.category} ${p.description}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  if (state.shopSort === "price_asc") {
+    filtered = [...filtered].sort((a, b) => Number(a.price_inr) - Number(b.price_inr));
+  } else if (state.shopSort === "price_desc") {
+    filtered = [...filtered].sort((a, b) => Number(b.price_inr) - Number(a.price_inr));
+  } else if (state.shopSort === "rating") {
+    filtered = [...filtered].sort((a, b) => Number(b.rating) - Number(a.rating));
+  } else if (state.shopSort === "discount") {
+    filtered = [...filtered].sort((a, b) => Number(b.discount_pct || 0) - Number(a.discount_pct || 0));
+  }
 
   if (emptyNote) emptyNote.hidden = filtered.length > 0;
   grid.innerHTML = filtered
@@ -1188,11 +1531,22 @@ function renderCatalogGrid() {
         .map((h) => `<span class="prod-tag">${esc(h)}</span>`)
         .join("");
       const imgSrc = esc(p.image_url || "/static/images/prod-boat-airdopes.jpg");
-      const imgBg = esc(p.image_bg || "#f7f8fb");
+      const imgBg = esc(p.image_bg || "#ffffff");
+      const inBagQty = getBagItemQty(p.id);
+      const bagBtnHtml =
+        inBagQty > 0
+          ? `<span class="prod-qty-mini">
+               <button type="button" class="prod-qty-step" data-bag-dec="${esc(p.id)}" aria-label="Remove one ${esc(p.name)}">−</button>
+               <span class="prod-qty-num mono-num">${inBagQty}</span>
+               <button type="button" class="prod-qty-step" data-bag-inc="${esc(p.id)}" aria-label="Add one more ${esc(p.name)}">+</button>
+             </span>`
+          : `<button type="button" class="prod-add-bag-btn" data-bag-add="${esc(p.id)}">+ Add</button>`;
       return `
         <li class="product-card">
           <div class="prod-art-box" style="background:${imgBg}">
-            <img src="${imgSrc}" alt="${esc(p.name)}" class="prod-studio-img" width="280" height="220" loading="lazy" decoding="async">
+            <button type="button" class="prod-art-trigger" data-prod-view="${esc(p.id)}" aria-label="View details for ${esc(p.name)}">
+              <img src="${imgSrc}" alt="${esc(p.name)}" class="prod-studio-img" width="280" height="210" loading="lazy" decoding="async">
+            </button>
             ${p.badge ? `<span class="prod-badge">${esc(p.badge)}</span>` : ""}
           </div>
           <div class="prod-body">
@@ -1201,7 +1555,9 @@ function renderCatalogGrid() {
               <span>${esc(p.brand)}</span>
               <span class="prod-rating mono-num">${esc(p.rating)} ★</span>
             </div>
-            <h3 class="prod-title">${esc(p.name)}</h3>
+            <h3 class="prod-title">
+              <button type="button" class="prod-title-btn" data-prod-view="${esc(p.id)}">${esc(p.name)}</button>
+            </h3>
             <p class="prod-desc">${esc(p.description || p.tagline || "")}</p>
             <div class="prod-tags">${tags}</div>
             <div class="prod-price-row">
@@ -1210,7 +1566,10 @@ function renderCatalogGrid() {
                 ${mrp > price ? `<span class="prod-mrp mono-num">₹${Math.round(mrp)}</span>` : ""}
                 ${savePct > 0 ? `<span class="prod-save">${savePct}% OFF</span>` : ""}
               </div>
-              <button type="button" class="btn btn-primary btn-sm prod-order-btn" data-prod-id="${esc(p.id)}">Order Now</button>
+              <div class="prod-actions-col">
+                ${bagBtnHtml}
+                <button type="button" class="btn btn-primary btn-sm prod-order-btn" data-prod-id="${esc(p.id)}">Buy Now</button>
+              </div>
             </div>
           </div>
         </li>
@@ -1222,6 +1581,21 @@ function renderCatalogGrid() {
     btn.addEventListener("click", () => {
       const prod = (state.catalog || []).find((x) => x.id === btn.dataset.prodId);
       if (prod) openShopCheckout(prod);
+    });
+  });
+  grid.querySelectorAll("[data-bag-add]").forEach((btn) => {
+    btn.addEventListener("click", () => setBagItemQty(btn.dataset.bagAdd, 1, { isDelta: true }));
+  });
+  grid.querySelectorAll("[data-bag-inc]").forEach((btn) => {
+    btn.addEventListener("click", () => setBagItemQty(btn.dataset.bagInc, 1, { isDelta: true }));
+  });
+  grid.querySelectorAll("[data-bag-dec]").forEach((btn) => {
+    btn.addEventListener("click", () => setBagItemQty(btn.dataset.bagDec, -1, { isDelta: true }));
+  });
+  grid.querySelectorAll("[data-prod-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const prod = (state.catalog || []).find((x) => x.id === btn.dataset.prodView);
+      if (prod) openProductQuickView(prod);
     });
   });
 }
@@ -1295,51 +1669,78 @@ function updateShopCheckoutTotal() {
   if (totalEl) totalEl.textContent = `₹${total}`;
 }
 
-function openShopCheckout(prod) {
-  state.checkoutProduct = prod;
-  document.getElementById("shop-checkout-brand").textContent = `${prod.brand} · ${prod.eta_label || "Express Dispatch"}`;
-  document.getElementById("shop-checkout-item").textContent = prod.name;
-  document.getElementById("shop-checkout-unit").textContent = `₹${Math.round(prod.price_inr)} per unit`;
-  document.getElementById("shop-qty-select").value = "1";
-  const cityHint = state.user?.hub || "Bengaluru";
-  const addrInput = document.getElementById("shop-addr-line1");
-  if (addrInput && !addrInput.value) addrInput.value = `14th Main, Indiranagar, ${cityHint}`;
-  const lmInput = document.getElementById("shop-addr-landmark");
-  if (lmInput && !lmInput.value) lmInput.value = "Near Metro Station";
-  const pinInput = document.getElementById("shop-addr-pincode");
-  if (pinInput && !pinInput.value) pinInput.value = "560038";
-  const errEl = document.getElementById("shop-checkout-err");
-  if (errEl) {
-    errEl.hidden = true;
-    errEl.textContent = "";
-  }
-  updateShopCheckoutTotal();
-  checkShopPincodeLive(pinInput?.value || "");
-  document.getElementById("shop-checkout-dialog")?.showModal();
-}
-
-async function checkShopPincodeLive(pin) {
-  const hintEl = document.getElementById("shop-pin-live");
+async function checkPinHintElement(pin, hintEl) {
   if (!hintEl) return;
   const clean = (pin || "").trim();
   if (!/^\d{6}$/.test(clean)) {
-    hintEl.textContent = "Enter a valid 6-digit Indian pincode";
+    hintEl.textContent = "Enter a 6-digit PIN code";
     hintEl.className = "field-hint";
     return;
   }
   try {
     const res = await apiFetch(`/api/pincodes/${encodeURIComponent(clean)}`);
     if (res.serviceable) {
-      hintEl.textContent = `✓ Pincode ${res.pincode} serviceable for dispatch`;
+      hintEl.textContent = `✓ We deliver to PIN ${res.pincode} (${res.city || "Express Hub"})`;
       hintEl.className = "field-hint is-ok";
     } else {
-      hintEl.textContent = `✕ Pincode ${res.pincode} is currently unserviceable`;
+      hintEl.textContent = `✕ Delivery unavailable for PIN ${res.pincode}`;
       hintEl.className = "field-hint is-bad";
     }
   } catch {
-    hintEl.textContent = "Enter a 6-digit serviceable pincode";
+    hintEl.textContent = "Enter a serviceable 6-digit PIN code";
     hintEl.className = "field-hint";
   }
+}
+
+function attachPincodeInputChecker(inputEl, hintEl) {
+  if (!inputEl) return;
+  inputEl.addEventListener("input", () => {
+    const clean = (inputEl.value || "").replace(/\D/g, "").slice(0, 6);
+    if (inputEl.value !== clean) inputEl.value = clean;
+    checkPinHintElement(clean, hintEl);
+  });
+}
+
+function applyDefaultAddressToForm(lineEl, lmEl, pinEl) {
+  const defAddr = state.addresses.find((a) => a.is_default) || state.addresses[0];
+  if (defAddr) {
+    if (lineEl && !lineEl.value) lineEl.value = defAddr.address_line1 || "";
+    if (lmEl && !lmEl.value) lmEl.value = defAddr.landmark || "";
+    if (pinEl && !pinEl.value) pinEl.value = defAddr.pincode || "";
+    return;
+  }
+  const cityHint = state.user?.hub || "Bengaluru";
+  if (lineEl && !lineEl.value) lineEl.value = `14th Main, Indiranagar, ${cityHint}`;
+  if (lmEl && !lmEl.value) lmEl.value = "Near Metro Station";
+  if (pinEl && !pinEl.value) pinEl.value = "560038";
+}
+
+function openShopCheckout(prod, initialQty = 1) {
+  state.checkoutProduct = prod;
+  document.getElementById("shop-checkout-brand").textContent = `${prod.brand} · ${prod.eta_label || "Fast Delivery"}`;
+  document.getElementById("shop-checkout-item").textContent = prod.name;
+  document.getElementById("shop-checkout-unit").textContent = `₹${Math.round(prod.price_inr)} per unit`;
+  document.getElementById("shop-qty-select").value = String(Math.min(5, Math.max(1, Number(initialQty) || 1)));
+  const addrInput = document.getElementById("shop-addr-line1");
+  const lmInput = document.getElementById("shop-addr-landmark");
+  const pinInput = document.getElementById("shop-addr-pincode");
+  applyDefaultAddressToForm(addrInput, lmInput, pinInput);
+  renderQuickSavedAddressPills("shop-saved-quick", ({ address_line1, landmark, pincode }) => {
+    if (addrInput) addrInput.value = address_line1 || "";
+    if (lmInput) lmInput.value = landmark || "";
+    if (pinInput) pinInput.value = pincode || "";
+    checkPinHintElement(pincode, document.getElementById("shop-pin-live"));
+  });
+  const langSelect = document.getElementById("shop-lang-select");
+  if (langSelect && state.uiLang) langSelect.value = state.uiLang;
+  const errEl = document.getElementById("shop-checkout-err");
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  updateShopCheckoutTotal();
+  checkPinHintElement(pinInput?.value || "", document.getElementById("shop-pin-live"));
+  document.getElementById("shop-checkout-dialog")?.showModal();
 }
 
 document.getElementById("nav-cust-orders")?.addEventListener("click", () => switchCustomerSection("orders"));
@@ -1350,13 +1751,26 @@ document.getElementById("shop-search-input")?.addEventListener("input", (e) => {
   state.shopQuery = e.target.value || "";
   renderCatalogGrid();
 });
+document.getElementById("shop-sort-select")?.addEventListener("change", (e) => {
+  state.shopSort = e.target.value || "featured";
+  renderCatalogGrid();
+});
+["shop-deal-under600", "shop-deal-40off"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("click", (ev) => {
+    const targetDeal = id === "shop-deal-under600" ? "under600" : "discount40";
+    state.shopDeal = state.shopDeal === targetDeal ? "" : targetDeal;
+    document.getElementById("shop-deal-under600")?.classList.toggle("active", state.shopDeal === "under600");
+    document.getElementById("shop-deal-under600")?.setAttribute("aria-pressed", String(state.shopDeal === "under600"));
+    document.getElementById("shop-deal-40off")?.classList.toggle("active", state.shopDeal === "discount40");
+    document.getElementById("shop-deal-40off")?.setAttribute("aria-pressed", String(state.shopDeal === "discount40"));
+    renderCatalogGrid();
+  });
+});
 
 document.getElementById("shop-qty-select")?.addEventListener("change", updateShopCheckoutTotal);
-document.getElementById("shop-addr-pincode")?.addEventListener("input", (e) => {
-  const clean = (e.target.value || "").replace(/\D/g, "").slice(0, 6);
-  if (e.target.value !== clean) e.target.value = clean;
-  checkShopPincodeLive(clean);
-});
+attachPincodeInputChecker(document.getElementById("shop-addr-pincode"), document.getElementById("shop-pin-live"));
+attachPincodeInputChecker(document.getElementById("bag-addr-pincode"), document.getElementById("bag-pin-live"));
+attachPincodeInputChecker(document.getElementById("sa-pincode"), document.getElementById("sa-pin-live"));
 
 document.getElementById("shop-checkout-close")?.addEventListener("click", () => {
   document.getElementById("shop-checkout-dialog")?.close();
@@ -1380,6 +1794,7 @@ document.getElementById("shop-checkout-form")?.addEventListener("submit", async 
     state.lastLocalMutationAt = Date.now();
     const paymentMode =
       document.querySelector('#shop-checkout-form input[name="shop_payment_mode"]:checked')?.value || "COD";
+    const saveAddr = Boolean(document.getElementById("shop-save-addr")?.checked);
     const res = await apiFetch("/api/customer/shop/orders", {
       method: "POST",
       body: JSON.stringify({
@@ -1391,9 +1806,12 @@ document.getElementById("shop-checkout-form")?.addEventListener("submit", async 
         pincode: document.getElementById("shop-addr-pincode")?.value.trim() || "",
         delivery_slot: document.getElementById("shop-slot-select")?.value || "morning",
         language: document.getElementById("shop-lang-select")?.value || "en",
+        save_address: saveAddr,
+        address_label: "Home",
       }),
     });
     document.getElementById("shop-checkout-dialog")?.close();
+    if (saveAddr) await loadSavedAddresses();
     const created = res.order;
     if (created) {
       if (!state.orders.some((o) => o.id === created.id)) {
@@ -1406,7 +1824,7 @@ document.getElementById("shop-checkout-form")?.addEventListener("submit", async 
       renderParcelList();
       switchCustomerSection("orders");
       upsertOrderInState(created);
-      showToast(`Order placed! Waybill ${created.awb} added to your portal.`);
+      showToast(`Order placed! Tracking #${created.awb} added to My Orders.`);
     }
   } catch (err) {
     if (errEl) {
@@ -1478,16 +1896,21 @@ document.querySelectorAll("[data-cust-filter]").forEach((btn) => {
 
 document.querySelectorAll("#cust-lang-bar [data-cust-lang]").forEach((btn) => {
   btn.addEventListener("click", async () => {
-    if (!state.selectedId) return;
+    const langCode = btn.dataset.custLang || "en";
+    applyPortalLanguage(langCode);
+    if (!state.selectedId) {
+      showToast(`Portal language set to ${btn.textContent.trim()}`);
+      return;
+    }
     btn.disabled = true;
     try {
       state.lastLocalMutationAt = Date.now();
       const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/language`, {
         method: "POST",
-        body: JSON.stringify({ language: btn.dataset.custLang }),
+        body: JSON.stringify({ language: langCode }),
       });
       upsertOrderInState(res.order);
-      showToast(`Language updated to ${btn.textContent.trim()}`);
+      showToast(`Language changed to ${btn.textContent.trim()}`);
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -1733,6 +2156,547 @@ document.getElementById("cust-prefs-form")?.addEventListener("submit", async (e)
 
 document.getElementById("cust-btn-print-receipt")?.addEventListener("click", () => {
   window.print();
+});
+
+// ---------- SAVED ADDRESSES BOOK ----------
+
+async function loadSavedAddresses() {
+  try {
+    const data = await apiFetch("/api/customer/addresses");
+    state.addresses = data.addresses || [];
+  } catch {
+    state.addresses = [];
+  }
+  renderSavedAddressesUI();
+  return state.addresses;
+}
+
+function renderSavedAddressesUI() {
+  const countEl = document.getElementById("rail-addr-count");
+  if (countEl) countEl.textContent = String((state.addresses || []).length);
+
+  if (state.orders.length === 0) {
+    const defAddr = state.addresses.find((a) => a.is_default) || state.addresses[0];
+    const hdrText = document.getElementById("hdr-addr-text");
+    if (hdrText) {
+      hdrText.textContent = defAddr ? `${defAddr.label}: ${defAddr.address_line1}` : "Enter Tracking # to track";
+    }
+  }
+
+  const list = document.getElementById("saved-addresses-list");
+  if (!list) return;
+  if (!state.addresses.length) {
+    list.innerHTML = `<li class="muted-sm">No saved addresses yet. Add Home or Office below to checkout in 1 tap.</li>`;
+    return;
+  }
+  list.innerHTML = state.addresses
+    .map((addr) => {
+      const defTag = addr.is_default ? `<span class="slot-badge">Default</span>` : "";
+      const makeDefBtn = addr.is_default
+        ? ""
+        : `<button type="button" class="btn btn-outline btn-xs" data-addr-def="${esc(addr.id)}">Set Default</button>`;
+      const useBtn = state.selectedOrder
+        ? `<button type="button" class="btn btn-primary btn-xs" data-addr-use="${esc(addr.id)}">Use for Current Order</button>`
+        : "";
+      return `
+        <li class="saved-addr-card${addr.is_default ? " is-default" : ""}">
+          <div>
+            <strong>${esc(addr.label)} ${defTag}</strong>
+            <p>${esc(addr.address_line1)}${addr.landmark ? `, ${esc(addr.landmark)}` : ""} · ${esc(addr.city)} ${esc(addr.pincode)}</p>
+          </div>
+          <div class="saved-addr-card-actions">
+            ${useBtn}
+            ${makeDefBtn}
+            <button type="button" class="btn btn-link-danger btn-xs" data-addr-del="${esc(addr.id)}">Delete</button>
+          </div>
+        </li>
+      `;
+    })
+    .join("");
+
+  list.querySelectorAll("[data-addr-def]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const res = await apiFetch(`/api/customer/addresses/${encodeURIComponent(btn.dataset.addrDef)}/default`, {
+        method: "POST",
+      });
+      state.addresses = res.addresses || [];
+      renderSavedAddressesUI();
+      showToast("Updated default delivery address");
+    });
+  });
+
+  list.querySelectorAll("[data-addr-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const res = await apiFetch(`/api/customer/addresses/${encodeURIComponent(btn.dataset.addrDel)}`, {
+        method: "DELETE",
+      });
+      state.addresses = res.addresses || [];
+      renderSavedAddressesUI();
+      showToast("Removed saved address");
+    });
+  });
+
+  list.querySelectorAll("[data-addr-use]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const addr = state.addresses.find((a) => a.id === btn.dataset.addrUse);
+      if (!addr || !state.selectedId) return;
+      try {
+        state.lastLocalMutationAt = Date.now();
+        const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/address`, {
+          method: "POST",
+          body: JSON.stringify({
+            address_line1: addr.address_line1,
+            landmark: addr.landmark || "",
+            pincode: addr.pincode,
+          }),
+        });
+        document.getElementById("addresses-dialog")?.close();
+        upsertOrderInState(res.order);
+        showToast(`Switched order address to ${addr.label}`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+}
+
+function renderQuickSavedAddressPills(containerId, onSelect) {
+  const wrap = document.getElementById(containerId);
+  if (!wrap) return;
+  if (!state.addresses.length) {
+    wrap.hidden = true;
+    wrap.innerHTML = "";
+    return;
+  }
+  wrap.hidden = false;
+  wrap.innerHTML = `
+    <span class="saved-addr-quick-label">Quick fill saved address:</span>
+    <div class="saved-addr-pills">
+      ${state.addresses
+        .map(
+          (a) =>
+            `<button type="button" class="saved-addr-pill" data-pick-id="${esc(a.id)}">📍 ${esc(a.label)} · ${esc(a.pincode)}</button>`
+        )
+        .join("")}
+    </div>
+  `;
+  wrap.querySelectorAll("[data-pick-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const found = state.addresses.find((x) => x.id === btn.dataset.pickId);
+      if (!found) return;
+      wrap.querySelectorAll(".saved-addr-pill").forEach((b) => b.classList.toggle("is-active", b === btn));
+      onSelect(found);
+      showToast(`Filled ${found.label} address`);
+    });
+  });
+}
+
+function openSavedAddressesDialog() {
+  const errEl = document.getElementById("sa-err");
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  renderSavedAddressesUI();
+  document.getElementById("addresses-dialog")?.showModal();
+}
+
+document.getElementById("rail-btn-addresses")?.addEventListener("click", openSavedAddressesDialog);
+document.getElementById("hdr-btn-addresses")?.addEventListener("click", openSavedAddressesDialog);
+
+document.getElementById("saved-addr-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("sa-save-btn");
+  const errEl = document.getElementById("sa-err");
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+  }
+  try {
+    const res = await apiFetch("/api/customer/addresses", {
+      method: "POST",
+      body: JSON.stringify({
+        label: document.getElementById("sa-label")?.value || "Home",
+        address_line1: document.getElementById("sa-line1")?.value.trim() || "",
+        landmark: document.getElementById("sa-landmark")?.value.trim() || "",
+        pincode: document.getElementById("sa-pincode")?.value.trim() || "",
+        make_default: true,
+      }),
+    });
+    state.addresses = res.addresses || [];
+    document.getElementById("sa-line1").value = "";
+    document.getElementById("sa-landmark").value = "";
+    renderSavedAddressesUI();
+    showToast("Address saved to your address book");
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } else {
+      showToast(err.message);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Save Address";
+    }
+  }
+});
+
+// ---------- PRODUCT QUICK VIEW MODAL ----------
+
+function openProductQuickView(prod) {
+  state.quickViewProduct = prod;
+  state.quickViewQty = 1;
+  document.getElementById("pd-brand-cat").textContent = `${prod.brand} · ${prod.category}`;
+  document.getElementById("pd-title").textContent = prod.name;
+  const imgEl = document.getElementById("pd-img");
+  if (imgEl) {
+    imgEl.src = prod.image_url || "/static/images/prod-boat-airdopes.jpg";
+    imgEl.alt = prod.name;
+  }
+  document.getElementById("pd-rating").textContent = `${prod.rating || "4.8"} ★`;
+  document.getElementById("pd-badge").textContent = prod.badge || "Fast Delivery";
+  document.getElementById("pd-desc").textContent = prod.description || prod.tagline || "";
+  document.getElementById("pd-price").textContent = `₹${Math.round(prod.price_inr || 0)}`;
+  const mrpEl = document.getElementById("pd-mrp");
+  if (mrpEl) {
+    const showMrp = Number(prod.mrp_inr || 0) > Number(prod.price_inr || 0);
+    mrpEl.hidden = !showMrp;
+    mrpEl.textContent = `₹${Math.round(prod.mrp_inr || 0)}`;
+  }
+  document.getElementById("pd-discount").textContent = prod.discount_pct ? `${prod.discount_pct}% OFF` : "";
+  document.getElementById("pd-eta").textContent = prod.eta_label || "Fast delivery in 1–2 days";
+  document.getElementById("pd-qty-val").textContent = "1";
+  document.getElementById("product-detail-dialog")?.showModal();
+}
+
+document.getElementById("pd-qty-dec")?.addEventListener("click", () => {
+  state.quickViewQty = Math.max(1, (state.quickViewQty || 1) - 1);
+  document.getElementById("pd-qty-val").textContent = String(state.quickViewQty);
+});
+document.getElementById("pd-qty-inc")?.addEventListener("click", () => {
+  state.quickViewQty = Math.min(5, (state.quickViewQty || 1) + 1);
+  document.getElementById("pd-qty-val").textContent = String(state.quickViewQty);
+});
+document.getElementById("pd-add-bag-btn")?.addEventListener("click", () => {
+  if (!state.quickViewProduct) return;
+  setBagItemQty(state.quickViewProduct.id, state.quickViewQty || 1, { isDelta: true });
+  document.getElementById("product-detail-dialog")?.close();
+});
+document.getElementById("pd-buy-now-btn")?.addEventListener("click", () => {
+  const prod = state.quickViewProduct;
+  const qty = state.quickViewQty || 1;
+  document.getElementById("product-detail-dialog")?.close();
+  if (prod) openShopCheckout(prod, qty);
+});
+
+// ---------- SLIDE-OUT SHOPPING BAG DRAWER (Modern Web Guidance) ----------
+
+const bagDrawer = document.getElementById("bag-drawer-dialog");
+const bagOpenBtn = document.getElementById("hdr-btn-bag");
+const bagCloseBtn = document.getElementById("bag-drawer-close");
+const bagScroller = bagDrawer?.querySelector(".Drawer-scroller");
+const bagSheet = bagDrawer?.querySelector(".Drawer-sheet");
+
+function renderBagDrawerContents() {
+  const emptyEl = document.getElementById("bag-empty-state");
+  const bodyEl = document.getElementById("bag-filled-body");
+  const listEl = document.getElementById("bag-items-list");
+  if (!emptyEl || !bodyEl || !listEl) return;
+
+  const entries = (state.bag || [])
+    .map((entry) => ({
+      entry,
+      prod: (state.catalog || []).find((p) => p.id === entry.product_id),
+    }))
+    .filter((x) => Boolean(x.prod));
+
+  const hasItems = entries.length > 0;
+  emptyEl.hidden = hasItems;
+  bodyEl.hidden = !hasItems;
+  if (!hasItems) return;
+
+  let subtotal = 0;
+  let mrpTotal = 0;
+  listEl.innerHTML = entries
+    .map(({ entry, prod }) => {
+      const qty = Number(entry.quantity || 1);
+      const price = Math.round(prod.price_inr || 0);
+      const mrp = Math.round(prod.mrp_inr || price);
+      subtotal += price * qty;
+      mrpTotal += Math.max(mrp, price) * qty;
+      return `
+        <li class="bag-item-row" style="view-transition-name:bag-item-${esc(prod.id)}">
+          <img src="${esc(prod.image_url)}" alt="${esc(prod.name)}" class="bag-item-thumb" width="60" height="46">
+          <div class="bag-item-copy">
+            <strong>${esc(prod.name)}</strong>
+            <span>${esc(prod.brand)} · ₹${price} each</span>
+          </div>
+          <div class="bag-item-right">
+            <strong class="mono-num">₹${price * qty}</strong>
+            <span class="prod-qty-mini">
+              <button type="button" class="prod-qty-step" data-drawer-dec="${esc(prod.id)}" aria-label="Decrease ${esc(prod.name)}">−</button>
+              <span class="prod-qty-num mono-num">${qty}</span>
+              <button type="button" class="prod-qty-step" data-drawer-inc="${esc(prod.id)}" aria-label="Increase ${esc(prod.name)}">+</button>
+            </span>
+          </div>
+        </li>
+      `;
+    })
+    .join("");
+
+  document.getElementById("bag-subtotal-amt").textContent = `₹${subtotal}`;
+  document.getElementById("bag-savings-amt").textContent = `-₹${Math.max(0, mrpTotal - subtotal)}`;
+  document.getElementById("bag-grand-total").textContent = `₹${subtotal}`;
+
+  listEl.querySelectorAll("[data-drawer-dec]").forEach((btn) => {
+    btn.addEventListener("click", () => setBagItemQty(btn.dataset.drawerDec, -1, { isDelta: true, announce: false }));
+  });
+  listEl.querySelectorAll("[data-drawer-inc]").forEach((btn) => {
+    btn.addEventListener("click", () => setBagItemQty(btn.dataset.drawerInc, 1, { isDelta: true, announce: false }));
+  });
+}
+
+async function openBagDrawer() {
+  if (!bagDrawer || !bagScroller) return;
+  if (!state.catalog.length) await loadCatalog().catch(() => {});
+  renderBagDrawerContents();
+  const addrEl = document.getElementById("bag-addr-line1");
+  const lmEl = document.getElementById("bag-addr-landmark");
+  const pinEl = document.getElementById("bag-addr-pincode");
+  applyDefaultAddressToForm(addrEl, lmEl, pinEl);
+  checkPinHintElement(pinEl?.value || "", document.getElementById("bag-pin-live"));
+  renderQuickSavedAddressPills("bag-saved-quick", ({ address_line1, landmark, pincode }) => {
+    if (addrEl) addrEl.value = address_line1 || "";
+    if (lmEl) lmEl.value = landmark || "";
+    if (pinEl) pinEl.value = pincode || "";
+    checkPinHintElement(pincode, document.getElementById("bag-pin-live"));
+  });
+  const bagLangEl = document.getElementById("bag-lang-select");
+  if (bagLangEl && state.uiLang) bagLangEl.value = state.uiLang;
+
+  if (!bagDrawer.open) bagDrawer.showModal();
+  if (!CSS.supports("scroll-initial-target", "nearest")) {
+    bagScroller.scrollTo({ left: 0, behavior: "instant" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }
+  bagScroller.scrollTo({ left: bagScroller.scrollWidth, behavior: "auto" });
+}
+
+function closeBagDrawer() {
+  if (!bagDrawer || !bagScroller) return;
+  bagScroller.scrollTo({ left: 0, behavior: "auto" });
+}
+
+if (bagDrawer && bagScroller && bagSheet) {
+  if (!CSS.supports("animation-timeline: scroll()")) {
+    bagScroller.addEventListener("scroll", () => {
+      const ratio = bagSheet.offsetWidth ? Math.min(1, Math.max(0, bagScroller.scrollLeft / bagSheet.offsetWidth)) : 0;
+      bagDrawer.style.setProperty("--drawer-backdrop", String(ratio));
+    });
+  }
+  const threshold = 1 / Math.max(320, window.innerWidth);
+  const obs = new IntersectionObserver(
+    (entries) => {
+      const entry = entries.at(-1);
+      if (!entry) return;
+      if (entry.intersectionRatio < threshold && bagDrawer.open) {
+        bagDrawer.close();
+        bagOpenBtn?.setAttribute("aria-expanded", "false");
+      } else if (entry.intersectionRatio >= 0.99 && bagDrawer.open) {
+        bagOpenBtn?.setAttribute("aria-expanded", "true");
+      }
+    },
+    { root: bagDrawer, threshold: [threshold, 0.99] }
+  );
+  obs.observe(bagSheet);
+  bagOpenBtn?.addEventListener("click", openBagDrawer);
+  bagCloseBtn?.addEventListener("click", closeBagDrawer);
+  bagDrawer.addEventListener("click", (ev) => {
+    if (!bagSheet.contains(ev.target)) closeBagDrawer();
+  });
+  bagDrawer.addEventListener("cancel", (ev) => {
+    if (ev.cancelable) {
+      ev.preventDefault();
+      closeBagDrawer();
+    }
+  });
+}
+
+document.getElementById("bag-browse-btn")?.addEventListener("click", () => {
+  closeBagDrawer();
+  switchCustomerSection("shop");
+});
+document.getElementById("bag-clear-btn")?.addEventListener("click", () => {
+  withBagTransition(() => {
+    state.bag = [];
+    persistBagToStorage();
+    updateBagUI();
+    renderCatalogGrid();
+    renderBagDrawerContents();
+  });
+  showToast("Cleared your shopping bag");
+});
+
+document.getElementById("bag-checkout-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.bag.length) return;
+  const btn = document.getElementById("bag-submit-order-btn");
+  const errEl = document.getElementById("bag-checkout-err");
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  btn.disabled = true;
+  btn.textContent = "Placing order…";
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const payMode = document.querySelector('#bag-checkout-form input[name="bag_payment_mode"]:checked')?.value || "COD";
+    const saveAddr = Boolean(document.getElementById("bag-save-addr")?.checked);
+    const res = await apiFetch("/api/customer/shop/cart-order", {
+      method: "POST",
+      body: JSON.stringify({
+        items: state.bag.map((x) => ({ product_id: x.product_id, quantity: x.quantity })),
+        payment_mode: payMode,
+        address_line1: document.getElementById("bag-addr-line1")?.value.trim() || "",
+        landmark: document.getElementById("bag-addr-landmark")?.value.trim() || "",
+        pincode: document.getElementById("bag-addr-pincode")?.value.trim() || "",
+        delivery_slot: document.getElementById("bag-slot-select")?.value || "morning",
+        language: document.getElementById("bag-lang-select")?.value || "en",
+        save_address: saveAddr,
+        address_label: "Home",
+      }),
+    });
+    state.bag = [];
+    persistBagToStorage();
+    updateBagUI();
+    renderCatalogGrid();
+    if (bagDrawer?.open) bagDrawer.close();
+    if (saveAddr) await loadSavedAddresses();
+    const created = res.order;
+    if (created) {
+      if (!state.orders.some((o) => o.id === created.id)) state.orders.unshift(created);
+      state.selectedId = created.id;
+      state.selectedOrder = created;
+      document.getElementById("cust-parcel-total").textContent = String(state.orders.length);
+      renderParcelList();
+      switchCustomerSection("orders");
+      upsertOrderInState(created);
+      showToast(`Combined order placed! Tracking #${created.awb} is now in My Orders.`);
+    }
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } else {
+      showToast(err.message);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Place Combined Order";
+  }
+});
+
+// ---------- REORDER, ISSUE REPORT & ALERT TOGGLE ----------
+
+document.getElementById("cust-btn-reorder")?.addEventListener("click", async () => {
+  const o = state.selectedOrder;
+  if (!o) return;
+  if (!state.catalog.length) await loadCatalog().catch(() => {});
+  let added = 0;
+  for (const it of o.items || []) {
+    const match =
+      (it.product_id && state.catalog.find((p) => p.id === it.product_id)) ||
+      state.catalog.find((p) => p.name.toLowerCase() === String(it.name || "").toLowerCase());
+    if (match) {
+      setBagItemQty(match.id, Number(it.qty || 1), { isDelta: true, announce: false });
+      added += 1;
+    }
+  }
+  if (added > 0) {
+    switchCustomerSection("shop");
+    await openBagDrawer();
+    showToast(`Added ${added} item${added > 1 ? "s" : ""} to your Shopping Bag`);
+  } else {
+    switchCustomerSection("shop");
+    showToast("Browse similar products in Shop Products");
+  }
+});
+
+function openIssueReportDialog() {
+  if (!state.selectedOrder) return;
+  const noteEl = document.getElementById("issue-note-input");
+  const errEl = document.getElementById("issue-report-err");
+  if (noteEl) noteEl.value = "";
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  document.getElementById("issue-report-dialog")?.showModal();
+}
+
+document.getElementById("cust-btn-open-issue")?.addEventListener("click", openIssueReportDialog);
+document.getElementById("cust-btn-report-more")?.addEventListener("click", openIssueReportDialog);
+
+document.getElementById("issue-report-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const btn = document.getElementById("issue-submit-btn");
+  const errEl = document.getElementById("issue-report-err");
+  const issueType = document.querySelector('#issue-report-form input[name="issue_type"]:checked')?.value || "other";
+  const note = document.getElementById("issue-note-input")?.value.trim() || "";
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+  }
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/report-issue`, {
+      method: "POST",
+      body: JSON.stringify({ issue_type: issueType, note }),
+    });
+    document.getElementById("issue-report-dialog")?.close();
+    upsertOrderInState(res.order);
+    showToast(`Help request ${res.ticket_id} sent to our support team`);
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } else {
+      showToast(err.message);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Send Help Request";
+    }
+  }
+});
+
+document.getElementById("cust-btn-toggle-alerts")?.addEventListener("click", async () => {
+  const o = state.selectedOrder;
+  if (!o) return;
+  const enable = Boolean(o.opted_out);
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch(`/api/customer/orders/${encodeURIComponent(o.id)}/notifications`, {
+      method: "POST",
+      body: JSON.stringify({ alerts_enabled: enable }),
+    });
+    upsertOrderInState(res.order);
+    showToast(enable ? "Order alerts turned back on" : "Order alerts paused");
+  } catch (err) {
+    showToast(err.message);
+  }
 });
 
 // ---------- ACCOUNT DELETION ----------

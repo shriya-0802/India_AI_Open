@@ -327,3 +327,131 @@ def test_customer_portal_actions_working_dates_pincode_upi_and_cancel():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_customer_saved_addresses_cart_order_issue_report_and_alerts():
+    async def _run():
+        sandbox = MockTMSSandbox()
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms)
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                r_su = await client.post(
+                    "/api/auth/signup",
+                    json={
+                        "full_name": "Kavya Menon",
+                        "email": "kavya.bag@example.com",
+                        "hub": "Bengaluru",
+                        "role": "Customer",
+                        "password": "Password@123",
+                    },
+                )
+                assert r_su.status_code == 201
+                assert (await client.get("/api/customer/addresses")).json()["addresses"] == []
+
+                # Invalid PIN rejects cleanly
+                r_bad_pin = await client.post(
+                    "/api/customer/addresses",
+                    json={"label": "Home", "address_line1": "100 Feet Road Indiranagar", "pincode": "999999"},
+                )
+                assert r_bad_pin.status_code == 422
+
+                # Save two addresses and manage default / delete
+                r_a1 = await client.post(
+                    "/api/customer/addresses",
+                    json={
+                        "label": "Home",
+                        "address_line1": "44 Church Street Bengaluru",
+                        "landmark": "Near Metro",
+                        "pincode": "560001",
+                        "make_default": True,
+                    },
+                )
+                assert r_a1.status_code == 201
+                a1_id = r_a1.json()["address"]["id"]
+                r_a2 = await client.post(
+                    "/api/customer/addresses",
+                    json={
+                        "label": "Work",
+                        "address_line1": "21 Residency Rd Bengaluru",
+                        "landmark": "Opposite Mall",
+                        "pincode": "560025",
+                        "make_default": False,
+                    },
+                )
+                assert r_a2.status_code == 201
+                a2_id = r_a2.json()["address"]["id"]
+
+                r_def = await client.post(f"/api/customer/addresses/{a2_id}/default")
+                assert r_def.status_code == 200
+                assert next(a for a in r_def.json()["addresses"] if a["id"] == a2_id)["is_default"] is True
+
+                # Place a multi-item Shopping Bag combined order across multiple brands
+                r_bag = await client.post(
+                    "/api/customer/shop/cart-order",
+                    json={
+                        "items": [
+                            {"product_id": "PROD-BOAT-141", "quantity": 1},
+                            {"product_id": "PROD-LENS-BLU", "quantity": 2},
+                        ],
+                        "payment_mode": "PREPAID",
+                        "address_line1": "21 Residency Rd Bengaluru",
+                        "landmark": "Opposite Mall",
+                        "pincode": "560025",
+                        "delivery_slot": "evening",
+                        "language": "hinglish",
+                        "save_address": False,
+                    },
+                )
+                assert r_bag.status_code == 201
+                bag_order = r_bag.json()["order"]
+                assert FORBIDDEN_OPS_FIELDS.isdisjoint(bag_order.keys())
+                assert len(bag_order["items"]) == 2
+                assert bag_order["amount_inr"] == 1299 + (999 * 2)
+                assert bag_order["is_paid"] is True
+                assert bag_order["alerts_enabled"] is True
+                assert bag_order["items"][0]["image_url"].startswith("/static/images/prod-")
+
+                # Report a damaged box problem + verify M6 safe support reply & timeline
+                r_issue = await client.post(
+                    f"/api/customer/orders/{bag_order['id']}/report-issue",
+                    json={"issue_type": "damaged_box", "note": "Corner seal torn on arrival"},
+                )
+                assert r_issue.status_code == 200
+                issue_data = r_issue.json()
+                assert issue_data["ticket_id"].startswith("HELP-")
+                assert len(issue_data["order"]["issue_reports"]) == 1
+                assert "refund" not in issue_data["order"]["messages"][-1]["text"].lower()
+
+                # Pause alerts then turn alerts back on cleanly
+                r_mute = await client.post(
+                    f"/api/customer/orders/{bag_order['id']}/notifications",
+                    json={"alerts_enabled": False},
+                )
+                assert r_mute.status_code == 200
+                assert r_mute.json()["order"]["opted_out"] is True
+                assert r_mute.json()["order"]["alerts_enabled"] is False
+
+                r_unmute = await client.post(
+                    f"/api/customer/orders/{bag_order['id']}/notifications",
+                    json={"alerts_enabled": True},
+                )
+                assert r_unmute.status_code == 200
+                assert r_unmute.json()["order"]["opted_out"] is False
+                assert r_unmute.json()["order"]["alerts_enabled"] is True
+
+                # Delete saved address
+                r_del_a1 = await client.delete(f"/api/customer/addresses/{a1_id}")
+                assert r_del_a1.status_code == 200
+                assert all(a["id"] != a1_id for a in r_del_a1.json()["addresses"])
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

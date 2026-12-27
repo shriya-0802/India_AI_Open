@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sqlite3
 from typing import Any, Iterator
+import uuid
 
 from app.config import now_utc_iso
 
@@ -156,6 +157,22 @@ CREATE TABLE IF NOT EXISTS customer_parcel_claims (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS customer_addresses (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT 'Home',
+    recipient_name TEXT DEFAULT '',
+    address_line1 TEXT NOT NULL,
+    landmark TEXT DEFAULT '',
+    city TEXT DEFAULT '',
+    pincode TEXT NOT NULL,
+    is_default INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_cust_addr_user ON customer_addresses(user_id);
 """
 
 
@@ -738,6 +755,7 @@ class Database:
             ).fetchone()
             sessions_revoked = int(sess_row[0]) if sess_row else 0
             conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM customer_addresses WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM customer_parcel_claims WHERE user_id = ?", (user_id,))
             cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             return {
@@ -746,6 +764,125 @@ class Database:
                 "shop_orders_deleted": shop_deleted,
                 "parcels_anonymized": parcels_anonymized,
             }
+
+    # --- Customer Saved Delivery Addresses ---
+
+    def _row_to_address(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "label": row["label"] or "Home",
+            "recipient_name": row["recipient_name"] or "",
+            "address_line1": row["address_line1"],
+            "landmark": row["landmark"] or "",
+            "city": row["city"] or "",
+            "pincode": row["pincode"],
+            "is_default": bool(row["is_default"]),
+            "created_at": row["created_at"],
+        }
+
+    def list_customer_addresses(self, user_id: str) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM customer_addresses
+                WHERE user_id = ?
+                ORDER BY is_default DESC, created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            return [self._row_to_address(r) for r in rows]
+
+    def save_customer_address(
+        self,
+        *,
+        user_id: str,
+        label: str,
+        recipient_name: str,
+        address_line1: str,
+        landmark: str,
+        city: str,
+        pincode: str,
+        make_default: bool = True,
+    ) -> dict[str, Any]:
+        now = now_utc_iso()
+        clean_label = (label or "Home").strip() or "Home"
+        clean_line1 = address_line1.strip()
+        clean_landmark = (landmark or "").strip()
+        clean_city = (city or "").strip()
+        clean_pin = pincode.strip()
+        clean_rec = (recipient_name or "").strip()
+
+        with self.session() as conn:
+            existing = conn.execute(
+                """
+                SELECT id, is_default FROM customer_addresses
+                WHERE user_id = ? AND lower(trim(address_line1)) = lower(?) AND pincode = ?
+                LIMIT 1
+                """,
+                (user_id, clean_line1, clean_pin),
+            ).fetchone()
+            has_any = conn.execute(
+                "SELECT COUNT(*) FROM customer_addresses WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()[0]
+            default_flag = 1 if (make_default or has_any == 0) else 0
+            if default_flag:
+                conn.execute("UPDATE customer_addresses SET is_default = 0 WHERE user_id = ?", (user_id,))
+            if existing:
+                addr_id = existing["id"]
+                keep_def = 1 if (default_flag or existing["is_default"]) else 0
+                conn.execute(
+                    """
+                    UPDATE customer_addresses
+                    SET label = ?, recipient_name = ?, address_line1 = ?, landmark = ?, city = ?, is_default = ?
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (clean_label, clean_rec, clean_line1, clean_landmark, clean_city, keep_def, addr_id, user_id),
+                )
+            else:
+                addr_id = f"ADDR-{uuid.uuid4().hex[:10].upper()}"
+                conn.execute(
+                    """
+                    INSERT INTO customer_addresses
+                        (id, user_id, label, recipient_name, address_line1, landmark, city, pincode, is_default, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (addr_id, user_id, clean_label, clean_rec, clean_line1, clean_landmark, clean_city, clean_pin, default_flag, now),
+                )
+            row = conn.execute("SELECT * FROM customer_addresses WHERE id = ?", (addr_id,)).fetchone()
+            return self._row_to_address(row)
+
+    def set_default_customer_address(self, *, user_id: str, address_id: str) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            conn.execute("UPDATE customer_addresses SET is_default = 0 WHERE user_id = ?", (user_id,))
+            cur = conn.execute(
+                "UPDATE customer_addresses SET is_default = 1 WHERE id = ? AND user_id = ?",
+                (address_id, user_id),
+            )
+            if cur.rowcount == 0:
+                raise KeyError("Saved address not found")
+        return self.list_customer_addresses(user_id)
+
+    def delete_customer_address(self, *, user_id: str, address_id: str) -> bool:
+        with self.session() as conn:
+            cur = conn.execute(
+                "DELETE FROM customer_addresses WHERE id = ? AND user_id = ?",
+                (address_id, user_id),
+            )
+            if cur.rowcount > 0:
+                remaining = conn.execute(
+                    "SELECT id FROM customer_addresses WHERE user_id = ? ORDER BY is_default DESC, created_at DESC LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                if remaining:
+                    any_def = conn.execute(
+                        "SELECT 1 FROM customer_addresses WHERE user_id = ? AND is_default = 1 LIMIT 1",
+                        (user_id,),
+                    ).fetchone()
+                    if not any_def:
+                        conn.execute("UPDATE customer_addresses SET is_default = 1 WHERE id = ?", (remaining["id"],))
+                return True
+            return False
 
     # --- Customer-Scoped Parcel Access ---
 
@@ -860,9 +997,11 @@ class Database:
 
             if keep_ids:
                 placeholders = ",".join("?" for _ in keep_ids)
+                conn.execute(f"DELETE FROM customer_addresses WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
                 users_removed = _count("users", f"WHERE id NOT IN ({placeholders})", tuple(keep_ids))
                 conn.execute(f"DELETE FROM users WHERE id NOT IN ({placeholders})", tuple(keep_ids))
             else:
+                conn.execute("DELETE FROM customer_addresses")
                 users_removed = _count("users")
                 conn.execute("DELETE FROM users")
             cleared["users_removed"] = users_removed

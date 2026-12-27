@@ -193,6 +193,43 @@ class CustomerPlaceOrderRequest(BaseModel):
     pincode: str = Field(..., pattern="^\\d{6}$")
     delivery_slot: str = Field(default="morning", pattern="^(morning|afternoon|evening)$")
     language: str = Field(default="en", pattern="^(en|hinglish|hi|ta)$")
+    save_address: bool = False
+    address_label: str = Field(default="Home", max_length=30)
+
+
+class CustomerCartItemInput(BaseModel):
+    product_id: str = Field(..., min_length=3, max_length=64)
+    quantity: int = Field(default=1, ge=1, le=5)
+
+
+class CustomerCartOrderRequest(BaseModel):
+    items: list[CustomerCartItemInput] = Field(..., min_length=1, max_length=12)
+    payment_mode: str = Field(default="COD", pattern="^(COD|PREPAID)$")
+    address_line1: str = Field(..., min_length=5, max_length=240)
+    landmark: str = Field(default="", max_length=120)
+    pincode: str = Field(..., pattern="^\\d{6}$")
+    delivery_slot: str = Field(default="morning", pattern="^(morning|afternoon|evening)$")
+    language: str = Field(default="en", pattern="^(en|hinglish|hi|ta)$")
+    save_address: bool = False
+    address_label: str = Field(default="Home", max_length=30)
+
+
+class CustomerSaveAddressRequest(BaseModel):
+    label: str = Field(default="Home", min_length=1, max_length=30)
+    recipient_name: str = Field(default="", max_length=100)
+    address_line1: str = Field(..., min_length=5, max_length=240)
+    landmark: str = Field(default="", max_length=120)
+    pincode: str = Field(..., pattern="^\\d{6}$")
+    make_default: bool = True
+
+
+class CustomerIssueReportRequest(BaseModel):
+    issue_type: str = Field(..., pattern="^(damaged_box|missing_item|wrong_item|rider_behavior|other)$")
+    note: str = Field(default="", max_length=240)
+
+
+class CustomerNotificationToggleRequest(BaseModel):
+    alerts_enabled: bool
 
 
 class CustomerLanguageRequest(BaseModel):
@@ -422,11 +459,11 @@ def _sanitize_conversation(conv: dict[str, Any], *, mask_for_brand: bool = False
 
 
 _CUSTOMER_ISSUE_SUMMARIES = {
-    "CUSTOMER_NOT_REACHABLE": "Our delivery partner could not reach you on the previous attempt.",
-    "ADDRESS_ISSUE": "Your delivery address or pincode needs a quick confirmation.",
-    "COD_NOT_READY": "Cash on delivery wasn't ready at the door. Pick a slot or pay online via UPI.",
-    "CUSTOMER_REFUSED": "Delivery was declined at the door. Confirm if you'd like to re-try or cancel.",
-    "FUTURE_DELIVERY_REQUESTED": "You requested delivery on another date. Confirm your preferred slot.",
+    "CUSTOMER_NOT_REACHABLE": "Our rider tried calling when they arrived, but couldn't connect.",
+    "ADDRESS_ISSUE": "We need a clearer flat number, landmark, or PIN code before the rider heads out again.",
+    "COD_NOT_READY": "Cash wasn't ready at the door. Pick a new delivery time or pay online now.",
+    "CUSTOMER_REFUSED": "Delivery was declined at the door. Tell us if you want another try or want to cancel.",
+    "FUTURE_DELIVERY_REQUESTED": "Delivery is planned for a chosen day. You can change your time slot below anytime.",
 }
 
 _SLOT_DISPLAY = {
@@ -523,28 +560,54 @@ def _to_customer_parcel_dto(
     today: date,
 ) -> dict[str, Any]:
     """Return strictly customer-necessary parcel data with zero ops/cost/key internals."""
+    from app.catalog import PRODUCTS as _CAT_PRODUCTS
+
+    _cat_by_sku = {str(p.get("sku") or "").upper(): p for p in _CAT_PRODUCTS}
+    _cat_by_name = {str(p.get("name") or "").lower(): p for p in _CAT_PRODUCTS}
     raw_items = conv.get("items") or []
-    clean_items = [{"name": str(it.get("name") or "Parcel Item"), "qty": int(it.get("qty") or 1)} for it in raw_items]
-    item_title = (
-        ", ".join(f"{it['name']} ×{it['qty']}" if it["qty"] > 1 else it["name"] for it in clean_items)
-        if clean_items
-        else "Standard Parcel"
-    )
+    clean_items: list[dict[str, Any]] = []
+    for it in raw_items:
+        item_name = str(it.get("name") or "Parcel Item")
+        sku_str = str(it.get("sku") or "")
+        cat_match = CATALOG_BY_ID.get(str(it.get("product_id") or "")) or _cat_by_sku.get(sku_str.upper()) or _cat_by_name.get(item_name.lower())
+        entry: dict[str, Any] = {
+            "name": item_name,
+            "qty": int(it.get("qty") or 1),
+        }
+        if cat_match:
+            entry["product_id"] = cat_match["id"]
+            entry["image_url"] = cat_match["image_url"]
+            entry["unit_price_inr"] = float(it.get("unit_price_inr") or cat_match["price_inr"])
+        elif it.get("unit_price_inr") is not None:
+            entry["unit_price_inr"] = float(it["unit_price_inr"])
+        clean_items.append(entry)
+
+    if len(clean_items) == 0:
+        item_title = "Your Order"
+    elif len(clean_items) <= 2:
+        item_title = ", ".join(f"{it['name']} ×{it['qty']}" if it["qty"] > 1 else it["name"] for it in clean_items)
+    else:
+        item_title = f"{clean_items[0]['name']} + {len(clean_items) - 1} more items"
 
     pay_mode = conv.get("payment_mode") or "COD"
     is_paid = pay_mode == "PREPAID"
     upi_pending = pay_mode == "PREPAID_PENDING"
     pay_label = {
-        "COD": "Pay on Delivery (COD)",
+        "COD": "Pay Cash / UPI at Door",
         "PREPAID": "Paid Online",
-        "PREPAID_PENDING": "Pay Online via UPI",
-    }.get(pay_mode, "Pay on Delivery (COD)")
+        "PREPAID_PENDING": "Finish Online UPI Payment",
+    }.get(pay_mode, "Pay Cash / UPI at Door")
     checkout_url = f"/pay/{conv['awb']}"
     brand_palette = {
         "boat": "#1C1C1C",
         "mamaearth": "#2E7D32",
+        "plum": "#059669",
+        "bombay shaving co": "#1E293B",
         "bewakoof": "#2563EB",
+        "the souled store": "#B91C1C",
+        "snitch": "#0F766E",
         "wakefit": "#6D28D9",
+        "lenskart lite": "#0369A1",
         "sugar cosmetics": "#BE185D",
     }
     brand_color = brand_palette.get((conv.get("brand") or "").lower(), "#FC8019")
@@ -552,17 +615,17 @@ def _to_customer_parcel_dto(
     status = conv.get("status") or "open"
     action = conv.get("outcome_action")
     if conv.get("opted_out") or status == "opted_out":
-        status_key, status_label, progress_step = "unsubscribed", "Updates Paused", 2
+        status_key, status_label, progress_step = "unsubscribed", "Alerts Paused", 2
     elif status == "rto_confirmed" or action == "rto":
-        status_key, status_label, progress_step = "returned", "Returning / Cancelled", 4
+        status_key, status_label, progress_step = "returned", "Cancelled", 4
     elif status == "resolved":
-        status_key, status_label, progress_step = "scheduled", "Delivery Scheduled", 4
+        status_key, status_label, progress_step = "scheduled", "Scheduled", 4
     elif status == "awaiting_confirmation":
-        status_key, status_label, progress_step = "confirming", "Please Confirm", 3
+        status_key, status_label, progress_step = "confirming", "Confirm Your Choice", 3
     elif len(messages) > 0:
-        status_key, status_label, progress_step = "action_needed", "Action Needed", 2
+        status_key, status_label, progress_step = "action_needed", "Needs Your Action", 2
     else:
-        status_key, status_label, progress_step = "action_needed", "Action Needed", 1
+        status_key, status_label, progress_step = "action_needed", "Needs Your Action", 1
 
     payload = conv.get("outcome_payload") or {}
     scheduled_summary: str | None = None
@@ -606,25 +669,25 @@ def _to_customer_parcel_dto(
 
     milestones = [
         {
-            "title": "Previous delivery attempt missed",
+            "title": "Previous delivery couldn't be completed",
             "detail": _CUSTOMER_ISSUE_SUMMARIES.get(
                 conv.get("reason_code") or "",
-                "Your delivery partner needed quick confirmation before the next dispatch.",
+                "Our team needed quick details before sending your rider out again.",
             ),
             "done": True,
         },
         {
-            "title": "Delivery care chat opened",
-            "detail": "Choose a convenient slot, pay online, or confirm your address here.",
+            "title": "Delivery help is open",
+            "detail": "Pick a new delivery time, pay online via UPI, or fix your address here.",
             "done": len(messages) > 0,
         },
     ]
     if scheduled_summary:
-        milestones.append({"title": "Update confirmed", "detail": scheduled_summary, "done": True})
+        milestones.append({"title": "New delivery confirmed", "detail": scheduled_summary, "done": True})
     elif status == "rto_confirmed":
-        milestones.append({"title": "Order cancelled", "detail": "Your parcel is being returned to the seller.", "done": True})
+        milestones.append({"title": "Order cancelled", "detail": "This order is returning to the store.", "done": True})
     else:
-        milestones.append({"title": "Next delivery dispatch", "detail": "Waiting for your selection", "done": False})
+        milestones.append({"title": "Ready for next delivery", "detail": "Waiting for your choice below", "done": False})
 
     draft = conv.get("draft") or {}
     raw_prefs = draft.get("delivery_preferences") or {}
@@ -689,15 +752,34 @@ def _to_customer_parcel_dto(
         "courier_partner": courier_partner,
         "pickup_hubs": pickup_hubs,
         "customer_feedback": customer_feedback,
+        "issue_reports": list(draft.get("issue_reports") or []),
+        "alerts_enabled": not bool(conv.get("opted_out")),
+        "plain_next_step": (
+            "Alerts are paused — tap Resume anytime if you still want this parcel."
+            if status_key == "unsubscribed"
+            else (
+                "This order is cancelled and returning to the store."
+                if status_key == "returned"
+                else (
+                    "Read your 4-digit Delivery OTP Code only after checking your parcel."
+                    if status_key == "scheduled"
+                    else (
+                        "Tap Confirm in Delivery Help Chat to lock in your new time."
+                        if status_key == "confirming"
+                        else "Pick a new delivery time below, fix your address, or pay online now."
+                    )
+                )
+            )
+        ),
         "callback_requested": callback_requested,
         "opted_out": bool(conv.get("opted_out")),
         "scheduled_summary": scheduled_summary,
         "working_dates": _next_working_dates(today, count=5),
         "progress_step": progress_step,
         "progress_steps": [
-            "Attempted",
-            "Notified",
-            "Verified",
+            "Tried Once",
+            "Need Reply",
+            "Confirmed",
             "Cancelled" if status_key == "returned" else "Scheduled",
         ],
         "milestones": milestones,
@@ -2271,29 +2353,35 @@ def create_app(
             "categories": list_categories(),
         }
 
-    @api.post("/api/customer/shop/orders", status_code=201)
-    async def customer_place_shop_order(request: Request, payload: CustomerPlaceOrderRequest):
-        user = _require_session_user(request)
-        prod = CATALOG_BY_ID.get(payload.product_id)
-        if not prod:
-            raise HTTPException(status_code=404, detail="Selected product is no longer available.")
-
-        pin_check = await _check_pincode_serviceable(payload.pincode)
+    async def _create_customer_storefront_order(
+        *,
+        user: dict[str, Any],
+        item_inputs: list[tuple[dict[str, Any], int]],
+        payment_mode: str,
+        address_line1: str,
+        landmark: str,
+        pincode: str,
+        delivery_slot: str,
+        language: str,
+        save_address: bool = False,
+        address_label: str = "Home",
+    ) -> dict[str, Any]:
+        pin_check = await _check_pincode_serviceable(pincode)
         if not pin_check.get("serviceable"):
-            raise HTTPException(status_code=422, detail=f"Sorry, pincode {payload.pincode} is currently not serviceable.")
+            raise HTTPException(status_code=422, detail=f"Sorry, we do not deliver to PIN code {pincode} yet.")
 
         city = str(pin_check.get("city") or user.get("hub") or "Bengaluru")
-        total_inr = round(float(prod["price_inr"]) * payload.quantity, 2)
+        total_inr = round(sum(float(prod["price_inr"]) * qty for prod, qty in item_inputs), 2)
         working = _next_working_dates(orchestrator._today_ist(), count=5)
         target_date = working[0]["date"] if working else orchestrator._today_ist().isoformat()
         conv_id = f"CONV-SHOP-{uuid.uuid4().hex[:10]}"
         awb = f"DLVSHOP{uuid.uuid4().hex[:6].upper()}"
         now = now_utc_iso()
 
-        is_prepaid = payload.payment_mode == "PREPAID"
+        is_prepaid = payment_mode == "PREPAID"
         txn_id = f"TXN{uuid.uuid4().hex[:10].upper()}" if is_prepaid else None
         draft: dict[str, Any] = {
-            "landmark": payload.landmark.strip(),
+            "landmark": landmark.strip(),
             "order_origin": "customer_storefront",
         }
         if is_prepaid and txn_id:
@@ -2308,27 +2396,44 @@ def create_app(
         outcome_payload = {
             "action": "reattempt",
             "date": target_date,
-            "slot": payload.delivery_slot,
+            "slot": delivery_slot,
             **({"txn_id": txn_id, "paid_at": now} if txn_id else {}),
         }
+        items_list = [
+            {
+                "sku": prod["sku"],
+                "product_id": prod["id"],
+                "name": prod["name"],
+                "brand": prod["brand"],
+                "qty": qty,
+                "unit_price_inr": float(prod["price_inr"]),
+            }
+            for prod, qty in item_inputs
+        ]
+        primary_brand = item_inputs[0][0]["brand"]
+        summary_label = (
+            item_inputs[0][0]["name"]
+            if len(item_inputs) == 1
+            else f"{item_inputs[0][0]['name']} + {len(item_inputs) - 1} more"
+        )
 
         created = db.create_conversation(
             {
                 "id": conv_id,
                 "ndr_id": f"ORD-{awb}",
                 "awb": awb,
-                "brand": prod["brand"],
+                "brand": primary_brand,
                 "reason_code": "FUTURE_DELIVERY_REQUESTED",
                 "attempt_no": 1,
                 "payment_mode": "PREPAID" if is_prepaid else "COD",
                 "cod_amount": total_inr,
                 "customer_name": user.get("full_name") or "Shopper",
                 "customer_phone": None,
-                "language": payload.language,
-                "address_line1": payload.address_line1.strip(),
+                "language": language,
+                "address_line1": address_line1.strip(),
                 "city": city,
-                "pincode": payload.pincode,
-                "items": [{"sku": prod["sku"], "name": prod["name"], "qty": payload.quantity}],
+                "pincode": pincode,
+                "items": items_list,
                 "status": "resolved",
                 "outcome_action": "reattempt",
                 "outcome_payload": outcome_payload,
@@ -2340,24 +2445,120 @@ def create_app(
         )
         db.claim_customer_parcel(user["id"], conv_id)
 
-        slot_txt = _SLOT_DISPLAY.get(payload.delivery_slot, "Morning (9 AM – 1 PM)")
-        pay_txt = f"Paid ₹{int(total_inr)} via UPI ({txn_id})" if is_prepaid else f"Cash on Delivery · ₹{int(total_inr)} due"
+        if save_address:
+            db.save_customer_address(
+                user_id=user["id"],
+                label=address_label or "Home",
+                recipient_name=str(user.get("full_name") or ""),
+                address_line1=address_line1,
+                landmark=landmark,
+                city=city,
+                pincode=pincode,
+                make_default=True,
+            )
+
+        slot_txt = _SLOT_DISPLAY.get(delivery_slot, "Morning (9 AM – 1 PM)")
+        pay_txt = f"Paid ₹{int(total_inr)} online" if is_prepaid else f"Pay ₹{int(total_inr)} at delivery"
         db.add_timeline_event(
             awb=awb,
             conversation_id=conv_id,
             source="customer",
             event="ORDER_PLACED",
-            detail=f"{prod['name']} ×{payload.quantity} · Scheduled {target_date} ({slot_txt}) · {pay_txt}",
+            detail=f"{summary_label} · Scheduled {_format_customer_date_label(target_date)} ({slot_txt}) · {pay_txt}",
         )
         db.add_message(
             conv_id,
             "agent",
-            f"Order confirmed for {prod['name']} (AWB {awb})! Scheduled for {_format_customer_date_label(target_date)} · {slot_txt}. {pay_txt}.",
-            language=payload.language,
+            f"Order confirmed for {summary_label} (Tracking #{awb})! Delivery set for {_format_customer_date_label(target_date)} · {slot_txt}. {pay_txt}.",
+            language=language,
         )
         refreshed = db.get_conversation(conv_id) or created
         realtime.broadcast("conversation_updated", {"conversation_id": conv_id, "awb": awb, "action": "shop_order"})
-        return {"order": _build_customer_dto(refreshed)}
+        return _build_customer_dto(refreshed)
+
+    @api.post("/api/customer/shop/orders", status_code=201)
+    async def customer_place_shop_order(request: Request, payload: CustomerPlaceOrderRequest):
+        user = _require_session_user(request)
+        prod = CATALOG_BY_ID.get(payload.product_id)
+        if not prod:
+            raise HTTPException(status_code=404, detail="Selected product is no longer available.")
+        order = await _create_customer_storefront_order(
+            user=user,
+            item_inputs=[(prod, payload.quantity)],
+            payment_mode=payload.payment_mode,
+            address_line1=payload.address_line1,
+            landmark=payload.landmark,
+            pincode=payload.pincode,
+            delivery_slot=payload.delivery_slot,
+            language=payload.language,
+            save_address=payload.save_address,
+            address_label=payload.address_label,
+        )
+        return {"order": order}
+
+    @api.post("/api/customer/shop/cart-order", status_code=201)
+    async def customer_place_cart_order(request: Request, payload: CustomerCartOrderRequest):
+        user = _require_session_user(request)
+        merged: dict[str, int] = {}
+        for item in payload.items:
+            if item.product_id not in CATALOG_BY_ID:
+                raise HTTPException(status_code=404, detail=f"Product {item.product_id} is no longer available.")
+            merged[item.product_id] = min(10, merged.get(item.product_id, 0) + item.quantity)
+        resolved = [(CATALOG_BY_ID[pid], qty) for pid, qty in merged.items()]
+        order = await _create_customer_storefront_order(
+            user=user,
+            item_inputs=resolved,
+            payment_mode=payload.payment_mode,
+            address_line1=payload.address_line1,
+            landmark=payload.landmark,
+            pincode=payload.pincode,
+            delivery_slot=payload.delivery_slot,
+            language=payload.language,
+            save_address=payload.save_address,
+            address_label=payload.address_label,
+        )
+        return {"order": order}
+
+    @api.get("/api/customer/addresses")
+    async def customer_list_addresses(request: Request):
+        user = _require_session_user(request)
+        return {"addresses": db.list_customer_addresses(user["id"])}
+
+    @api.post("/api/customer/addresses", status_code=201)
+    async def customer_save_address(request: Request, payload: CustomerSaveAddressRequest):
+        user = _require_session_user(request)
+        pin_check = await _check_pincode_serviceable(payload.pincode)
+        if not pin_check.get("serviceable"):
+            raise HTTPException(status_code=422, detail=f"Sorry, we cannot deliver to PIN code {payload.pincode} yet.")
+        city = str(pin_check.get("city") or user.get("hub") or "Bengaluru")
+        saved = db.save_customer_address(
+            user_id=user["id"],
+            label=payload.label,
+            recipient_name=payload.recipient_name or str(user.get("full_name") or ""),
+            address_line1=payload.address_line1,
+            landmark=payload.landmark,
+            city=city,
+            pincode=payload.pincode,
+            make_default=payload.make_default,
+        )
+        return {"address": saved, "addresses": db.list_customer_addresses(user["id"])}
+
+    @api.post("/api/customer/addresses/{addr_id}/default")
+    async def customer_set_default_address(request: Request, addr_id: str):
+        user = _require_session_user(request)
+        try:
+            addrs = db.set_default_customer_address(user_id=user["id"], address_id=addr_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Saved address not found.") from exc
+        return {"addresses": addrs}
+
+    @api.delete("/api/customer/addresses/{addr_id}")
+    async def customer_delete_address(request: Request, addr_id: str):
+        user = _require_session_user(request)
+        deleted = db.delete_customer_address(user_id=user["id"], address_id=addr_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Saved address not found.")
+        return {"ok": True, "addresses": db.list_customer_addresses(user["id"])}
 
     @api.get("/api/customer/orders")
     async def customer_list_orders(request: Request):
@@ -2378,6 +2579,31 @@ def create_app(
             )
         orders = [_build_customer_dto(c) for c in rows]
         return {"orders": orders, "total": len(orders)}
+
+    def _ensure_demo_customer_addresses(user: dict[str, Any]) -> None:
+        if user.get("email", "").lower() != "ananya@customer.dellivery.in":
+            return
+        if not db.list_customer_addresses(user["id"]):
+            db.save_customer_address(
+                user_id=user["id"],
+                label="Home",
+                recipient_name=str(user.get("full_name") or "Ananya Nair"),
+                address_line1="12 Indiranagar 100ft Rd",
+                landmark="Near Indiranagar Metro",
+                city="Bengaluru",
+                pincode="560038",
+                make_default=True,
+            )
+            db.save_customer_address(
+                user_id=user["id"],
+                label="Work",
+                recipient_name=str(user.get("full_name") or "Ananya Nair"),
+                address_line1="WeWork Galaxy, 43 Residency Rd",
+                landmark="Opposite Shantala Silk House",
+                city="Bengaluru",
+                pincode="560025",
+                make_default=False,
+            )
 
     @api.post("/api/customer/demo-seed")
     async def customer_seed_demo_orders(request: Request):
@@ -2421,6 +2647,7 @@ def create_app(
                 )
                 db.claim_customer_parcel(user["id"], res["conversation"]["id"])
                 created += 1
+        _ensure_demo_customer_addresses(user)
         rows = db.list_customer_conversations(user_id=user["id"], full_name=user.get("full_name") or "", limit=100)
         if created:
             realtime.broadcast("metrics_updated", {"action": "customer_demo_seed", "created": created})
@@ -2906,6 +3133,90 @@ def create_app(
         )
         return {"order": _build_customer_dto(refreshed)}
 
+    @api.post("/api/customer/orders/{conversation_id}/report-issue")
+    async def customer_report_issue(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerIssueReportRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        issue_labels = {
+            "damaged_box": "Damaged package or seal",
+            "missing_item": "Item missing from order",
+            "wrong_item": "Wrong item received",
+            "rider_behavior": "Delivery partner help",
+            "other": "Other order question",
+        }
+        label = issue_labels.get(payload.issue_type, "Order issue")
+        clean_note = mask_pii(payload.note.strip()) if payload.note.strip() else label
+        ticket_id = f"HELP-{uuid.uuid4().hex[:6].upper()}"
+        draft = dict(conv.get("draft") or {})
+        reports = list(draft.get("issue_reports") or [])
+        reports.insert(
+            0,
+            {
+                "id": ticket_id,
+                "issue_type": payload.issue_type,
+                "issue_label": label,
+                "note": clean_note,
+                "status_label": "Support team notified",
+                "reported_at": now_utc_iso(),
+            },
+        )
+        draft["issue_reports"] = reports[:10]
+        updated = db.update_conversation(conversation_id, handed_to_ops=True, draft=draft) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="ISSUE_REPORTED",
+            detail=f"{ticket_id}: {label} — {clean_note}",
+        )
+        lang = conv.get("language") or "en"
+        # M6-safe response: acknowledge cleanly and escalate to a human specialist without promising refunds/discounts
+        ack = {
+            "hi": f"आपकी शिकायत ({ticket_id}) दर्ज हो गई है। हमारे सपोर्ट विशेषज्ञ आपकी जांच करके आपसे शीघ्र संपर्क करेंगे।",
+            "hinglish": f"Aapki complaint ({ticket_id}: {label}) note kar li gayi hai. Hamare support specialist jaldi aapse contact karenge.",
+            "ta": f"உங்கள் புகார் ({ticket_id}) பதிவு செய்யப்பட்டது. எங்கள் உதவி குழு விரைவில் உங்களைத் தொடர்பு கொள்ளும்.",
+        }.get(
+            lang,
+            f"We recorded your report ({ticket_id}: {label}). A support specialist will review it and reach out to you shortly.",
+        )
+        db.add_message(conversation_id, "agent", ack, language=lang)
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": conversation_id, "awb": conv["awb"], "action": "issue_reported"},
+        )
+        return {"ticket_id": ticket_id, "order": _build_customer_dto(refreshed)}
+
+    @api.post("/api/customer/orders/{conversation_id}/notifications")
+    async def customer_toggle_notifications(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerNotificationToggleRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        if payload.alerts_enabled:
+            res = await customer_resume_order(request, conversation_id)
+            return res
+        updated = db.update_conversation(conversation_id, opted_out=True, status="opted_out") or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="ALERTS_PAUSED",
+            detail="Shopper paused order updates from portal",
+        )
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": conversation_id, "awb": conv["awb"], "action": "alerts_paused"},
+        )
+        return {"order": _build_customer_dto(refreshed)}
+
     # --- Workspace Auth (Login / Sign Up / Operator Session) ---
 
     @api.get("/api/auth/me")
@@ -2947,6 +3258,7 @@ def create_app(
         user = db.get_user_by_email(payload.email)
         if not user:
             raise HTTPException(status_code=404, detail="Operator account not found.")
+        _ensure_demo_customer_addresses(user)
         return _issue_session_response(db, user, status_code=200)
 
     @api.post("/api/auth/logout")
