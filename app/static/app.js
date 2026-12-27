@@ -19,6 +19,7 @@ import {
   humanIssue,
   humanLang,
   humanPayment,
+  initInteractiveValidation,
   playDtmfBeep,
   playRingbackChime,
   resolveRoleProfile,
@@ -26,7 +27,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=22";
+} from "./js/api.js?v=23";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -416,6 +417,128 @@ document.querySelectorAll(".demo-login-btn").forEach((btn) => {
     }
   });
 });
+
+// Interactive Role Spotlight & Showcase Motion Control (Partner Sign-In)
+const PARTNER_AUTH_LENSES = {
+  lead: {
+    badge: "Team Lead View · Gurugram",
+    title: "Fatima checks in with morning riders & confirms shopper slots cleanly",
+    meta: "Every missed parcel turned into a smiling second knock",
+    chatQ: '"Kal subah 10 AM bhej dein?"',
+    chatA: "Shopper confirmed · Slot locked ✓",
+    heroHeading: "Every brand promise, kept warmly at the doorstep.",
+    heroCopy: "Speak to shoppers in English, Hinglish, Hindi, or Tamil so everyone gets their parcel at a time that actually works for them.",
+    highlights: [
+      { title: "4 Languages", desc: "Natural shopper conversations" },
+      { title: "1-Tap Slots", desc: "Morning, afternoon & evening" },
+      { title: "Happy Buyers", desc: "Clear landmarks & easy online pay" },
+    ],
+  },
+  agent: {
+    badge: "Care Specialist View · Daily Queue",
+    title: "Karan answers shoppers politely in Hindi, Tamil & Hinglish in seconds",
+    meta: "Confirm apartment landmarks or send a gentle reminder anytime",
+    chatQ: '"நாளை காலை 9–1 மணி சரிதான்!"',
+    chatA: "Morning delivery confirmed ✓",
+    heroHeading: "Warm, stress-free conversations with every buyer.",
+    heroCopy: "Switch seamlessly between chat replies and helpful phone check-ins so busy shoppers can reschedule in seconds.",
+    highlights: [
+      { title: "One Queue", desc: "Priority shoppers clearly lined up" },
+      { title: "Landmark Help", desc: "Verify building & gate notes live" },
+      { title: "Friendly Call", desc: "Kind voice check when chat is quiet" },
+    ],
+  },
+  brand: {
+    badge: "Brand Store Partner · boAt",
+    title: "Neha sees delighted boAt buyers confirming drop times across cities",
+    meta: "Shopper phone & street details always stay private & protected",
+    chatQ: '"Paid ₹1,299 online via UPI!"',
+    chatA: "Ready for smooth doorstep handoff ✓",
+    heroHeading: "Delight your D2C customers from cart to doorbell.",
+    heroCopy: "Personalize your store voice, let buyers pay online anytime, and track every order brought safely home.",
+    highlights: [
+      { title: "Your Brand Voice", desc: "Custom tone & preferred languages" },
+      { title: "Privacy First", desc: "Personal numbers kept protected" },
+      { title: "Instant Online Pay", desc: "Shoppers switch from cash in 1 tap" },
+    ],
+  },
+  executive: {
+    badge: "City Operations View · All 4 Hubs",
+    title: "Ritu oversees Bengaluru, Mumbai, Gurugram & Chennai hubs in real time",
+    meta: "Calm daily coordination from morning dispatch to evening drop",
+    chatQ: '"All afternoon hub slots confirmed ✓"',
+    chatA: "Seamless delivery across 4 cities",
+    heroHeading: "A calm, clear view across every neighborhood hub.",
+    heroCopy: "See how every store and regional crew collaborates so more parcels arrive smiling on the very next knock.",
+    highlights: [
+      { title: "4-City Pulse", desc: "Bengaluru, Mumbai, Delhi NCR, Chennai" },
+      { title: "Team Coordination", desc: "Share morning workload effortlessly" },
+      { title: "Clear Milestones", desc: "Every delivery step visible live" },
+    ],
+  },
+  shopper: {
+    badge: "Shopper Self-Service Preview",
+    title: "Ananya picks tomorrow morning for her parcel while shopping boAt & Plum",
+    meta: "9 AM – 9 PM slots · Pin main gate · Pay via GPay or PhonePe",
+    chatQ: '"Please leave parcel at main gate"',
+    chatA: "Drop-off note saved for rider ✓",
+    heroHeading: "Missed the doorbell? Your parcel waits for your schedule.",
+    heroCopy: "Choose morning, afternoon, or evening, pin your landmark on the map, or browse loved Indian D2C brands.",
+    highlights: [
+      { title: "Your Schedule", desc: "Pick convenient 9 AM – 9 PM slots" },
+      { title: "Exact Drop Pin", desc: "Gate, guard, or neighbor notes" },
+      { title: "Zero Extra Fee", desc: "Pay safely online anytime" },
+    ],
+  },
+};
+
+function applyPartnerLens(lensKey) {
+  const data = PARTNER_AUTH_LENSES[lensKey] || PARTNER_AUTH_LENSES.lead;
+  const effectiveTab = lensKey === "shopper" ? "lead" : lensKey;
+  document.querySelectorAll("#partner-lens-bar .role-lens-pill").forEach((pill) => {
+    const active = pill.dataset.lens === effectiveTab;
+    pill.classList.toggle("active", active);
+    pill.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  document.querySelectorAll(".demo-login-btn").forEach((chip) => {
+    chip.classList.toggle("is-previewing", chip.dataset.lens === lensKey);
+  });
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  setText("partner-spot-badge", data.badge);
+  setText("partner-spot-title", data.title);
+  setText("partner-spot-meta", data.meta);
+  setText("partner-chat-greeting", data.chatQ);
+  setText("partner-chat-reply", data.chatA);
+  setText("partner-hero-heading", data.heroHeading);
+  setText("partner-hero-copy", data.heroCopy);
+  const grid = document.getElementById("partner-highlights-grid");
+  if (grid && Array.isArray(data.highlights)) {
+    grid.innerHTML = data.highlights
+      .map((item) => `<div class="showcase-metric"><strong>${esc(item.title)}</strong><span>${esc(item.desc)}</span></div>`)
+      .join("");
+  }
+}
+
+document.querySelectorAll("#partner-lens-bar .role-lens-pill").forEach((pill) => {
+  pill.addEventListener("click", () => applyPartnerLens(pill.dataset.lens));
+});
+document.querySelectorAll(".demo-login-btn[data-lens]").forEach((chip) => {
+  chip.addEventListener("mouseenter", () => applyPartnerLens(chip.dataset.lens));
+  chip.addEventListener("focus", () => applyPartnerLens(chip.dataset.lens));
+});
+
+const partnerMotionToggle = document.getElementById("partner-motion-toggle");
+if (partnerMotionToggle && authScreen) {
+  partnerMotionToggle.addEventListener("click", () => {
+    const paused = authScreen.classList.toggle("motion-paused");
+    partnerMotionToggle.textContent = paused ? "Play motion" : "Pause motion";
+  });
+}
+
+initInteractiveValidation(authScreen, "live-announcer");
 
 document.getElementById("btn-logout").addEventListener("click", async () => {
   await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => { });

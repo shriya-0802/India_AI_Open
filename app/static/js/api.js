@@ -690,20 +690,129 @@ export function speakTextWithBrowserSpeech(text, langCode = "en", { onStart, onE
     synth.speak(u);
   };
 
-  setTimeout(() => {
-    const voices = synth.getVoices ? synth.getVoices() : [];
-    if (voices.length === 0 && "onvoiceschanged" in synth) {
-      let ran = false;
-      const done = () => {
-        if (ran) return;
-        ran = true;
+    setTimeout(() => {
+      const voices = synth.getVoices ? synth.getVoices() : [];
+      if (voices.length === 0 && "onvoiceschanged" in synth) {
+        let ran = false;
+        const done = () => {
+          if (ran) return;
+          ran = true;
+          speakNow();
+        };
+        synth.addEventListener("voiceschanged", done, { once: true });
+        setTimeout(done, 250);
+      } else {
         speakNow();
-      };
-      synth.addEventListener("voiceschanged", done, { once: true });
-      setTimeout(done, 250);
-    } else {
-      speakNow();
+      }
+    }, 60);
+    return true;
+  }
+
+/**
+ * Sync ARIA invalid state, fallback validation classes, and polite announcements
+ * after user interaction (`:user-invalid` guidance).
+ */
+export function initInteractiveValidation(root = document, announcerId = "live-announcer") {
+  if (!root) return;
+  const supportsUserInvalid = typeof CSS !== "undefined" && CSS.supports?.("selector(:user-invalid)");
+  const dirtyState = new WeakMap();
+  const flagged = new WeakSet();
+  const announced = new WeakSet();
+  let announceTimer = null;
+  let announcedField = null;
+
+  const linkError = (el, shown) => {
+    const errorId = el.dataset?.error;
+    if (!errorId) return;
+    const ids = (el.getAttribute("aria-describedby") || "")
+      .split(/\s+/)
+      .filter((id) => id && id !== errorId);
+    if (shown) ids.push(errorId);
+    if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
+    else el.removeAttribute("aria-describedby");
+  };
+
+  const announceError = (el) => {
+    const errEl = el.dataset?.error ? document.getElementById(el.dataset.error) : null;
+    const announcerEl = document.getElementById(announcerId);
+    if (!errEl || !announcerEl) return;
+    const labelText = el.labels?.[0]?.textContent?.trim() || "";
+    const msg = errEl.textContent.replace(/\s+/g, " ").trim();
+    clearTimeout(announceTimer);
+    announcerEl.textContent = "";
+    announcedField = el;
+    announceTimer = setTimeout(() => {
+      announcerEl.textContent = labelText ? `${labelText}: ${msg}` : msg;
+    }, 450);
+  };
+
+  const syncAria = (el, announceErr = false) => {
+    if (!el?.matches?.("input, select, textarea")) return;
+    const invalid = supportsUserInvalid
+      ? el.matches(":user-invalid")
+      : Boolean(dirtyState.get(el)?.hasBlurred && !el.validity.valid);
+    if (!supportsUserInvalid && dirtyState.get(el)?.hasBlurred) {
+      el.classList.toggle("user-invalid-fallback", !el.validity.valid);
+      el.classList.toggle("user-valid-fallback", el.validity.valid);
     }
-  }, 60);
-  return true;
+    if (invalid) {
+      if (announceErr && !announced.has(el)) {
+        announceError(el);
+        announced.add(el);
+      }
+      el.setAttribute("aria-invalid", "true");
+      linkError(el, true);
+      flagged.add(el);
+    } else if (flagged.has(el) || el.getAttribute("aria-invalid") !== "true") {
+      el.setAttribute("aria-invalid", "false");
+      linkError(el, false);
+      flagged.delete(el);
+      announced.delete(el);
+      if (announcedField === el) {
+        clearTimeout(announceTimer);
+        const announcerEl = document.getElementById(announcerId);
+        if (announcerEl) announcerEl.textContent = "";
+      }
+    }
+  };
+
+  root.querySelectorAll("input, select, textarea").forEach((el) => {
+    if (!el.hasAttribute("aria-invalid")) el.setAttribute("aria-invalid", "false");
+  });
+
+  root.addEventListener("blur", (e) => {
+    const el = e.target;
+    if (!el?.matches?.("input, select, textarea")) return;
+    const st = dirtyState.get(el) || { hasInteracted: false, hasBlurred: false };
+    st.hasBlurred = true;
+    dirtyState.set(el, st);
+    syncAria(el, true);
+  }, true);
+
+  root.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!el?.matches?.("input, select, textarea")) return;
+    const st = dirtyState.get(el) || { hasInteracted: false, hasBlurred: false };
+    st.hasInteracted = true;
+    dirtyState.set(el, st);
+    if (el.hasAttribute("aria-invalid")) syncAria(el, false);
+  });
+
+  root.addEventListener("change", (e) => syncAria(e.target, true), true);
+  root.addEventListener("invalid", (e) => {
+    const el = e.target;
+    dirtyState.set(el, { hasInteracted: true, hasBlurred: true });
+    announced.add(el);
+    syncAria(el, false);
+  }, true);
+  root.addEventListener("reset", (e) => {
+    const controls = [...(e.target?.elements || [])];
+    setTimeout(() => {
+      controls.forEach((ctrl) => {
+        dirtyState.delete(ctrl);
+        ctrl.classList.remove("user-invalid-fallback", "user-valid-fallback");
+        syncAria(ctrl, false);
+      });
+    });
+  }, true);
 }

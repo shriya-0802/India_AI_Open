@@ -11,7 +11,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=17">
+  <link rel="stylesheet" href="/static/customer.css?v=18">
 </head>
 
 <body>
@@ -19,17 +19,25 @@
   <div id="cust-live-announcer" class="visually-hidden" aria-live="polite"></div>
   <div id="cust-toast-region" role="region" aria-label="Notifications" class="toast-stack" popover="manual"></div>
 
-  <!-- AUTH SCREEN (CLEAN CONSUMER SIGN IN / SIGN UP) -->
+  <!-- AUTH SCREEN (LIVELY SHOPPER WELCOME SIGN IN / SIGN UP) -->
   <div id="cust-auth-screen" class="auth-page" hidden>
+    <div class="cust-ambient-backdrop" aria-hidden="true">
+      <span class="cust-orb orb-warm"></span>
+      <span class="cust-orb orb-leaf"></span>
+    </div>
+
     <main class="auth-left">
-      <div class="auth-card">
+      <div class="auth-card cust-auth-card-animated">
         <header class="brand-lockup">
-          <span class="brand-emblem">
+          <span class="brand-emblem brand-emblem-glow">
             <img src="/static/images/dellivery-logo.jpg" alt="Dellivery logo" class="brand-logo-img" width="40" height="40">
           </span>
-          <div>
-            <strong>Dellivery</strong>
-            <span>Orders &amp; Delivery Help</span>
+          <div class="brand-lockup-text">
+            <div class="brand-lockup-title-row">
+              <strong>Dellivery</strong>
+              <span class="shopper-badge">EXPRESS CARE</span>
+            </div>
+            <span>Your Parcels &amp; D2C Favorites</span>
           </div>
         </header>
 
@@ -44,35 +52,44 @@
 
         <form id="cust-login-form" class="form-stack" method="POST" action="/api/auth/login">
           <div class="auth-headline">
-            <h1>Track orders &amp; choose delivery times</h1>
-            <p>Pick when your parcel arrives, fix your address, or pay online via UPI in seconds.</p>
+            <h1>Your parcels, right on your time</h1>
+            <p>Missed a knock? Pick a slot when you're home, pin your gate landmark, pay online or at the door — and shop loved Indian brands.</p>
           </div>
 
           <div class="field">
             <label for="cust-login-email">Email address</label>
             <input type="email" id="cust-login-email" name="email" autocomplete="username" autocorrect="off"
-              autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="you@example.com" required>
+              autocapitalize="none" spellcheck="false" enterkeyhint="next" data-error="cust-login-email-error"
+              placeholder="you@example.com" required>
+            <p id="cust-login-email-error" class="field-error-msg">Please enter your email address (for example ananya@example.com).</p>
           </div>
 
           <div class="field">
             <label for="cust-login-password">Password</label>
             <div class="pw-wrap">
               <input type="password" id="cust-login-password" name="password" autocomplete="current-password"
-                enterkeyhint="done" placeholder="Enter your password" required>
+                enterkeyhint="done" data-error="cust-login-password-error" placeholder="Enter your password" required>
               <button type="button" class="pw-toggle" data-target="cust-login-password" aria-pressed="false"
                 aria-label="Show password">Show</button>
             </div>
+            <p id="cust-login-password-error" class="field-error-msg">Please enter your password to continue.</p>
           </div>
 
-          <button type="submit" id="cust-btn-login" class="btn btn-primary btn-lg btn-full">Go to My Orders</button>
+          <button type="submit" id="cust-btn-login" class="btn btn-primary btn-lg btn-full btn-lift">See My Orders &amp; Shop →</button>
+
+          <div class="shopper-perks-row" aria-hidden="true">
+            <span>🕒 9 AM – 9 PM slots</span>
+            <span>📍 Gate landmark pin</span>
+            <span>⚡ GPay · PhonePe · Cash</span>
+          </div>
 
           <div class="demo-account-box">
-            <span class="demo-kicker">TRY A DEMO ACCOUNT</span>
+            <span class="demo-kicker">ONE-TAP SHOPPER PREVIEW</span>
             <button type="button" id="cust-btn-demo-login" class="demo-row-btn">
               <span class="avatar-badge">AN</span>
               <span class="demo-row-text">
                 <strong>Ananya Nair</strong>
-                <span>ananya@customer.dellivery.in · Bengaluru</span>
+                <span>Indiranagar, Bengaluru · 2 parcels waiting</span>
               </span>
               <span class="demo-chevron" aria-hidden="true">→</span>
             </button>
@@ -81,24 +98,27 @@
 
         <form id="cust-signup-form" class="form-stack" method="POST" action="/api/auth/signup" hidden>
           <div class="auth-headline">
-            <h1>Create your shopper account</h1>
-            <p>Find your orders by name or enter your Tracking Number anytime.</p>
+            <h1>Welcome to easier deliveries</h1>
+            <p>Track parcels live, choose morning or evening slots, and chat in your preferred language.</p>
           </div>
 
           <div class="field">
-            <label for="cust-signup-name">Full name (as on parcel)</label>
+            <label for="cust-signup-name">Full name (as on your parcel)</label>
             <input type="text" id="cust-signup-name" name="full_name" autocomplete="name" enterkeyhint="next"
-              placeholder="Ananya Nair" required>
+              data-error="cust-signup-name-error" placeholder="Ananya Nair" required>
+            <p id="cust-signup-name-error" class="field-error-msg">Please enter your full name.</p>
           </div>
 
           <div class="field">
             <label for="cust-signup-email">Email address</label>
             <input type="email" id="cust-signup-email" name="email" autocomplete="username" autocorrect="off"
-              autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="ananya@example.com" required>
+              autocapitalize="none" spellcheck="false" enterkeyhint="next" data-error="cust-signup-email-error"
+              placeholder="ananya@example.com" required>
+            <p id="cust-signup-email-error" class="field-error-msg">Please enter a valid email address.</p>
           </div>
 
           <div class="field">
-            <label for="cust-signup-city">City</label>
+            <label for="cust-signup-city">Delivery city</label>
             <input type="text" id="cust-signup-city" name="hub" autocomplete="address-level2" enterkeyhint="next"
               value="Bengaluru" required>
           </div>
@@ -107,30 +127,79 @@
             <label for="cust-signup-password">Create password (8+ characters)</label>
             <div class="pw-wrap">
               <input type="password" id="cust-signup-password" name="password" autocomplete="new-password" minlength="8"
-                enterkeyhint="done" placeholder="Minimum 8 characters" required>
+                enterkeyhint="done" data-error="cust-signup-password-error" placeholder="Minimum 8 characters" required>
               <button type="button" class="pw-toggle" data-target="cust-signup-password" aria-pressed="false"
                 aria-label="Show password">Show</button>
             </div>
+            <p id="cust-signup-password-error" class="field-error-msg">Use at least 8 characters for your password.</p>
           </div>
 
-          <button type="submit" id="cust-btn-signup" class="btn btn-primary btn-lg btn-full">Create Account</button>
+          <button type="submit" id="cust-btn-signup" class="btn btn-primary btn-lg btn-full btn-lift">Create Account &amp; Start</button>
         </form>
 
         <p class="auth-ops-switch">
-          Work at Dellivery? <a href="/">Staff Sign In</a>
+          Part of a brand or delivery team? <a href="/">Partner Sign In</a>
         </p>
       </div>
     </main>
 
-    <aside class="auth-right" aria-label="Delivery doorstep promise">
-      <div class="auth-photo-card">
-        <img src="/static/images/hero-courier.jpg" alt="Courier handing a parcel safely at the doorstep" width="1200"
-          height="900" fetchpriority="high">
+    <aside class="auth-right" aria-label="Shopper doorstep delivery highlights">
+      <div class="auth-photo-card customer-stage">
+        <img src="/static/images/signin-shopper-hero.jpg" alt="Smiling young woman opening a sunlit parcel at her apartment door"
+          class="cust-hero-img" width="1200" height="900" fetchpriority="high">
         <div class="photo-gradient" aria-hidden="true"></div>
+
+        <!-- Top Language Preview Bar + Pause Motion Control (WCAG 2.2.2) -->
+        <div class="cust-stage-top">
+          <div id="cust-lang-preview-pills" class="cust-lang-bar" role="tablist" aria-label="Preview delivery message language">
+            <button type="button" role="tab" aria-selected="true" class="cust-lang-pill active" data-lang="hinglish">Hinglish</button>
+            <button type="button" role="tab" aria-selected="false" class="cust-lang-pill" data-lang="en">English</button>
+            <button type="button" role="tab" aria-selected="false" class="cust-lang-pill" data-lang="hi">हिन्दी</button>
+            <button type="button" role="tab" aria-selected="false" class="cust-lang-pill" data-lang="ta">தமிழ்</button>
+          </div>
+          <button type="button" id="cust-motion-toggle" class="cust-motion-btn">Pause motion</button>
+        </div>
+
+        <!-- Floating Live Scooter Route Card -->
+        <div class="cust-float-rider" aria-hidden="true">
+          <div class="cust-rider-head">
+            <span class="cust-live-dot"></span>
+            <strong>Karthik · On his way tomorrow</strong>
+            <span class="cust-rider-eta">9–11 AM</span>
+          </div>
+          <svg class="cust-mini-route-svg" viewBox="0 0 230 28" fill="none">
+            <path d="M 10 14 Q 65 2, 115 14 T 220 14" stroke="#ffd8b8" stroke-width="3" stroke-linecap="round" />
+            <path class="cust-route-dash" d="M 10 14 Q 65 2, 115 14 T 220 14" stroke="#fc8019" stroke-width="3"
+              stroke-dasharray="8 8" stroke-linecap="round" />
+            <circle cx="10" cy="14" r="4.5" fill="#fc8019" />
+            <circle cx="220" cy="14" r="5" fill="#0c831f" />
+            <circle class="cust-rider-beacon" cx="115" cy="14" r="6" fill="#fc8019" stroke="#ffffff" stroke-width="2" />
+          </svg>
+          <span class="cust-rider-sub">Bengaluru Hub → Main Gate (Drop with guard OK)</span>
+        </div>
+
+        <!-- Floating Interactive WhatsApp Care Preview Bubble -->
+        <div class="cust-float-chat" aria-live="polite">
+          <div class="cust-chat-chip">Dellivery Care · Instant Chat</div>
+          <p id="cust-preview-msg">"Hi Ananya! Aapka Mamaearth parcel kal subah 10 AM bhej dein?"</p>
+          <span id="cust-preview-ack" class="cust-chat-ack">✓ "Haan kal morning lock kar do" · Saved</span>
+        </div>
+
         <div class="photo-copy">
-          <span class="photo-tag">9 AM – 9 PM SLOTS · PAY ONLINE OR AT DOOR</span>
-          <h2>Missed a delivery? Pick a new time in one tap.</h2>
-          <p>Check where your order is, pick morning, afternoon, or evening, fix your address, or pay via UPI.</p>
+          <!-- Floating D2C Brands Strip -->
+          <div class="cust-brands-float">
+            <div class="cust-brands-thumbs" aria-hidden="true">
+              <img src="/static/images/prod-boat-airdopes.jpg" alt="" width="34" height="34">
+              <img src="/static/images/prod-me-serum.jpg" alt="" width="34" height="34">
+              <img src="/static/images/prod-sugar-lipstick.jpg" alt="" width="34" height="34">
+              <img src="/static/images/prod-wkf-pillow.jpg" alt="" width="34" height="34">
+            </div>
+            <span>Shop 18+ D2C favorites &amp; track every parcel together</span>
+          </div>
+
+          <span class="photo-tag">MORNING · AFTERNOON · EVENING · ONLINE OR CASH</span>
+          <h2>Missed the bell? Sort it before your chai cools down.</h2>
+          <p>Choose a fresh delivery window, update your gate landmark, or pay seamlessly online with zero extra fees.</p>
         </div>
       </div>
     </aside>
@@ -1562,7 +1631,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=19"></script>
+  <script type="module" src="/static/customer.js?v=20"></script>
 </body>
 
 </html>

@@ -5,7 +5,8 @@ import {
   esc,
   formatTime,
   getInitials,
-} from "/static/js/api.js?v=21";
+  initInteractiveValidation,
+} from "/static/js/api.js?v=23";
 
 const state = {
   user: null,
@@ -496,6 +497,53 @@ document.getElementById("cust-btn-demo-login").addEventListener("click", async (
     showAuthAlert(err.message);
   }
 });
+
+// Interactive Shopper Language Teaser & Motion Control
+const SHOPPER_AUTH_LANGS = {
+  hinglish: {
+    msg: '"Hi Ananya! Aapka Mamaearth parcel kal subah 10 AM bhej dein?"',
+    ack: '✓ "Haan kal morning lock kar do" · Saved',
+  },
+  en: {
+    msg: '"Hello Ananya! Would tomorrow 9 AM–1 PM suit for your parcel?"',
+    ack: '✓ "Morning works great!" · Slot saved',
+  },
+  hi: {
+    msg: '"नमस्ते अनन्या! क्या आपका पार्सल कल सुबह 9–1 बजे भेज दें?"',
+    ack: '✓ "जी हाँ, सुबह भेज दीजिए" · समय तय',
+  },
+  ta: {
+    msg: '"வணக்கம் அனன்யா! உங்கள் பார்சலை நாளை காலை 9–1 மணிக்கு அனுப்பலாமா?"',
+    ack: '✓ "ஆம், காலை நேரம் சரி" · சேமிக்கப்பட்டது',
+  },
+};
+
+document.querySelectorAll("#cust-lang-preview-pills .cust-lang-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const langKey = pill.dataset.lang || "hinglish";
+    const copy = SHOPPER_AUTH_LANGS[langKey] || SHOPPER_AUTH_LANGS.hinglish;
+    document.querySelectorAll("#cust-lang-preview-pills .cust-lang-pill").forEach((p) => {
+      const selected = p === pill;
+      p.classList.toggle("active", selected);
+      p.setAttribute("aria-selected", selected ? "true" : "false");
+    });
+    const msgEl = document.getElementById("cust-preview-msg");
+    const ackEl = document.getElementById("cust-preview-ack");
+    if (msgEl) msgEl.textContent = copy.msg;
+    if (ackEl) ackEl.textContent = copy.ack;
+  });
+});
+
+const custMotionToggle = document.getElementById("cust-motion-toggle");
+const custAuthScreen = document.getElementById("cust-auth-screen");
+if (custMotionToggle && custAuthScreen) {
+  custMotionToggle.addEventListener("click", () => {
+    const paused = custAuthScreen.classList.toggle("motion-paused");
+    custMotionToggle.textContent = paused ? "Play motion" : "Pause motion";
+  });
+}
+
+initInteractiveValidation(custAuthScreen, "cust-live-announcer");
 
 document.getElementById("cust-btn-logout").addEventListener("click", async () => {
   await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => { });

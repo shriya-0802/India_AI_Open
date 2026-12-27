@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
+  <title>Dellivery · Team &amp; Brand Sign In</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=30">
+  <link rel="stylesheet" href="/static/styles.css?v=31">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -14,23 +14,28 @@
 
   <!-- PARTNER LOGIN & SIGN UP -->
   <div id="auth-screen" class="auth-layout">
+    <div class="auth-ambient-backdrop" aria-hidden="true">
+      <span class="ambient-orb orb-saffron"></span>
+      <span class="ambient-orb orb-mint"></span>
+    </div>
+
     <main class="auth-form-col" tabindex="-1">
-      <div class="auth-card">
+      <div class="auth-card auth-card-animated">
         <header class="auth-brand">
-          <div class="brand-mark">
+          <div class="brand-mark brand-mark-glow">
             <img src="/static/images/dellivery-logo.jpg" alt="Dellivery logo" class="brand-logo-img" width="38" height="38">
           </div>
           <div class="auth-brand-copy">
             <div class="auth-brand-row">
-              <span class="brand-name">Dellivery Partner</span>
-              <span class="partner-badge">STORE &amp; HUB DESK</span>
+              <span class="brand-name">Dellivery</span>
+              <span class="partner-badge">PARTNER &amp; BRAND DESK</span>
             </div>
-            <span class="brand-tagline">Cash-on-Delivery Rescue · EN · Hinglish · हिन्दी · தமிழ்</span>
+            <span class="brand-tagline">Happy Doorstep Deliveries · EN · Hinglish · हिन्दी · தமிழ்</span>
           </div>
         </header>
 
         <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
-          <button type="button" role="tab" id="tab-signin" aria-selected="true" class="auth-tab active" data-auth-mode="signin">Partner Sign in</button>
+          <button type="button" role="tab" id="tab-signin" aria-selected="true" class="auth-tab active" data-auth-mode="signin">Team Sign In</button>
           <button type="button" role="tab" id="tab-signup" aria-selected="false" class="auth-tab" data-auth-mode="signup">Create Partner Account</button>
         </div>
 
@@ -39,8 +44,8 @@
         <!-- SIGN IN -->
         <form id="login-form" class="auth-form" method="POST" action="/api/auth/login">
           <div class="auth-intro">
-            <h1>Sign in to Partner Desk</h1>
-            <p>Confirm failed COD slots with shoppers on WhatsApp &amp; Voice IVR, update addresses cleanly, and sync back to TMS without duplicate bookings.</p>
+            <h1>Welcome back to your team</h1>
+            <p>Help shoppers choose a time that fits their day, confirm home landmarks in their language, and keep every delivery promise.</p>
           </div>
 
           <div class="form-field">
@@ -56,10 +61,12 @@
                 autocapitalize="none"
                 spellcheck="false"
                 enterkeyhint="next"
+                data-error="login-email-error"
                 placeholder="fatima@dellivery.in"
                 required
               >
             </div>
+            <p id="login-email-error" class="field-error-msg">Please enter your work email address (for example name@dellivery.in).</p>
           </div>
 
           <div class="form-field">
@@ -72,6 +79,7 @@
                 name="password"
                 autocomplete="current-password"
                 enterkeyhint="done"
+                data-error="login-password-error"
                 placeholder="Enter your password"
                 required
               >
@@ -79,64 +87,66 @@
                 <svg aria-hidden="true" class="icon-eye" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>
               </button>
             </div>
+            <p id="login-password-error" class="field-error-msg">Please enter your password to sign in.</p>
           </div>
 
-          <button type="submit" id="btn-login-submit" class="btn btn-brand btn-lg btn-block">
-            <span>Sign in to Partner Desk</span>
+          <button type="submit" id="btn-login-submit" class="btn btn-brand btn-lg btn-block btn-lift">
+            <span>Open My Workspace</span>
             <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M4 9h10m0 0-3.5-3.5M14 9l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
 
           <p class="auth-switch-copy">
-            New hub partner or brand lead?
+            New city hub or brand teammate?
             <button type="button" class="text-btn" data-switch-auth="signup">Create partner account</button>
           </p>
 
           <div class="pilot-access-card">
             <div class="pilot-access-head">
-              <span>Quick One-Tap Role Login</span>
+              <span>Quick Role Login</span>
               <span class="pilot-pass-tag">Pass: <code>Dellivery@2026</code></span>
             </div>
+            <p class="pilot-access-sub">Hover or tap any teammate below to preview their view</p>
             <div class="team-pills-compact">
-              <button type="button" class="team-chip-btn demo-login-btn" data-email="ananya@customer.dellivery.in">
-                <span class="avatar-circle avatar-green" aria-hidden="true">AN</span>
-                <span class="team-chip-text">
-                  <strong>Ananya Nair</strong>
-                  <span>Customer · Track &amp; Pay</span>
-                </span>
-              </button>
-              <button type="button" class="team-chip-btn demo-login-btn" data-email="karan@dellivery.in">
-                <span class="avatar-circle avatar-amber" aria-hidden="true">KM</span>
-                <span class="team-chip-text">
-                  <strong>Karan Malhotra</strong>
-                  <span>Store Ops Specialist</span>
-                </span>
-              </button>
-              <button type="button" class="team-chip-btn demo-login-btn" data-email="fatima@dellivery.in">
+              <button type="button" class="team-chip-btn demo-login-btn" data-email="fatima@dellivery.in" data-lens="lead">
                 <span class="avatar-circle avatar-orange" aria-hidden="true">FK</span>
                 <span class="team-chip-text">
                   <strong>Fatima Khan</strong>
-                  <span>NDR Desk Lead · GG</span>
+                  <span>Desk Lead · Gurugram</span>
                 </span>
               </button>
-              <button type="button" class="team-chip-btn demo-login-btn" data-email="neha@boat.dellivery.in">
+              <button type="button" class="team-chip-btn demo-login-btn" data-email="karan@dellivery.in" data-lens="agent">
+                <span class="avatar-circle avatar-amber" aria-hidden="true">KM</span>
+                <span class="team-chip-text">
+                  <strong>Karan Malhotra</strong>
+                  <span>Care Support Specialist</span>
+                </span>
+              </button>
+              <button type="button" class="team-chip-btn demo-login-btn" data-email="neha@boat.dellivery.in" data-lens="brand">
                 <span class="avatar-circle avatar-amber" aria-hidden="true">NK</span>
-                <span class="team-pill-text">
+                <span class="team-chip-text">
                   <strong>Neha Kapoor</strong>
-                  <small>boAt · Brand Partner</small>
+                  <span>boAt · Brand Partner</span>
                 </span>
-                <span class="chip-arrow" aria-hidden="true">→</span>
               </button>
-              <button type="button" class="team-chip-btn demo-login-btn" data-email="ritu@dellivery.in">
+              <button type="button" class="team-chip-btn demo-login-btn" data-email="ritu@dellivery.in" data-lens="executive">
                 <span class="avatar-circle avatar-dark" aria-hidden="true">RM</span>
                 <span class="team-chip-text">
                   <strong>Ritu Malhotra</strong>
-                  <span>City Ops Head · HQ</span>
+                  <span>City Operations Head</span>
                 </span>
+              </button>
+              <button type="button" class="team-chip-btn team-chip-wide demo-login-btn" data-email="ananya@customer.dellivery.in" data-lens="shopper">
+                <span class="avatar-circle avatar-green" aria-hidden="true">AN</span>
+                <span class="team-chip-text">
+                  <strong>Ananya Nair</strong>
+                  <span>Shopper View · Pick delivery times &amp; shop</span>
+                </span>
+                <span class="chip-arrow" aria-hidden="true">→</span>
               </button>
             </div>
             <a href="/customer" class="customer-portal-banner-link">
-              <span>Shopper tracking your order or paying COD online?</span>
-              <strong>Open Customer Portal →</strong>
+              <span>Waiting on a home parcel or shopping D2C brands?</span>
+              <strong>Open Shopper Portal →</strong>
             </a>
           </div>
         </form>
@@ -144,8 +154,8 @@
         <!-- SIGN UP -->
         <form id="signup-form" class="auth-form" method="POST" action="/api/auth/signup" hidden>
           <div class="auth-intro">
-            <h1>Register partner account</h1>
-            <p>Set up access for your regional delivery hub, operations desk, or brand store team.</p>
+            <h1>Join the Partner Desk</h1>
+            <p>Set up workspace access for your city hub, care desk, or D2C store crew.</p>
           </div>
 
           <div class="form-field">
@@ -156,9 +166,11 @@
               name="full_name"
               autocomplete="name"
               enterkeyhint="next"
+              data-error="signup-name-error"
               placeholder="Aarav Mehta"
               required
             >
+            <p id="signup-name-error" class="field-error-msg">Please enter your full name.</p>
           </div>
 
           <div class="form-field">
@@ -172,29 +184,31 @@
               autocapitalize="none"
               spellcheck="false"
               enterkeyhint="next"
+              data-error="signup-email-error"
               placeholder="aarav@dellivery.in"
               required
             >
+            <p id="signup-email-error" class="field-error-msg">Please enter a valid work email address.</p>
           </div>
 
           <div class="two-col">
             <div class="form-field">
-              <label for="signup-hub" id="signup-hub-label">Delivery hub</label>
+              <label for="signup-hub" id="signup-hub-label">City dispatch hub</label>
               <select id="signup-hub" name="hub" class="branded-select">
-                <option value="Gurugram NDR Desk">Gurugram NDR Desk</option>
+                <option value="Gurugram NDR Desk">Gurugram City Hub</option>
                 <option value="Mumbai Bhiwandi Hub">Mumbai Bhiwandi Hub</option>
                 <option value="Bengaluru Whitefield">Bengaluru Whitefield</option>
                 <option value="Chennai Guindy Hub">Chennai Guindy Hub</option>
               </select>
             </div>
             <div class="form-field">
-              <label for="signup-role">Account role</label>
+              <label for="signup-role">Your team role</label>
               <select id="signup-role" name="role" class="branded-select">
-                <option value="Ops Specialist">Ops Specialist</option>
-                <option value="NDR Desk Lead">NDR Desk Lead</option>
-                <option value="Head of Last-Mile Ops">Head of Last-Mile Ops</option>
-                <option value="Customer">Customer (Track &amp; Reschedule)</option>
-                <option value="Brand Partner">Brand Partner (D2C Brand)</option>
+                <option value="Ops Specialist">Care Support Specialist</option>
+                <option value="NDR Desk Lead">Delivery Desk Lead</option>
+                <option value="Head of Last-Mile Ops">City Operations Head</option>
+                <option value="Customer">Shopper (Track &amp; Schedule)</option>
+                <option value="Brand Partner">Brand Store Partner</option>
               </select>
             </div>
           </div>
@@ -213,6 +227,7 @@
                 autocomplete="new-password"
                 minlength="8"
                 aria-describedby="pw-strength-label"
+                data-error="signup-password-error"
                 enterkeyhint="done"
                 placeholder="At least 8 characters"
                 required
@@ -221,61 +236,115 @@
                 <svg aria-hidden="true" class="icon-eye" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>
               </button>
             </div>
+            <p id="signup-password-error" class="field-error-msg">Use at least 8 characters for your password.</p>
             <div class="pw-meter-track" aria-hidden="true"><div id="pw-strength-bar" class="pw-meter-fill"></div></div>
           </div>
 
-          <button type="submit" id="btn-signup-submit" class="btn btn-brand btn-lg btn-block">Create account &amp; continue</button>
+          <button type="submit" id="btn-signup-submit" class="btn btn-brand btn-lg btn-block btn-lift">Create Account &amp; Open Workspace</button>
 
           <p class="auth-switch-copy">
-            Already registered?
-            <button type="button" class="text-btn" data-switch-auth="signin">Back to partner sign in</button>
+            Already have a team pass?
+            <button type="button" class="text-btn" data-switch-auth="signin">Back to Team Sign In</button>
           </p>
         </form>
       </div>
     </main>
 
-    <!-- Swiggy/Blinkit Editorial Doorstep Operations Showcase -->
-    <aside class="auth-media-col" aria-label="Delivery recovery highlights">
-      <div class="showcase-card">
+    <!-- Lively, User-Centric Role-Aware Showcase -->
+    <aside class="auth-media-col" aria-label="Role spotlight and doorstep delivery preview">
+      <div class="showcase-card showcase-card-animated">
         <div class="showcase-top-strip">
           <div class="showcase-live-tag">
             <span class="pulse-green" aria-hidden="true"></span>
-            <span>Live Store &amp; Hub Dispatch Recovery</span>
+            <span>Doorstep Promises Kept Daily</span>
           </div>
-          <span class="showcase-langs">EN · Hinglish · हिन्दी · தமிழ்</span>
+          <div class="showcase-top-actions">
+            <span class="showcase-langs">EN · Hinglish · हिन्दी · தமிழ்</span>
+            <button type="button" id="partner-motion-toggle" class="motion-toggle-btn">Pause motion</button>
+          </div>
+        </div>
+
+        <div id="partner-lens-bar" class="role-lens-bar" role="tablist" aria-label="Preview workspace by team role">
+          <button type="button" role="tab" aria-selected="true" class="role-lens-pill active" data-lens="lead">Fatima · Desk Lead</button>
+          <button type="button" role="tab" aria-selected="false" class="role-lens-pill" data-lens="agent">Karan · Care Desk</button>
+          <button type="button" role="tab" aria-selected="false" class="role-lens-pill" data-lens="brand">Neha · Brand Store</button>
+          <button type="button" role="tab" aria-selected="false" class="role-lens-pill" data-lens="executive">Ritu · City Head</button>
         </div>
 
         <div class="showcase-photo-wrap">
           <img
-            src="/static/images/hero-courier.jpg"
-            alt="A smiling delivery partner handing a sealed parcel to a shopper at a sunlit doorstep"
-            class="showcase-photo"
+            src="/static/images/signin-partner-hero.jpg"
+            alt="A smiling Indian brand store coordinator and delivery partner at a sunlit boutique hub counter with neatly packed parcels"
+            class="showcase-photo showcase-ken-burns"
             fetchpriority="high"
             width="1200"
-            height="900"
+            height="800"
           >
-          <div class="showcase-order-float">
-            <span class="float-badge-green">UPI Paid ✓ · Re-attempted</span>
-            <strong>₹799 COD → Confirmed Tomorrow 9–1 PM</strong>
-            <span>boAt Rockerz · Gurugram Sector 21</span>
+          <div class="showcase-photo-scrim" aria-hidden="true"></div>
+
+          <!-- Floating animated customer chat bubble -->
+          <div class="showcase-chat-float" aria-hidden="true">
+            <span class="chat-float-avatar">💬</span>
+            <div class="chat-float-copy">
+              <strong id="partner-chat-greeting">"Kal subah 10 AM bhej dein?"</strong>
+              <span id="partner-chat-reply">Shopper confirmed · Slot locked ✓</span>
+            </div>
+          </div>
+
+          <!-- Role-specific floating spotlight badge -->
+          <div id="partner-spotlight-card" class="showcase-order-float">
+            <span id="partner-spot-badge" class="float-badge-green">Team Lead View · Gurugram</span>
+            <strong id="partner-spot-title">Fatima checks in with morning riders &amp; confirms shopper slots cleanly</strong>
+            <span id="partner-spot-meta">Every missed parcel turned into a smiling second knock</span>
           </div>
         </div>
 
+        <!-- Animated Doorstep Delivery Flow SVG Graphic -->
+        <div class="route-progress-card" aria-hidden="true">
+          <svg class="route-flow-svg" viewBox="0 0 600 68" fill="none" role="img" aria-label="Friendly 4-step parcel recovery path">
+            <path d="M 48 24 C 150 24, 150 24, 216 24 C 280 24, 320 24, 384 24 C 450 24, 490 24, 552 24"
+              stroke="#e9eaee" stroke-width="4" stroke-linecap="round" />
+            <path class="route-dash-anim" d="M 48 24 L 552 24"
+              stroke="#fc8019" stroke-width="3.5" stroke-dasharray="10 10" stroke-linecap="round" />
+            <g class="route-courier-dot">
+              <circle cx="0" cy="24" r="10" fill="#fc8019" opacity="0.22" />
+              <circle cx="0" cy="24" r="5.5" fill="#fc8019" stroke="#ffffff" stroke-width="2" />
+            </g>
+            <g transform="translate(48,24)">
+              <circle r="7" fill="#fff2e6" stroke="#fc8019" stroke-width="2.5" />
+              <text y="30" text-anchor="middle" fill="#4a4d56" font-size="11" font-weight="700">Knock Missed</text>
+            </g>
+            <g transform="translate(216,24)">
+              <circle r="7" fill="#fff2e6" stroke="#fc8019" stroke-width="2.5" />
+              <text y="30" text-anchor="middle" fill="#4a4d56" font-size="11" font-weight="700">Friendly Chat</text>
+            </g>
+            <g transform="translate(384,24)">
+              <circle r="7" fill="#eaf7ee" stroke="#0c831f" stroke-width="2.5" />
+              <text y="30" text-anchor="middle" fill="#4a4d56" font-size="11" font-weight="700">Slot Chosen</text>
+            </g>
+            <g transform="translate(552,24)">
+              <circle r="8" fill="#0c831f" />
+              <path d="M -3 0 L -0.5 2.5 L 3.5 -2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              <text y="30" text-anchor="middle" fill="#0c831f" font-size="11" font-weight="800">Smiling Doorstep</text>
+            </g>
+          </svg>
+        </div>
+
         <div class="showcase-body">
-          <h2>Turn missed COD drop-offs into completed doorstep deliveries.</h2>
-          <p>Reach shoppers politely in minutes via WhatsApp-style chat or voice IVR, verify landmarks &amp; pincodes live, collect instant UPI pay links, and write back idempotently to TMS.</p>
-          <div class="showcase-metrics">
+          <h2 id="partner-hero-heading">Every brand promise, kept warmly at the doorstep.</h2>
+          <p id="partner-hero-copy">Speak to shoppers in English, Hinglish, Hindi, or Tamil so everyone gets their parcel at a time that actually works for them.</p>
+          <div id="partner-highlights-grid" class="showcase-metrics">
             <div class="showcase-metric">
-              <strong>18%</strong>
-              <span>First-attempt COD fails covered</span>
+              <strong>4 Languages</strong>
+              <span>Natural shopper conversations</span>
             </div>
             <div class="showcase-metric">
-              <strong>&lt; ₹2</strong>
-              <span>Avg outreach cost per rescue</span>
+              <strong>1-Tap Slots</strong>
+              <span>Morning, afternoon &amp; evening</span>
             </div>
             <div class="showcase-metric">
-              <strong>₹175</strong>
-              <span>Saved per avoided RTO return</span>
+              <strong>Happy Buyers</strong>
+              <span>Clear landmarks &amp; easy online pay</span>
             </div>
           </div>
         </div>
@@ -1525,6 +1594,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=35"></script>
+  <script type="module" src="/static/app.js?v=36"></script>
 </body>
 </html>
