@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=26">
+  <link rel="stylesheet" href="/static/styles.css?v=27">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -486,6 +486,12 @@
                   <span class="queue-counter mono-num" id="queue-count">0 orders</span>
                 </div>
               </div>
+              <div id="queue-triage-chips" class="queue-triage-chips" role="group" aria-label="Quick shift triage">
+                <button type="button" class="triage-chip is-active" data-triage="all">All</button>
+                <button type="button" class="triage-chip" data-triage="mine">My Claimed</button>
+                <button type="button" class="triage-chip" data-triage="unclaimed">Unclaimed</button>
+                <button type="button" class="triage-chip" data-triage="reminded">Reminded</button>
+              </div>
             </div>
 
             <div id="queue-list" class="queue-list scroller" role="listbox" aria-label="Customer delivery queue"></div>
@@ -523,6 +529,15 @@
                 </div>
 
                 <div class="chat-actions-row">
+                  <button type="button" id="btn-claim-conv" class="btn btn-sm btn-outline">Claim for Shift</button>
+                  <select id="assign-specialist-select" class="branded-select assign-select-compact" aria-label="Assign order owner" hidden>
+                    <option value="">Assign owner…</option>
+                    <option value="me">Assign to Me</option>
+                    <option value="karan@dellivery.in">Karan Malhotra (Mumbai)</option>
+                    <option value="fatima@dellivery.in">Fatima Khan (Gurugram)</option>
+                    <option value="ritu@dellivery.in">Ritu Malhotra (Ops Head)</option>
+                    <option value="__release__">Unassign</option>
+                  </select>
                   <button type="button" id="btn-takeover" class="btn btn-sm btn-amber-soft">Step in as human</button>
                   <button type="button" id="btn-release" class="btn btn-sm btn-outline" hidden>Hand back to AI</button>
                   <button type="button" id="btn-reminder" class="btn btn-sm btn-outline">Send reminder (1 max)</button>
@@ -549,6 +564,7 @@
                       <button type="button" id="btn-toggle-presets" class="btn btn-xs btn-ghost" hidden>Sample Replies ▾</button>
                     </div>
                   </div>
+                  <div id="ops-macros-bar" class="ops-macros-bar" aria-label="Localized desk quick reply templates"></div>
                   <div id="quick-phrase-wrap" class="quick-samples" hidden>
                     <button type="button" class="sample-chip" data-sample="Deliver tomorrow morning please">Tomorrow AM</button>
                     <button type="button" class="sample-chip" data-sample="Parso shaam mein aa jao bhaiya">Parso shaam</button>
@@ -683,7 +699,16 @@
               </div>
 
               <div class="detail-block">
-                <h3>Shipment Activity History</h3>
+                <div class="detail-block-head">
+                  <h3>Shipment Activity History</h3>
+                </div>
+                <div id="timeline-filter-bar" class="timeline-filter-bar" role="group" aria-label="Filter timeline source">
+                  <button type="button" class="tl-chip is-active" data-tl-source="all">All</button>
+                  <button type="button" class="tl-chip" data-tl-source="agent">AI</button>
+                  <button type="button" class="tl-chip" data-tl-source="voice">Voice</button>
+                  <button type="button" class="tl-chip" data-tl-source="tms">TMS</button>
+                  <button type="button" class="tl-chip" data-tl-source="ops">Ops</button>
+                </div>
                 <ol id="det-timeline" class="activity-timeline"></ol>
               </div>
             </div>
@@ -707,6 +732,7 @@
                 <button type="button" id="ov-btn-open-queue" class="btn btn-brand btn-sm">Open Needs-Reply Queue</button>
                 <button type="button" id="ov-btn-escalated-queue" class="btn btn-outline btn-sm">Team Follow-ups</button>
                 <button type="button" id="ov-btn-remind-pending" class="btn btn-outline btn-sm">Remind Unanswered</button>
+                <button type="button" id="ov-btn-voice-sweep" class="btn btn-outline btn-sm" hidden>Trigger Voice IVR Sweep</button>
                 <button type="button" id="ov-btn-copy-shift" class="btn btn-outline btn-sm">Copy Shift Handover</button>
               </div>
             </div>
@@ -764,6 +790,52 @@
               <span class="kpi-foot" id="kpi-cost-sub">₹0.00 cost / rescue vs ₹175 RTO</span>
             </article>
           </div>
+
+          <!-- EXECUTIVE OPS COMMAND BAR (Ritu Malhotra · Head of Last-Mile Ops) -->
+          <section id="exec-command-panel" class="card exec-command-panel" aria-label="Executive command controls" hidden>
+            <div class="exec-cmd-top">
+              <div>
+                <span class="portal-brand-kicker">HQ Executive Command</span>
+                <h2>National RTO Economics &amp; Escalation Posture</h2>
+              </div>
+              <div class="exec-cmd-actions">
+                <button type="button" id="btn-exec-goto-eval" class="btn btn-outline btn-xs">300 QA Audit ↗</button>
+                <button type="button" id="btn-exec-export-brief" class="btn btn-brand btn-xs">Download Exec Brief (.md)</button>
+              </div>
+            </div>
+            <div class="exec-cmd-grid">
+              <div class="exec-rto-calibrator">
+                <label for="exec-rto-cost-select">Assumed RTO loss / order</label>
+                <div class="exec-rto-controls">
+                  <select id="exec-rto-cost-select" class="branded-select">
+                    <option value="150">₹150 / RTO</option>
+                    <option value="175" selected>₹175 / RTO (Default)</option>
+                    <option value="200">₹200 / RTO</option>
+                    <option value="225">₹225 / RTO</option>
+                  </select>
+                  <button type="button" id="btn-exec-save-rto" class="btn btn-xs btn-outline">Apply Benchmark</button>
+                </div>
+              </div>
+              <div class="exec-sla-metrics">
+                <div class="exec-sla-cell">
+                  <span>Unclaimed Active</span>
+                  <strong id="exec-unclaimed-val" class="mono-num">0</strong>
+                </div>
+                <div class="exec-sla-cell">
+                  <span>Voice Eligible</span>
+                  <strong id="exec-voice-ready-val" class="mono-num">0</strong>
+                </div>
+                <div class="exec-sla-cell">
+                  <span>TMS Outbox</span>
+                  <strong id="exec-outbox-val" class="mono-num">0 ok</strong>
+                </div>
+                <div class="exec-sla-cell">
+                  <span>Rate Headroom</span>
+                  <strong id="exec-rpm-val" class="mono-num">0 / 29</strong>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <div class="analytics-two-col">
             <section class="card">
@@ -859,6 +931,16 @@
               </div>
             </section>
           </div>
+
+          <section id="team-workload-card" class="card mt-md" hidden>
+            <div class="card-head">
+              <div>
+                <h2>Desk Ownership &amp; Automation Attribution</h2>
+                <p class="muted-xs">Live shift workload split across specialists, leads, and Dellivery AI Autopilot.</p>
+              </div>
+            </div>
+            <div id="team-workload-mount" class="mt-sm"></div>
+          </section>
 
           <section class="card mt-md">
             <div class="card-head">
@@ -1044,6 +1126,27 @@
               <p class="muted-xs">Select a partner brand on the left to edit rules.</p>
             </section>
           </div>
+
+          <section id="brand-watchlist-card" class="card mt-md" hidden>
+            <div class="card-head">
+              <div>
+                <h2 id="brand-watchlist-title">Masked Shipment Watchlist</h2>
+                <p class="muted-xs">Live brand shipments with customer phone, name, and street PII masked.</p>
+              </div>
+              <div class="inline-actions">
+                <select id="brand-watch-status" class="branded-select brand-watch-select" aria-label="Filter brand watchlist by status">
+                  <option value="all">All statuses</option>
+                  <option value="open">Needs reply</option>
+                  <option value="resolved">Rescued</option>
+                  <option value="escalated">Team follow-up</option>
+                  <option value="rto_confirmed">Returned (RTO)</option>
+                </select>
+                <button type="button" id="btn-brand-export-csv" class="btn btn-outline btn-xs">Export Masked CSV</button>
+              </div>
+            </div>
+            <div id="brand-watch-kpis" class="brand-watch-kpis mt-sm"></div>
+            <div id="brand-watch-list" class="brand-watch-list mt-sm"></div>
+          </section>
         </section>
 
         <!-- VIEW 5: PINCODE SERVICEABILITY & QA -->
@@ -1204,7 +1307,10 @@
     <div class="dialog-block">
       <div class="detail-block-head">
         <h2>3. Live Shipment Lookup &amp; Outbox Ledger</h2>
-        <button type="button" id="btn-refresh-outbox" class="text-btn">Refresh Ledger</button>
+        <div class="inline-actions">
+          <button type="button" id="btn-retry-outbox" class="text-btn">Retry Failed Syncs</button>
+          <button type="button" id="btn-refresh-outbox" class="text-btn">Refresh Ledger</button>
+        </div>
       </div>
       <form id="tms-awb-lookup-form" class="tms-key-row">
         <label for="tms-lookup-awb" class="visually-hidden">Look up AWB in live TMS</label>
@@ -1322,6 +1428,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=31"></script>
+  <script type="module" src="/static/app.js?v=33"></script>
 </body>
 </html>

@@ -311,6 +311,21 @@ class AIConfigRequest(BaseModel):
     test: bool = False
 
 
+class ClaimConversationRequest(BaseModel):
+    assignee_email: str | None = Field(default=None, max_length=160)
+    assignee_name: str | None = Field(default=None, max_length=120)
+    release: bool = False
+
+
+class VoiceSweepRequest(BaseModel):
+    brand: str | None = None
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class OpsPolicyUpdateRequest(BaseModel):
+    assumed_rto_cost_inr: int = Field(..., ge=100, le=500)
+
+
 # --- Auth & Helpers ---
 
 SESSION_COOKIE_NAME = "dellivery_session"
@@ -501,8 +516,10 @@ def _sanitize_conversation(conv: dict[str, Any], *, mask_for_brand: bool = False
     if mask_for_brand:
         out["address_line1"] = f"{out.get('city') or 'Metro'} · PIN {out.get('pincode') or '******'}"
         out["customer_name"] = mask_pii(out.get("customer_name") or "Shopper", customer_name=out.get("customer_name"))
-        if isinstance(out.get("draft"), dict) and "internal_notes" in out["draft"]:
-            out["draft"] = {k: v for k, v in out["draft"].items() if k != "internal_notes"}
+        if isinstance(out.get("draft"), dict):
+            hidden_ops = {"internal_notes", "assigned_specialist"}
+            if any(k in out["draft"] for k in hidden_ops):
+                out["draft"] = {k: v for k, v in out["draft"].items() if k not in hidden_ops}
     return out
 
 
@@ -1843,6 +1860,203 @@ def create_app(
             "timeline": db.get_timeline(conv["awb"]),
         }
 
+    @api.post("/api/conversations/{conversation_id}/claim")
+    async def claim_or_assign_conversation(
+        request: Request,
+        conversation_id: str,
+        payload: ClaimConversationRequest | None = None,
+    ):
+        user = _reject_customer_session(request, reject_brand=True)
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+
+        p = payload or ClaimConversationRequest()
+        draft = dict(conv.get("draft") or {})
+        actor_profile = _resolve_role_profile(user.get("role") if user else None) if user else {"role_key": "lead"}
+
+        if p.release:
+            draft.pop("assigned_specialist", None)
+            updated = db.update_conversation(conversation_id, draft=draft) or conv
+            db.add_timeline_event(
+                awb=conv["awb"],
+                conversation_id=conversation_id,
+                source="ops",
+                event="OPS_UNCLAIMED",
+                detail=f"Released ownership ({user.get('full_name') if user else 'Ops Desk'})",
+            )
+            realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "unclaim"})
+            return {
+                "assigned_specialist": None,
+                "conversation": _sanitize_conversation(updated),
+                "timeline": db.get_timeline(conv["awb"]),
+            }
+
+        target_email = (p.assignee_email or (user.get("email") if user else "fatima@dellivery.in") or "").strip().lower()
+        if actor_profile["role_key"] == "agent" and user and target_email != str(user.get("email") or "").lower():
+            raise HTTPException(status_code=403, detail="Specialists can only claim or release ownership for themselves.")
+
+        target_user = db.get_user_by_email(target_email) if target_email else None
+        assignee_name = (
+            (target_user.get("full_name") if target_user else None)
+            or (p.assignee_name.strip() if p.assignee_name else None)
+            or (user.get("full_name") if user else None)
+            or "Partner Desk"
+        )
+        assignee_obj = {
+            "email": target_email or (user.get("email") if user else ""),
+            "name": assignee_name,
+            "role": (target_user.get("role") if target_user else None) or (user.get("role") if user else "Ops Specialist"),
+            "hub": (target_user.get("hub") if target_user else None) or (user.get("hub") if user else "NDR Desk"),
+            "claimed_by": user.get("full_name") if user else assignee_name,
+            "claimed_at": now_utc_iso(),
+        }
+        draft["assigned_specialist"] = assignee_obj
+        updated = db.update_conversation(conversation_id, draft=draft) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="ops",
+            event="OPS_CLAIMED",
+            detail=f"Assigned to {assignee_name}",
+        )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "claim"})
+        return {
+            "assigned_specialist": assignee_obj,
+            "conversation": _sanitize_conversation(updated),
+            "timeline": db.get_timeline(conv["awb"]),
+        }
+
+    @api.post("/api/conversations/voice-sweep")
+    async def voice_sweep_pending(request: Request, payload: VoiceSweepRequest | None = None):
+        user = _reject_customer_session(request, reject_brand=True)
+        if user and _resolve_role_profile(user.get("role")).get("role_key") == "agent":
+            raise HTTPException(status_code=403, detail="Batch Voice IVR sweep requires Lead or Executive role.")
+        p = payload or VoiceSweepRequest()
+        brand_filter = p.brand.strip() if p.brand and p.brand.strip() and p.brand.strip().lower() != "all" else None
+        candidates = db.list_conversations(brand=brand_filter, limit=250)
+        triggered_awbs: list[str] = []
+        skipped = 0
+        for row in candidates:
+            if len(triggered_awbs) >= p.limit:
+                break
+            if row.get("status") not in ("open", "awaiting_confirmation") or row.get("opted_out") or row.get("human_takeover"):
+                continue
+            if db.list_voice_calls(row["id"]):
+                skipped += 1
+                continue
+            brand_cfg = get_effective_brand_config(db, row["brand"])
+            if not brand_cfg.get("voice_fallback_enabled", True):
+                skipped += 1
+                continue
+            trigger_outbound_voice_call(db, cfg, row)
+            triggered_awbs.append(str(row.get("awb") or row["id"]))
+        realtime.broadcast("metrics_updated", {"action": "voice_sweep", "triggered": len(triggered_awbs)})
+        return {"triggered_count": len(triggered_awbs), "skipped_count": skipped, "triggered_awbs": triggered_awbs}
+
+    @api.get("/api/ops/command-summary")
+    async def get_ops_command_summary(request: Request, brand: str | None = None):
+        _reject_customer_session(request, reject_brand=True)
+        brand_filter = brand.strip() if brand and brand.strip() and brand.strip().lower() != "all" else None
+        convs = db.list_conversations(brand=brand_filter, limit=500)
+
+        buckets: dict[str, dict[str, Any]] = {}
+        hub_backlog: dict[str, dict[str, Any]] = {}
+        sla = {
+            "unclaimed_open": 0,
+            "reminded_awaiting": 0,
+            "voice_eligible_open": 0,
+            "human_escalated": 0,
+            "total_active": 0,
+        }
+
+        for c in convs:
+            draft = c.get("draft") or {}
+            assignee = draft.get("assigned_specialist") if isinstance(draft, dict) else None
+            st = str(c.get("status") or "open")
+            city = str(c.get("city") or "Metro Hub").strip() or "Metro Hub"
+            hub_row = hub_backlog.setdefault(city, {"city": city, "total": 0, "open": 0, "escalated": 0, "rescued": 0})
+            hub_row["total"] += 1
+            if st == "resolved":
+                hub_row["rescued"] += 1
+            elif st == "escalated" or c.get("handed_to_ops"):
+                hub_row["escalated"] += 1
+            elif st in ("open", "awaiting_confirmation"):
+                hub_row["open"] += 1
+
+            is_active = st in ("open", "awaiting_confirmation", "escalated")
+            if is_active:
+                sla["total_active"] += 1
+                if not assignee:
+                    sla["unclaimed_open"] += 1
+            if st == "open" and c.get("reminder_sent"):
+                sla["reminded_awaiting"] += 1
+            if st == "open" and not c.get("opted_out") and not c.get("human_takeover") and not db.list_voice_calls(c["id"]):
+                sla["voice_eligible_open"] += 1
+            if st == "escalated" or c.get("handed_to_ops"):
+                sla["human_escalated"] += 1
+
+            if assignee and assignee.get("name"):
+                owner_key = str(assignee.get("email") or assignee["name"]).lower()
+                owner_name = str(assignee["name"])
+                owner_role = str(assignee.get("role") or "Ops")
+            elif c.get("handed_to_ops") or st == "escalated":
+                owner_key = "__unassigned_desk__"
+                owner_name = "Unassigned Desk Queue"
+                owner_role = "Needs Owner"
+            else:
+                owner_key = "__ai_autopilot__"
+                owner_name = "Dellivery AI Autopilot"
+                owner_role = "Automated Bot"
+
+            row = buckets.setdefault(
+                owner_key,
+                {
+                    "key": owner_key,
+                    "name": owner_name,
+                    "role": owner_role,
+                    "total": 0,
+                    "rescued": 0,
+                    "active": 0,
+                    "escalated": 0,
+                },
+            )
+            row["total"] += 1
+            if st == "resolved":
+                row["rescued"] += 1
+            elif st == "escalated" or c.get("handed_to_ops"):
+                row["escalated"] += 1
+            elif st in ("open", "awaiting_confirmation"):
+                row["active"] += 1
+
+        team_rows = sorted(
+            buckets.values(),
+            key=lambda x: (x["key"] == "__ai_autopilot__", x["key"] == "__unassigned_desk__", -x["total"]),
+        )
+        hub_rows = sorted(hub_backlog.values(), key=lambda x: (-(x["open"] + x["escalated"]), -x["total"]))[:8]
+
+        eval_sum = state.get("eval_summary")
+        active_key = (state["active_tms_key"] or "").strip()
+        return {
+            "assumed_rto_cost_inr": cfg.avg_rto_cost_inr,
+            "sla": sla,
+            "team_workload": team_rows,
+            "hub_backlog": hub_rows,
+            "outbox_stats": db.get_outbox_stats(),
+            "rate_limit": rate_limiter.stats(active_key) if active_key else {"used": 0, "limit": 29, "remaining": 29, "window_seconds": 60},
+            "eval_accuracy_pct": eval_sum.get("accuracy_pct") if isinstance(eval_sum, dict) else None,
+        }
+
+    @api.post("/api/ops/policy")
+    async def update_ops_policy(request: Request, payload: OpsPolicyUpdateRequest):
+        user = _reject_customer_session(request, reject_brand=True)
+        if user and _resolve_role_profile(user.get("role")).get("role_key") != "executive":
+            raise HTTPException(status_code=403, detail="RTO freight cost calibration requires Head of Last-Mile Ops (executive) access.")
+        cfg.avg_rto_cost_inr = float(payload.assumed_rto_cost_inr)
+        state["eval_summary"] = None
+        realtime.broadcast("metrics_updated", {"action": "policy_updated", "assumed_rto_cost_inr": cfg.avg_rto_cost_inr})
+        return {"ok": True, "assumed_rto_cost_inr": cfg.avg_rto_cost_inr}
+
     @api.post("/api/conversations/remind-pending")
     async def remind_pending_conversations(request: Request, payload: RemindPendingRequest | None = None):
         _reject_customer_session(request, reject_brand=True)
@@ -2536,6 +2750,85 @@ def create_app(
         return {
             "stats": db.get_outbox_stats(),
             "entries": db.list_outbox(awb=awb, limit=limit),
+        }
+
+    @api.post("/api/tms/outbox/retry")
+    async def retry_failed_tms_outbox(request: Request):
+        user = _reject_customer_session(request, reject_brand=True)
+        if user and _resolve_role_profile(user.get("role")).get("role_key") == "agent":
+            raise HTTPException(status_code=403, detail="Outbox retry requires Lead or Executive role.")
+        key = (state["active_tms_key"] or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Configure a TMS API key first to retry outbox writes.")
+
+        req_client = _resolve_tms_client(key)
+        failed_entries = [row for row in db.list_outbox(limit=60) if row.get("status") == "failed"][:15]
+        retried = 0
+        succeeded = 0
+        still_failed = 0
+        for row in failed_entries:
+            conv = db.get_conversation(row.get("conversation_id") or "")
+            if not conv or str(conv.get("tms_base_url") or "").startswith("local://"):
+                continue
+            action = row.get("action") or ""
+            payload_obj = row.get("payload") or row.get("request") or {}
+            idem = str(row.get("idempotency_key") or "")
+            awb = str(row.get("awb") or conv["awb"])
+            retried += 1
+            try:
+                if action == "reattempt":
+                    await req_client.schedule_reattempt(
+                        conversation_id=conv["id"],
+                        awb=awb,
+                        date_str=str(payload_obj.get("date") or ""),
+                        slot=str(payload_obj.get("slot") or "morning"),
+                        note=str(payload_obj.get("note") or "Outbox retry"),
+                        idempotency_key=idem,
+                        api_key=key,
+                    )
+                elif action == "address_update":
+                    await req_client.update_address(
+                        conversation_id=conv["id"],
+                        awb=awb,
+                        line1=str(payload_obj.get("line1") or conv.get("address_line1") or ""),
+                        landmark=str(payload_obj.get("landmark") or ""),
+                        city=str(payload_obj.get("city") or conv.get("city") or ""),
+                        pincode=str(payload_obj.get("pincode") or conv.get("pincode") or ""),
+                        idempotency_key=idem,
+                        api_key=key,
+                    )
+                elif action == "prepaid":
+                    await req_client.switch_to_prepaid(
+                        conversation_id=conv["id"],
+                        awb=awb,
+                        idempotency_key=idem,
+                        api_key=key,
+                    )
+                elif action == "rto":
+                    await req_client.confirm_rto(
+                        conversation_id=conv["id"],
+                        awb=awb,
+                        reason=str(payload_obj.get("reason") or "Outbox retry RTO"),
+                        idempotency_key=idem,
+                        api_key=key,
+                    )
+                elif action == "opt_out":
+                    await req_client.opt_out(
+                        conversation_id=conv["id"],
+                        awb=awb,
+                        idempotency_key=idem,
+                        api_key=key,
+                    )
+                succeeded += 1
+            except TMSError:
+                still_failed += 1
+
+        realtime.broadcast("tms_updated", {"action": "outbox_retry", "retried": retried, "succeeded": succeeded})
+        return {
+            "retried": retried,
+            "succeeded": succeeded,
+            "still_failed": still_failed,
+            "stats": db.get_outbox_stats(),
         }
 
     @api.get("/api/tms/shipments/{awb}")

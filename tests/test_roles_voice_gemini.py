@@ -318,3 +318,127 @@ def test_ops_internal_notes_brand_metrics_and_bulk_remind_pending():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_role_portal_extensions_claim_voice_sweep_policy_and_outbox_retry():
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRROLE1",
+                "awb": "DLVROLE01",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "customer": {"name": "Ananya Nair", "phone": "9840011223", "preferred_language": "en"},
+                "address": {"line1": "10 Indiranagar", "city": "Bengaluru", "pincode": "560038"},
+            }
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRROLE2",
+                "awb": "DLVROLE02",
+                "brand": "boAt",
+                "reason_code": "COD_NOT_READY",
+                "customer": {"name": "Rohan Kumar", "phone": "9811122334", "preferred_language": "hinglish"},
+                "address": {"line1": "44 Andheri West", "city": "Mumbai", "pincode": "400053"},
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            tms_api_key="test_role_key",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                c1 = (await client.post("/api/eval/conversations", json={"awb": "DLVROLE01", "tms_api_key": "test_role_key"})).json()["conversation_id"]
+                c2 = (await client.post("/api/eval/conversations", json={"awb": "DLVROLE02", "tms_api_key": "test_role_key"})).json()["conversation_id"]
+
+                # 1. Karan Malhotra (Ops Specialist / agent): can self-claim, blocked from reassign/sweep/policy/outbox-retry
+                assert (await client.post("/api/auth/demo", json={"email": "karan@dellivery.in"})).status_code == 200
+                r_claim = await client.post(f"/api/conversations/{c1}/claim", json={})
+                assert r_claim.status_code == 200
+                assert r_claim.json()["assigned_specialist"]["name"] == "Karan Malhotra"
+                assert any(ev["event"] == "OPS_CLAIMED" for ev in r_claim.json()["timeline"])
+
+                assert (await client.post(f"/api/conversations/{c1}/claim", json={"assignee_email": "fatima@dellivery.in"})).status_code == 403
+                assert (await client.post("/api/conversations/voice-sweep", json={})).status_code == 403
+                assert (await client.post("/api/ops/policy", json={"assumed_rto_cost_inr": 200})).status_code == 403
+                assert (await client.post("/api/tms/outbox/retry")).status_code == 403
+
+                # Customer turn resetting draft={} preserves assigned_specialist
+                await client.post(f"/api/conversations/{c1}/customer-message", json={"text": "Deliver tomorrow morning please"})
+                await client.post(f"/api/conversations/{c1}/customer-message", json={"text": "Yes, correct"})
+                c1_resolved = (await client.get(f"/api/conversations/{c1}")).json()["conversation"]
+                assert c1_resolved["status"] == "resolved"
+                assert c1_resolved["draft"]["assigned_specialist"]["name"] == "Karan Malhotra"
+
+                # 2. Fatima Khan (NDR Desk Lead): can assign c2 to Karan, trigger batch voice sweep, and retry failed outbox
+                assert (await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})).status_code == 200
+                r_assign = await client.post(f"/api/conversations/{c2}/claim", json={"assignee_email": "karan@dellivery.in"})
+                assert r_assign.status_code == 200
+                assert r_assign.json()["assigned_specialist"]["name"] == "Karan Malhotra"
+
+                r_sweep = await client.post("/api/conversations/voice-sweep", json={"brand": "boAt", "limit": 10})
+                assert r_sweep.status_code == 200
+                assert r_sweep.json()["triggered_count"] == 1
+                assert r_sweep.json()["triggered_awbs"] == ["DLVROLE02"]
+
+                # Record a synthetic failed outbox row and verify retry succeeds cleanly
+                retry_key = f"{c2}-prepaid-retry-test"
+                app.state.ctx["db"].upsert_outbox_pending(
+                    idempotency_key=retry_key,
+                    conversation_id=c2,
+                    awb="DLVROLE02",
+                    action="prepaid",
+                    endpoint="/v1/shipments/DLVROLE02/payment-mode",
+                    payload={"payment_mode": "PREPAID_LINK"},
+                )
+                app.state.ctx["db"].update_outbox_result(
+                    retry_key,
+                    status="failed",
+                    attempts=1,
+                    last_error="Simulated transient failure",
+                )
+                r_retry = await client.post("/api/tms/outbox/retry")
+                assert r_retry.status_code == 200
+                assert r_retry.json()["retried"] == 1
+                assert r_retry.json()["succeeded"] == 1
+                assert r_retry.json()["stats"]["succeeded"] >= 1
+                assert r_retry.json()["stats"]["failed"] == 0
+
+                # Fatima cannot calibrate national RTO benchmark (executive only)
+                assert (await client.post("/api/ops/policy", json={"assumed_rto_cost_inr": 200})).status_code == 403
+
+                # 3. Ritu Malhotra (Executive): calibrates RTO cost benchmark to ₹200 and inspects command summary
+                assert (await client.post("/api/auth/demo", json={"email": "ritu@dellivery.in"})).status_code == 200
+                r_pol = await client.post("/api/ops/policy", json={"assumed_rto_cost_inr": 200})
+                assert r_pol.status_code == 200
+                assert r_pol.json()["assumed_rto_cost_inr"] == 200
+
+                m = (await client.get("/api/metrics")).json()
+                assert m["assumed_rto_cost_inr"] == 200
+                assert m["gross_rto_savings_inr"] == 200.0
+
+                cmd = (await client.get("/api/ops/command-summary")).json()
+                assert cmd["assumed_rto_cost_inr"] == 200
+                assert any(row["name"] == "Karan Malhotra" and row["rescued"] == 1 for row in cmd["team_workload"])
+
+                # 4. Neha Kapoor (Brand Partner): internal ops ownership hidden & privileged routes forbidden
+                assert (await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})).status_code == 200
+                assert (await client.post(f"/api/conversations/{c1}/claim", json={})).status_code == 403
+                assert (await client.get("/api/ops/command-summary")).status_code == 403
+                assert (await client.post("/api/ops/policy", json={"assumed_rto_cost_inr": 175})).status_code == 403
+                r_brand_c1 = (await client.get(f"/api/conversations/{c1}")).json()["conversation"]
+                assert "assigned_specialist" not in (r_brand_c1.get("draft") or {})
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

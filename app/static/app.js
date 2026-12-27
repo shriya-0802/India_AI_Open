@@ -56,8 +56,11 @@ const state = {
   selectedId: null,
   selectedDetail: null,
   metrics: null,
+  commandSummary: null,
   brands: [],
   selectedBrand: null,
+  triageFilter: "all",
+  timelineFilter: "all",
   pendingChatRequests: 0,
   aiStatus: null,
   audioBlobUrls: {},
@@ -232,6 +235,24 @@ function applyRoleExperience(user, animateSwitch = true) {
   if (ovBrandSel) ovBrandSel.hidden = isBrand || isCustomer;
   const ovRemindBtn = document.getElementById("ov-btn-remind-pending");
   if (ovRemindBtn) ovRemindBtn.hidden = isBrand || isCustomer;
+  const ovVoiceSweepBtn = document.getElementById("ov-btn-voice-sweep");
+  if (ovVoiceSweepBtn) ovVoiceSweepBtn.hidden = !isAdminLead;
+  const execCmdPanel = document.getElementById("exec-command-panel");
+  if (execCmdPanel) execCmdPanel.hidden = profile.key !== "executive";
+  const teamWlCard = document.getElementById("team-workload-card");
+  if (teamWlCard) teamWlCard.hidden = !isAdminLead;
+  const claimBtn = document.getElementById("btn-claim-conv");
+  if (claimBtn) claimBtn.hidden = !isStaff || isAdminLead;
+  const assignSel = document.getElementById("assign-specialist-select");
+  if (assignSel) assignSel.hidden = !isAdminLead;
+  const triageWrap = document.getElementById("queue-triage-chips");
+  if (triageWrap) triageWrap.hidden = !isStaff;
+  state.triageFilter = "all";
+  state.timelineFilter = "all";
+  document.querySelectorAll(".triage-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.triage === "all"));
+  document.querySelectorAll(".tl-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.tlSource === "all"));
+  const brandWatchCard = document.getElementById("brand-watchlist-card");
+  if (brandWatchCard) brandWatchCard.hidden = !(isBrand || isAdminLead);
   const inboxBrandSel = document.getElementById("filter-brand");
   if (inboxBrandSel) inboxBrandSel.hidden = isBrand || isCustomer;
   state.overviewBrand = "all";
@@ -285,8 +306,9 @@ function enterWorkspace(user) {
     window.location.assign(user?.portal_path || "/customer");
     return;
   }
+  state.user = user;
+  state.roleProfile = profile;
   runWithViewTransition(() => {
-    state.user = user;
     authScreen.hidden = true;
     appShell.hidden = false;
     document.getElementById("user-initials").textContent = getInitials(user.full_name);
@@ -307,7 +329,11 @@ function exitWorkspace() {
   state.overviewBrand = "all";
   state.availableBrands = [];
   state.metrics = null;
+  state.commandSummary = null;
   state.brands = [];
+  state.selectedBrand = null;
+  state.triageFilter = "all";
+  state.timelineFilter = "all";
   state.selectedBrand = null;
   state.roleProfile = ROLE_PROFILES.lead;
   delete document.body.dataset.roleKey;
@@ -446,7 +472,10 @@ function switchView(viewId, animate = true) {
   else apply();
 
   if (viewId === "view-overview" && state.metrics) renderOverview(state.metrics);
-  if (viewId === "view-brands" && state.brands.length === 0) loadBrands();
+  if (viewId === "view-brands") {
+    if (state.brands.length === 0) loadBrands();
+    else renderBrandWatchlist();
+  }
   if (viewId === "view-whatsapp") renderWhatsAppChannelList();
   if (viewId === "view-inbox" && !state.selectedDetail && state.conversations.length > 0) {
     selectConversation(state.selectedId || state.conversations[0].id).catch((err) => showToast(err.message));
@@ -523,12 +552,15 @@ async function refreshHealthAndMetrics() {
     : "";
   const metricsUrl = brandScope ? `/api/metrics?brand=${encodeURIComponent(brandScope)}` : "/api/metrics";
   const convUrl = brandScope ? `/api/conversations?limit=200&brand=${encodeURIComponent(brandScope)}` : "/api/conversations?limit=200";
-  const [health, metrics, convRes] = await Promise.all([
+  const isStaff = ["agent", "lead", "executive"].includes(state.roleProfile?.key);
+  const [health, metrics, convRes, cmdRes] = await Promise.all([
     apiFetch("/api/health"),
     apiFetch(metricsUrl),
     apiFetch(convUrl).catch(() => null),
+    isStaff ? apiFetch(brandScope ? `/api/ops/command-summary?brand=${encodeURIComponent(brandScope)}` : "/api/ops/command-summary").catch(() => null) : Promise.resolve(null),
   ]);
   state.metrics = metrics;
+  if (cmdRes) state.commandSummary = cmdRes;
   syncBrandDropdownOptions(metrics.by_brand);
   if ((metrics?.total_conversations || 0) === 0 && !brandScope) {
     state.availableBrands = [];
@@ -642,9 +674,24 @@ async function refreshHealthAndMetrics() {
     pill.textContent = `${state.user.entity_brand || "D2C"} · Brand Scope`;
   }
   renderOverview(metrics);
+  if (state.activeView === "view-brands" && state.brands.length) renderBrandWatchlist();
 }
 
 async function openInboxFiltered({ status = "all", reason = "all", lang = "all", brand = "all", needsHuman = false, search = "", selectId = null } = {}) {
+  if (state.roleProfile?.key === "brand") {
+    if (selectId) {
+      switchView("view-whatsapp");
+      await selectConversation(selectId).catch((err) => showToast(err.message));
+      return;
+    }
+    switchView("view-brands");
+    if (status && status !== "all") {
+      const watchSel = document.getElementById("brand-watch-status");
+      if (watchSel && [...watchSel.options].some((o) => o.value === status)) watchSel.value = status;
+    }
+    renderBrandWatchlist();
+    return;
+  }
   const fSearch = document.getElementById("filter-search");
   const fStatus = document.getElementById("filter-status");
   const fReason = document.getElementById("filter-reason");
@@ -722,6 +769,106 @@ document.getElementById("ov-btn-copy-shift")?.addEventListener("click", async ()
   ].join("\n");
   const ok = await copyTextToClipboard(summary);
   showToast(ok ? "Copied shift handover summary to clipboard" : "Could not access clipboard");
+});
+
+document.getElementById("ov-btn-voice-sweep")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Calling…";
+  try {
+    const brandArg = state.overviewBrand && state.overviewBrand !== "all" ? state.overviewBrand : null;
+    const res = await apiFetch("/api/conversations/voice-sweep", {
+      method: "POST",
+      body: JSON.stringify({ brand: brandArg, limit: 15 }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    showToast(
+      res.triggered_count > 0
+        ? `Triggered ${res.triggered_count} automated IVR voice call${res.triggered_count === 1 ? "" : "s"}`
+        : "No unanswered voice-eligible orders right now"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+});
+
+document.getElementById("btn-exec-goto-eval")?.addEventListener("click", () => switchView("view-eval"));
+
+document.getElementById("btn-exec-save-rto")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const sel = document.getElementById("exec-rto-cost-select");
+  const cost = Number(sel?.value || 175);
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/ops/policy", {
+      method: "POST",
+      body: JSON.stringify({ assumed_rto_cost_inr: cost }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await refreshHealthAndMetrics();
+    showToast(`Applied national RTO benchmark ₹${cost} / order`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("btn-exec-export-brief")?.addEventListener("click", () => {
+  const m = state.metrics;
+  if (!m) {
+    showToast("Load sample deliveries first to generate Executive Brief");
+    return;
+  }
+  const cmd = state.commandSummary || {};
+  const scope = state.overviewBrand && state.overviewBrand !== "all" ? state.overviewBrand : "All Partner Brands";
+  const topBrands = Object.entries(m.by_brand || {})
+    .sort((a, b) => (b[1].rescued || 0) - (a[1].rescued || 0))
+    .slice(0, 8)
+    .map(([b, v]) => `- **${b}**: ${v.rescued}/${v.total} rescued (${v.rto || 0} RTO, ${v.escalated || 0} desk)`)
+    .join("\n");
+  const teamLines = (cmd.team_workload || [])
+    .map((t) => `- **${t.name}** (${t.role}): ${t.rescued} rescued · ${t.active} active · ${t.escalated} desk`)
+    .join("\n");
+  const md = [
+    `# Dellivery National COD Recovery Executive Brief`,
+    `- **Generated by:** ${state.user?.full_name || "Ritu Malhotra"} (${state.user?.role || "Head of Last-Mile Ops"})`,
+    `- **Scope:** ${scope}`,
+    `- **RTO Cost Benchmark:** ₹${m.assumed_rto_cost_inr || 175} / order`,
+    ``,
+    `## Shift Recovery Summary`,
+    `- **Contacted:** ${m.contacted}`,
+    `- **Rescued:** ${m.rescued_count} (${m.rescued_pct}%)`,
+    `- **Net Freight Saved:** ₹${Math.round(m.net_savings_inr || 0)} (Spend ₹${Math.round(m.total_cost_inr || 0)})`,
+    `- **Median Turnaround:** ${formatDuration(m.median_time_to_resolve_sec || 0)}`,
+    ``,
+    `## SLA & Infrastructure Posture`,
+    `- Unclaimed active orders: ${cmd.sla?.unclaimed_open ?? 0}`,
+    `- Voice IVR eligible: ${cmd.sla?.voice_eligible_open ?? 0}`,
+    `- Outbox ledger: ${cmd.outbox_stats?.succeeded ?? 0} ok / ${cmd.outbox_stats?.failed ?? 0} failed`,
+    ``,
+    `## Partner Brand Performance`,
+    topBrands || "- No brand orders loaded",
+    ``,
+    `## Ownership & Automation Attribution`,
+    teamLines || "- No assignments recorded",
+    ``,
+  ].join("\n");
+  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `dellivery-executive-brief-${new Date().toISOString().slice(0, 10)}.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast("Downloaded Executive Brief (.md)");
 });
 
 function renderOverview(m) {
@@ -854,6 +1001,72 @@ function renderOverview(m) {
 
   renderMetricTable("table-by-lang", m.by_language, humanLang, "lang");
   renderMetricTable("table-by-reason", m.by_reason, humanIssue, "reason");
+  renderExecutiveAndTeamCommand(m);
+}
+
+function renderExecutiveAndTeamCommand(m) {
+  const cmd = state.commandSummary;
+  const unclaimedEl = document.getElementById("exec-unclaimed-val");
+  const voiceEl = document.getElementById("exec-voice-ready-val");
+  const outboxEl = document.getElementById("exec-outbox-val");
+  const rpmEl = document.getElementById("exec-rpm-val");
+  const rtoSel = document.getElementById("exec-rto-cost-select");
+  if (cmd) {
+    if (unclaimedEl) unclaimedEl.textContent = String(cmd.sla?.unclaimed_open ?? 0);
+    if (voiceEl) voiceEl.textContent = String(cmd.sla?.voice_eligible_open ?? 0);
+    if (outboxEl) {
+      const ob = cmd.outbox_stats || {};
+      outboxEl.textContent = `${ob.succeeded ?? 0} ok${ob.failed ? ` · ${ob.failed} fail` : ""}`;
+    }
+    if (rpmEl) {
+      const rl = cmd.rate_limit || {};
+      rpmEl.textContent = `${rl.used ?? 0} / ${rl.limit ?? 29}`;
+    }
+    if (rtoSel && cmd.assumed_rto_cost_inr) {
+      const val = String(Math.round(cmd.assumed_rto_cost_inr));
+      if (![...rtoSel.options].some((o) => o.value === val)) {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = `₹${val} / RTO`;
+        rtoSel.appendChild(opt);
+      }
+      rtoSel.value = val;
+    }
+  }
+
+  const wlMount = document.getElementById("team-workload-mount");
+  if (!wlMount) return;
+  const team = cmd?.team_workload || [];
+  if (!team.length) {
+    wlMount.innerHTML = `<p class="muted-xs">Load deliveries or assign orders in Inbox to view team &amp; automation attribution.</p>`;
+    return;
+  }
+  wlMount.innerHTML = `
+    <div class="team-wl-list">
+      ${team
+        .map((row) => {
+          const avCls = row.key === "__ai_autopilot__" ? "avatar-green" : row.key === "__unassigned_desk__" ? "avatar-amber" : avatarColorClass(row.name);
+          const initials = row.key === "__ai_autopilot__" ? "AI" : row.key === "__unassigned_desk__" ? "DQ" : getInitials(row.name);
+          return `
+            <div class="team-wl-row">
+              <div class="team-wl-left">
+                <span class="avatar-circle avatar-sm ${avCls}" aria-hidden="true">${esc(initials)}</span>
+                <div class="team-wl-meta">
+                  <strong>${esc(row.name)}</strong>
+                  <span class="muted-xs">${esc(row.role)}</span>
+                </div>
+              </div>
+              <div class="team-wl-nums mono-num">
+                <span class="text-green"><strong>${row.rescued}</strong> rescued</span>
+                <span>${row.active} active</span>
+                ${row.escalated ? `<span class="badge badge-escalated">${row.escalated} desk</span>` : ""}
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
 }
 
 // ---------- QUEUE LIST & CONVERSATION INBOX ----------
@@ -905,6 +1118,7 @@ async function loadQueue({ fromFilter = false } = {}) {
   renderQueueList();
   renderWhatsAppChannelList();
   if (state.metrics) renderOverview(state.metrics);
+  if (state.activeView === "view-brands" && state.brands.length) renderBrandWatchlist();
 
   const scopedCust = syncCustomerPortalKpis();
 
@@ -929,22 +1143,39 @@ function showEmptyInboxSelection() {
   document.getElementById("context-panel").hidden = true;
 }
 
+function getFilteredQueueConversations() {
+  const mode = state.triageFilter || "all";
+  const myEmail = (state.user?.email || "").trim().toLowerCase();
+  return (state.conversations || []).filter((c) => {
+    const owner = c.draft?.assigned_specialist;
+    if (mode === "mine") return owner && String(owner.email || "").toLowerCase() === myEmail;
+    if (mode === "unclaimed") return !owner?.name;
+    if (mode === "reminded") return Boolean(c.reminder_sent && c.status === "open");
+    return true;
+  });
+}
+
 function renderQueueList() {
   const listEl = document.getElementById("queue-list");
-  document.getElementById("queue-count").textContent = `${state.conversations.length} deliveries`;
+  const visible = getFilteredQueueConversations();
+  document.getElementById("queue-count").textContent = `${visible.length} deliveries`;
 
-  if (state.conversations.length === 0) {
-    listEl.innerHTML = '<div class="empty-list-msg">No matching deliveries. Clear filters or load sample deliveries.</div>';
+  if (visible.length === 0) {
+    listEl.innerHTML = state.triageFilter !== "all"
+      ? '<div class="empty-list-msg">No matching orders in this triage view. Switch back to All orders above.</div>'
+      : '<div class="empty-list-msg">No matching deliveries. Clear filters or load sample deliveries.</div>';
     return;
   }
 
-  listEl.innerHTML = state.conversations
+  listEl.innerHTML = visible
     .map((c) => {
       const selected = c.id === state.selectedId ? "true" : "false";
       const time = c.last_message ? formatTime(c.last_message.created_at) : formatTime(c.created_at);
       const cname = c.customer_name || "Customer";
       const itemText = c.items && c.items[0] ? `${c.items[0].name} · ` : "";
       const avClass = avatarColorClass(cname + c.brand);
+      const ownerName = c.draft?.assigned_specialist?.name;
+      const ownerTag = ownerName ? ` · Owner: ${ownerName.split(" ")[0]}` : "";
       return `
         <button type="button" class="queue-row" role="option" data-conv-id="${esc(c.id)}" aria-selected="${selected}">
           <span class="avatar-circle ${avClass}" aria-hidden="true">${esc(getInitials(cname))}</span>
@@ -955,7 +1186,7 @@ function renderQueueList() {
             </span>
             <span class="queue-order-line">${esc(itemText)}${esc(c.brand)} · ₹${Math.round(c.cod_amount || 0)} COD</span>
             <span class="queue-row-foot">
-              <span class="queue-issue-text">${esc(humanIssue(c.reason_code))} · ${esc(humanLang(c.language))}</span>
+              <span class="queue-issue-text">${esc(humanIssue(c.reason_code))} · ${esc(humanLang(c.language))}${esc(ownerTag)}</span>
               ${statusBadge(c)}
             </span>
           </span>
@@ -1069,9 +1300,24 @@ function renderInboxDetail(detail) {
   document.getElementById("det-meta").textContent = `${c.brand} · ${c.city || ""} ${c.pincode || ""} · Waybill ${c.awb} · ${c.customer_phone_masked || ""}`;
 
   const badges = [statusBadge(c), `<span class="badge badge-neutral">${esc(humanLang(c.language))}</span>`];
+  const assigned = c.draft?.assigned_specialist;
+  if (assigned?.name) badges.push(`<span class="badge badge-neutral">Owner: ${esc(assigned.name)}</span>`);
   if (c.human_takeover) badges.push('<span class="badge badge-escalated">Human handling</span>');
   if (c.opted_out) badges.push('<span class="badge badge-rto">Unsubscribed (STOP)</span>');
   document.getElementById("det-badges").innerHTML = badges.join(" ");
+
+  const myEmail = (state.user?.email || "").trim().toLowerCase();
+  const isMine = Boolean(assigned?.email && assigned.email.toLowerCase() === myEmail);
+  const claimBtn = document.getElementById("btn-claim-conv");
+  if (claimBtn) {
+    claimBtn.textContent = isMine ? "Release Claim" : assigned?.name ? "Reclaim for Me" : "Claim for Shift";
+  }
+  const assignSel = document.getElementById("assign-specialist-select");
+  if (assignSel) {
+    const curEmail = (assigned?.email || "").toLowerCase();
+    assignSel.value = [...assignSel.options].some((o) => o.value.toLowerCase() === curEmail) ? curEmail : "";
+  }
+  renderOpsMacros(c);
 
   document.getElementById("btn-takeover").hidden = Boolean(c.human_takeover || c.opted_out);
   document.getElementById("btn-release").hidden = Boolean(!c.human_takeover || c.opted_out);
@@ -1210,7 +1456,73 @@ function renderInboxDetail(detail) {
     if (voiceAudioEl) voiceAudioEl.removeAttribute("src");
   }
 
-  document.getElementById("det-timeline").innerHTML = (timeline || [])
+  renderInboxTimelineList(timeline || []);
+}
+
+function renderOpsMacros(conv) {
+  const bar = document.getElementById("ops-macros-bar");
+  if (!bar) return;
+  if (!conv || state.composeMode === "customer") {
+    bar.hidden = true;
+    return;
+  }
+  const isStaff = ["agent", "lead", "executive"].includes(state.roleProfile?.key);
+  bar.hidden = !isStaff;
+  if (!isStaff) return;
+
+  const lang = conv.language || "en";
+  const macrosByLang = {
+    hinglish: [
+      { label: "Ask Landmark", text: `Namaste! AWB ${conv.awb} ke liye flat no., nazdeeki landmark aur 6-digit pincode share kar dein.` },
+      { label: "Offer AM Slot", text: `Kya hum aapka order kal subah (9 AM - 1 PM) mein re-deliver karein? Confirm kar dein.` },
+      { label: "UPI Option", text: `Aap chahein toh door par cash ki jagah online UPI link se abhi pay kar sakte hain.` },
+      { label: "Polite Close", text: `Dhanyavaad! Humne aapki request update kar di hai — delivery team jald reach karegi.` },
+    ],
+    hi: [
+      { label: "लैंडमार्क पूछें", text: `नमस्ते! ऑर्डर ${conv.awb} के लिए कृपया नजदीकी लैंडमार्क और 6 अंकों का पिनकोड साझा करें।` },
+      { label: "सुबह का स्लॉट", text: `क्या हम आपका ऑर्डर अगले कार्यदिवस सुबह 9 बजे से 1 बजे के बीच डिलीवर कर दें?` },
+      { label: "ऑनलाइन UPI", text: `आप चाहें तो कैश की जगह अभी ऑनलाइन UPI लिंक से भुगतान कर सकते हैं।` },
+      { label: "धन्यवाद क्लोज़", text: `धन्यवाद! आपका अपडेट सेव कर लिया गया है। डिलीवरी टीम समय पर संपर्क करेगी।` },
+    ],
+    ta: [
+      { label: "அடையாளம் கேட்க", text: `வணக்கம்! ஆர்டர் ${conv.awb}-க்கு சரியான தெரு பெயர், அருகிலுள்ள அடையாளம் மற்றும் பின்கோடு பகிரவும்.` },
+      { label: "காலை நேரம்", text: `அடுத்த வேலை நாள் காலை (9 AM – 1 PM) டெலிவரி செய்யலாமா? உறுதிப்படுத்தவும்.` },
+      { label: "UPI இணைப்பு", text: `பணத்திற்கு பதிலாக ஆன்லைன் UPI இணைப்பு மூலம் இப்போது செலுத்தலாமா?` },
+      { label: "நன்றி முடிவு", text: `நன்றி! உங்கள் விவரம் புதுப்பிக்கப்பட்டது.` },
+    ],
+    en: [
+      { label: "Ask Landmark", text: `Hi! Could you share a nearby landmark and confirm your 6-digit pincode for AWB ${conv.awb}?` },
+      { label: "Offer AM Slot", text: `Would you like us to schedule your ${conv.brand} delivery for the next working morning (9 AM – 1 PM)?` },
+      { label: "Share UPI Link", text: `If cash isn't handy, I can enable an instant online UPI payment link for ₹${Math.round(conv.cod_amount || 0)}.` },
+      { label: "Polite Close", text: `Thank you for confirming! Your delivery preference is saved and synced with our courier hub.` },
+    ],
+  };
+
+  const macros = macrosByLang[lang] || macrosByLang.en;
+  bar.innerHTML = macros
+    .map((m) => `<button type="button" class="ops-macro-chip" data-macro="${esc(m.text)}">${esc(m.label)}</button>`)
+    .join("");
+  bar.querySelectorAll(".ops-macro-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const inp = document.getElementById("inbox-composer-input");
+      if (!inp) return;
+      inp.value = btn.dataset.macro || "";
+      inp.style.blockSize = inp.value.length > 90 ? "72px" : "";
+      inp.focus();
+    });
+  });
+}
+
+function renderInboxTimelineList(timeline) {
+  const ul = document.getElementById("det-timeline");
+  if (!ul) return;
+  const srcFilter = state.timelineFilter || "all";
+  const rows = (timeline || []).filter((ev) => srcFilter === "all" || (ev.source || "agent").toLowerCase() === srcFilter);
+  if (!rows.length) {
+    ul.innerHTML = `<li class="muted-xs">No timeline events recorded${srcFilter !== "all" ? ` for ${esc(srcFilter.toUpperCase())}` : ""}.</li>`;
+    return;
+  }
+  ul.innerHTML = rows
     .map((ev) => {
       const src = (ev.source || "agent").toLowerCase();
       return `
@@ -1351,7 +1663,70 @@ document.getElementById("btn-clear-filters")?.addEventListener("click", () => {
   });
   const chk = document.getElementById("filter-needs-human");
   if (chk) chk.checked = false;
+  state.triageFilter = "all";
+  document.querySelectorAll(".triage-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.triage === "all"));
   loadQueue({ fromFilter: true }).catch((err) => showToast(err.message));
+});
+
+document.querySelectorAll("#queue-triage-chips .triage-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    state.triageFilter = chip.dataset.triage || "all";
+    document.querySelectorAll("#queue-triage-chips .triage-chip").forEach((b) => b.classList.toggle("is-active", b === chip));
+    renderQueueList();
+  });
+});
+
+document.getElementById("btn-claim-conv")?.addEventListener("click", async (e) => {
+  if (!state.selectedId) return;
+  const btn = e.currentTarget;
+  const assignedEmail = (state.selectedDetail?.conversation?.draft?.assigned_specialist?.email || "").toLowerCase();
+  const myEmail = (state.user?.email || "").toLowerCase();
+  const isMine = Boolean(assignedEmail && myEmail && assignedEmail === myEmail);
+  btn.disabled = true;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/claim`, {
+      method: "POST",
+      body: JSON.stringify(isMine ? { release: true } : { assignee_email: state.user?.email }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue(), selectConversation(state.selectedId)]);
+    showToast(isMine ? "Released shift claim" : "Order claimed to My Claimed queue");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("assign-specialist-select")?.addEventListener("change", async (e) => {
+  if (!state.selectedId) return;
+  const val = e.target.value;
+  if (!val) return;
+  const payload =
+    val === "__release__"
+      ? { release: true }
+      : val === "me"
+        ? { assignee_email: state.user?.email, assignee_name: state.user?.full_name }
+        : { assignee_email: val };
+  try {
+    const res = await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/claim`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue(), selectConversation(state.selectedId)]);
+    showToast(res.assigned_specialist?.name ? `Assigned to ${res.assigned_specialist.name}` : "Order owner cleared");
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.querySelectorAll("#timeline-filter-bar .tl-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    state.timelineFilter = chip.dataset.tlSource || "all";
+    document.querySelectorAll("#timeline-filter-bar .tl-chip").forEach((b) => b.classList.toggle("is-active", b === chip));
+    renderInboxTimelineList(state.selectedDetail?.timeline || []);
+  });
 });
 
 document.getElementById("btn-seed-pilot").addEventListener("click", seedPilotDeliveries);
@@ -1402,6 +1777,8 @@ document.querySelectorAll("[data-compose-mode]").forEach((btn) => {
     document.querySelectorAll("[data-compose-mode]").forEach((b) => b.classList.toggle("is-active", b === btn));
     const isCustomer = state.composeMode === "customer";
     quickWrap.hidden = !isCustomer;
+    const macroBar = document.getElementById("ops-macros-bar");
+    if (macroBar) macroBar.hidden = isCustomer || !state.selectedDetail;
     if (btnTogglePresets) {
       btnTogglePresets.hidden = !isCustomer;
       btnTogglePresets.textContent = isCustomer ? "Hide Sample Replies ▴" : "Sample Replies ▾";
@@ -1814,6 +2191,8 @@ document.getElementById("btn-ai-suggest")?.addEventListener("click", async (e) =
     if (btnTogglePresets) btnTogglePresets.hidden = true;
     composerInput.value = res.suggestion || "";
     composerInput.style.blockSize = (res.suggestion || "").length > 90 ? "76px" : "";
+    const macroBar = document.getElementById("ops-macros-bar");
+    if (macroBar) macroBar.hidden = false;
     composerInput.focus();
     showToast(res.source === "gemini" ? `Drafted reply with Gemini (${res.model})` : "Loaded localized reply template");
   } catch (err) {
@@ -1986,7 +2365,111 @@ async function loadBrands() {
   }
   renderBrandList();
   renderBrandEditor();
+  renderBrandWatchlist();
 }
+
+function getSelectedBrandShipments() {
+  const brand = state.user?.role_key === "brand" ? (state.user.entity_brand || state.selectedBrand) : state.selectedBrand;
+  const pool = state.overviewConversations?.length ? state.overviewConversations : state.conversations;
+  const scoped = (pool || []).filter((c) => !brand || String(c.brand || "").toLowerCase() === String(brand).toLowerCase());
+  const st = document.getElementById("brand-watch-status")?.value || "all";
+  const filtered = st === "all" ? scoped : scoped.filter((c) => c.status === st);
+  return { brand: brand || "D2C", allScoped: scoped, filtered };
+}
+
+function renderBrandWatchlist() {
+  const card = document.getElementById("brand-watchlist-card");
+  if (!card || card.hidden) return;
+  const kpiWrap = document.getElementById("brand-watch-kpis");
+  const listWrap = document.getElementById("brand-watch-list");
+  const titleEl = document.getElementById("brand-watchlist-title");
+  if (!kpiWrap || !listWrap) return;
+
+  const { brand, allScoped, filtered } = getSelectedBrandShipments();
+  if (titleEl) {
+    titleEl.textContent = state.roleProfile?.key === "brand" ? `${brand} · Masked Shipment Watchlist` : `${brand} · Brand Shipment Watchlist`;
+  }
+  const rescued = allScoped.filter((c) => c.status === "resolved").length;
+  const active = allScoped.filter((c) => ["open", "awaiting_confirmation", "escalated"].includes(c.status)).length;
+  const pct = allScoped.length ? Math.round((rescued / allScoped.length) * 100) : 0;
+  const saved = rescued * (state.metrics?.assumed_rto_cost_inr || 175);
+
+  kpiWrap.innerHTML = `
+    <div class="brand-watch-kpi"><span>Total Shipments</span><strong class="mono-num">${allScoped.length}</strong></div>
+    <div class="brand-watch-kpi"><span>Rescue Rate</span><strong class="mono-num text-green">${pct}% (${rescued})</strong></div>
+    <div class="brand-watch-kpi"><span>Needs Action</span><strong class="mono-num">${active}</strong></div>
+    <div class="brand-watch-kpi"><span>Freight Saved</span><strong class="mono-num text-green">₹${Math.round(saved).toLocaleString("en-IN")}</strong></div>
+  `;
+
+  if (!filtered.length) {
+    listWrap.innerHTML = `<p class="muted-xs">No matching shipments for ${esc(brand)} right now.</p>`;
+    return;
+  }
+
+  listWrap.innerHTML = filtered
+    .slice(0, 20)
+    .map((c) => `
+      <div class="brand-watch-row">
+        <div class="brand-watch-row-main">
+          <div class="brand-watch-row-top">
+            <strong class="mono-num">${esc(c.awb)}</strong>
+            <span class="muted-xs">${esc(c.customer_name || "Shopper")} · ${esc(humanLang(c.language))}</span>
+            ${statusBadge(c)}
+          </div>
+          <span class="muted-xs">${esc(humanIssue(c.reason_code))} · ${esc(c.address_line1 || c.city || "Masked address")} · ₹${Math.round(c.cod_amount || 0)}</span>
+        </div>
+        <div class="brand-watch-row-right">
+          <button type="button" class="btn btn-xs btn-outline brand-preview-btn" data-watch-id="${esc(c.id)}">
+            ${state.roleProfile?.key === "brand" ? "Preview Chat →" : "Inspect Order →"}
+          </button>
+        </div>
+      </div>
+    `)
+    .join("");
+
+  listWrap.querySelectorAll(".brand-preview-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetId = btn.dataset.watchId;
+      if (!targetId) return;
+      if (state.roleProfile?.key === "brand") {
+        switchView("view-whatsapp");
+        await selectConversation(targetId).catch((err) => showToast(err.message));
+      } else {
+        await openInboxFiltered({ selectId: targetId });
+      }
+    });
+  });
+}
+
+document.getElementById("brand-watch-status")?.addEventListener("change", () => renderBrandWatchlist());
+
+document.getElementById("btn-brand-export-csv")?.addEventListener("click", () => {
+  const { brand, filtered } = getSelectedBrandShipments();
+  if (!filtered.length) {
+    showToast("No brand shipments to export");
+    return;
+  }
+  const csvEsc = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+  const headers = ["AWB", "Brand", "MaskedCustomer", "Status", "Issue", "Language", "MaskedLocation", "AmountINR"];
+  const lines = [
+    headers.join(","),
+    ...filtered.map((r) =>
+      [r.awb, r.brand, r.customer_name || "Masked", r.status, r.reason_code, r.language, r.address_line1 || r.pincode || "Masked", Math.round(r.cod_amount || 0)]
+        .map(csvEsc)
+        .join(",")
+    ),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${brand.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-masked-watchlist-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${filtered.length} masked ${brand} orders`);
+});
 
 function renderBrandList() {
   const el = document.getElementById("brand-selector-list");
@@ -2011,6 +2494,7 @@ function renderBrandList() {
       state.selectedBrand = btn.dataset.brand;
       renderBrandList();
       renderBrandEditor();
+      renderBrandWatchlist();
     });
   });
 }
@@ -2743,6 +3227,24 @@ document.getElementById("btn-refresh-outbox")?.addEventListener("click", async (
     showToast(`Outbox: ${data.stats?.succeeded ?? 0} synced, ${data.stats?.failed ?? 0} failed`);
   } catch (err) {
     showToast(err.message);
+  }
+});
+
+document.getElementById("btn-retry-outbox")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const res = await apiFetch("/api/tms/outbox/retry", { method: "POST" });
+    await Promise.all([loadTmsDiagnostics(), refreshHealthAndMetrics()]);
+    showToast(
+      res.retried > 0
+        ? `Retried ${res.retried} failed write-backs: ${res.succeeded} succeeded`
+        : "No failed remote TMS outbox writes to retry"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
   }
 });
 
