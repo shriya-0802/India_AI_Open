@@ -26,7 +26,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=21";
+} from "./js/api.js?v=22";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -37,7 +37,7 @@ import {
   renderRecoveryTrajectory,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=20";
+} from "./js/charts.js?v=21";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -743,8 +743,9 @@ function renderOverview(m) {
   if (sumEl) {
     const total = m.total_conversations || 0;
     const activeCount = (m.open_count || 0) + (m.awaiting_confirmation_count || 0);
+    const savedStr = formatSignedInr(Math.round(m.net_savings_inr || 0));
     sumEl.textContent = total
-      ? `${m.rescued_count || 0} of ${total} missed COD deliveries recovered so far — ${activeCount} awaiting customer confirmation and ${m.escalated_count || 0} queued for team follow-up.`
+      ? `${m.rescued_count || 0} of ${total} recovered (${savedStr} net saved) · ${activeCount} waiting on reply · ${m.escalated_count || 0} in desk queue`
       : "No active COD delivery holds right now — load sample orders or connect your TMS key to begin today's shift.";
   }
 
@@ -823,22 +824,16 @@ function renderOverview(m) {
         const rescued = v.rescued || 0;
         const escalated = v.escalated || 0;
         const rto = v.rto || 0;
-        const active = Math.max(0, total - rescued - escalated - rto);
-        const pct = (n) => ((n / total) * 100).toFixed(1);
         const rescueShare = Math.round((rescued / total) * 100);
+        const dotTone = rescueShare >= 40 ? "#0c831f" : rescueShare > 0 ? "#fc8019" : "#9ca3af";
         return `
           <tr class="clickable-metric-row" data-metric-kind="${esc(filterType)}" data-metric-key="${esc(k)}" title="Click to view these orders in Inbox">
             <th scope="row">${esc(labelFn(k))}</th>
-            <td>
-              <div class="table-mix-cell">
-                <div class="stacked-track">
-                  ${rescued ? `<div class="seg-fill seg-green" style="inline-size:${pct(rescued)}%"></div>` : ""}
-                  ${active ? `<div class="seg-fill seg-orange" style="inline-size:${pct(active)}%"></div>` : ""}
-                  ${escalated ? `<div class="seg-fill seg-amber" style="inline-size:${pct(escalated)}%"></div>` : ""}
-                  ${rto ? `<div class="seg-fill seg-red" style="inline-size:${pct(rto)}%"></div>` : ""}
-                </div>
-                <span class="mono-num muted-xs">${rescueShare}%</span>
-              </div>
+            <td class="num-col mono-num">
+              <span class="table-rate-cell">
+                <i class="legend-dot" style="background:${dotTone}" aria-hidden="true"></i>
+                <strong class="${rescueShare >= 40 ? "text-green" : ""}">${rescueShare}%</strong>
+              </span>
             </td>
             <td class="num-col mono-num"><strong>${rescued}</strong>/${v.total}</td>
             <td class="num-col mono-num">${escalated}</td>
@@ -978,6 +973,8 @@ function renderWhatsAppChannelList() {
   const listEl = document.getElementById("wa-thread-list");
   if (!listEl) return;
   const rows = getPortalScopedConversations();
+  const countBadge = document.getElementById("wa-thread-count");
+  if (countBadge) countBadge.textContent = String(rows.length);
   if (rows.length === 0) {
     listEl.innerHTML = '<div class="empty-list-msg">No delivery holds found right now.</div>';
     return;
@@ -988,18 +985,14 @@ function renderWhatsAppChannelList() {
       const cname = c.customer_name || "Customer";
       const avClass = avatarColorClass(cname + c.brand);
       return `
-        <button type="button" class="queue-row" data-conv-id="${esc(c.id)}" aria-selected="${selected}">
-          <span class="avatar-circle ${avClass}" aria-hidden="true">${esc(getInitials(cname))}</span>
+        <button type="button" class="queue-row wa-strip-card" role="option" data-conv-id="${esc(c.id)}" aria-selected="${selected}">
+          <span class="avatar-circle avatar-sm ${avClass}" aria-hidden="true">${esc(getInitials(cname))}</span>
           <span class="queue-row-body">
             <span class="queue-row-top">
               <span class="queue-customer">${esc(cname)}</span>
-              <span class="muted-xs">${esc(humanLang(c.language))}</span>
-            </span>
-            <span class="queue-order-line">${esc(c.brand)} · <span class="mono-num">${esc(c.awb)}</span></span>
-            <span class="queue-row-foot">
-              <span class="queue-issue-text">${esc(humanIssue(c.reason_code))}</span>
               ${statusBadge(c)}
             </span>
+            <span class="queue-order-line">${esc(c.brand)} · ${esc(humanLang(c.language))}</span>
           </span>
         </button>
       `;
@@ -1008,6 +1001,10 @@ function renderWhatsAppChannelList() {
   listEl.querySelectorAll(".queue-row").forEach((btn) => {
     btn.addEventListener("click", () => selectConversation(btn.dataset.convId).catch((err) => showToast(err.message)));
   });
+  const activeCard = listEl.querySelector('.queue-row[aria-selected="true"]');
+  if (activeCard && state.activeView === "view-whatsapp") {
+    activeCard.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 }
 
 async function selectConversation(convId, syncTms = false) {

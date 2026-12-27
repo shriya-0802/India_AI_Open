@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=24">
+  <link rel="stylesheet" href="/static/styles.css?v=26">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -702,7 +702,7 @@
                 </select>
               </div>
               <h2 id="ov-greeting">Good afternoon, Fatima</h2>
-              <p id="ov-shift-summary" class="shift-summary-copy">Loading today’s COD recovery queue and regional hub performance…</p>
+              <p id="ov-shift-summary" class="shift-summary-copy">Loading active COD holds and hub totals…</p>
               <div class="shift-quick-actions">
                 <button type="button" id="ov-btn-open-queue" class="btn btn-brand btn-sm">Open Needs-Reply Queue</button>
                 <button type="button" id="ov-btn-escalated-queue" class="btn btn-outline btn-sm">Team Follow-ups</button>
@@ -712,17 +712,17 @@
             </div>
             <div class="shift-target-panel" aria-label="Rescue rate today">
               <div class="ring-inline">
-                <svg class="ring-svg" viewBox="0 0 96 96" width="68" height="68" aria-hidden="true">
-                  <circle cx="48" cy="48" r="40" fill="none" stroke="#e9eaee" stroke-width="8"/>
-                  <circle id="overview-ring-arc" cx="48" cy="48" r="40" fill="none" stroke="#fc8019" stroke-width="8" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33" transform="rotate(-90 48 48)"/>
+                <svg class="ring-svg" viewBox="0 0 96 96" width="58" height="58" aria-hidden="true">
+                  <circle cx="48" cy="48" r="40" fill="none" stroke="#eaecf0" stroke-width="7"/>
+                  <circle id="overview-ring-arc" cx="48" cy="48" r="40" fill="none" stroke="#0c831f" stroke-width="7" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33" transform="rotate(-90 48 48)"/>
                 </svg>
                 <div class="ring-center">
                   <strong id="overview-ring-pct" class="mono-num">0%</strong>
                 </div>
               </div>
               <div class="shift-target-copy">
-                <strong class="ring-caption-title">Recovered Today</strong>
-                <p id="ov-ring-sub" class="muted-xs">0 rescued · 0 waiting reply · 0 desk</p>
+                <strong class="ring-caption-title">Shift Recovery</strong>
+                <p id="ov-ring-sub" class="muted-xs">0 rescued · 0 active · 0 desk</p>
               </div>
             </div>
           </div>
@@ -731,7 +731,7 @@
             <article class="kpi-tile">
               <div class="kpi-head-row">
                 <span class="kpi-name">Orders Contacted</span>
-                <span class="kpi-pill-tag mono-num" id="kpi-open-pill">0 open</span>
+                <span class="kpi-meta-inline mono-num" id="kpi-open-pill">0 open</span>
               </div>
               <strong class="kpi-num mono-num" id="kpi-contacted">0</strong>
               <span class="kpi-foot" id="kpi-open-sub">0 waiting reply · 0 confirming</span>
@@ -740,17 +740,16 @@
             <article class="kpi-tile">
               <div class="kpi-head-row">
                 <span class="kpi-name">Deliveries Rescued</span>
-                <span class="kpi-pill-tag is-green mono-num" id="kpi-rescued-pill">Target 60%</span>
+                <span class="kpi-meta-inline is-green mono-num" id="kpi-rescued-pill">0 recovered</span>
               </div>
               <strong class="kpi-num mono-num" id="kpi-rescued">0%</strong>
-              <div class="kpi-mini-bar" aria-hidden="true"><div id="kpi-rescued-bar" class="kpi-mini-bar-fill"></div></div>
               <span class="kpi-foot" id="kpi-rescued-sub">0 rescued via chat or IVR</span>
             </article>
 
             <article class="kpi-tile">
               <div class="kpi-head-row">
                 <span class="kpi-name">Median Turnaround</span>
-                <span class="kpi-pill-tag mono-num" id="kpi-sla-pill">First to closed</span>
+                <span class="kpi-meta-inline mono-num" id="kpi-sla-pill">Within 5m SLA</span>
               </div>
               <strong class="kpi-num mono-num" id="kpi-ttr">0s</strong>
               <span class="kpi-foot" id="kpi-resolved-sub">0% closed · Avg 0s</span>
@@ -759,7 +758,7 @@
             <article class="kpi-tile">
               <div class="kpi-head-row">
                 <span class="kpi-name">Net Freight Saved</span>
-                <span class="kpi-pill-tag is-green mono-num" id="kpi-rto-unit">₹175 / RTO</span>
+                <span class="kpi-meta-inline is-green mono-num" id="kpi-rto-unit">₹175 / RTO</span>
               </div>
               <strong class="kpi-num mono-num" id="kpi-savings">₹0</strong>
               <span class="kpi-foot" id="kpi-cost-sub">₹0.00 cost / rescue vs ₹175 RTO</span>
@@ -770,8 +769,8 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2>Delivery Outcome Breakdown</h2>
-                  <p class="muted-xs">Click any status bar to filter those threads in Orders Inbox.</p>
+                  <h2>Delivery Outcome Split</h2>
+                  <p class="muted-xs">Select a status row to open matching threads in Orders Inbox.</p>
                 </div>
               </div>
               <div class="dist-bars" id="dist-bars"></div>
@@ -780,8 +779,8 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2>Conversion Funnel &amp; Freight Ledger</h2>
-                  <p class="muted-xs">Stage-by-stage drop-off from COD hold to confirmed delivery.</p>
+                  <h2>Conversion Waterfall &amp; Freight</h2>
+                  <p class="muted-xs">Step-down conversion from 1st COD hold through confirmed dispatch.</p>
                 </div>
               </div>
               <div id="trajectory-mount" class="mt-sm"></div>
@@ -793,7 +792,7 @@
               <div class="card-head">
                 <div>
                   <h2>Needs Desk Attention</h2>
-                  <p class="muted-xs">Priority escalations and open threads waiting on your hub team.</p>
+                  <p class="muted-xs">Priority escalations and open holds waiting on your hub team.</p>
                 </div>
                 <button type="button" id="ov-btn-view-all-inbox" class="btn btn-outline btn-xs">View Inbox →</button>
               </div>
@@ -803,8 +802,8 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2>City Hub Activity</h2>
-                  <p class="muted-xs">Live delivery recovery split across regional dispatch hubs.</p>
+                  <h2>Regional Dispatch Hubs</h2>
+                  <p class="muted-xs">Click any city hub to filter its orders in Inbox.</p>
                 </div>
               </div>
               <div id="hub-network-mount" class="mt-sm"></div>
@@ -815,17 +814,17 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2 id="lang-table-caption">Performance by Customer Language</h2>
-                  <p class="muted-xs">Conversion and active threads across English, Hinglish, हिन्दी &amp; தமிழ்.</p>
+                  <h2 id="lang-table-caption">By Customer Language</h2>
+                  <p class="muted-xs">Rescue rate and escalations across EN, Hinglish, हिन्दी &amp; தமிழ்.</p>
                 </div>
               </div>
               <div tabindex="0" role="region" aria-labelledby="lang-table-caption" class="table-wrapper mt-sm">
-                <table class="data-table responsive-metric-table" style="--label-1:'Language';--label-2:'Mix';--label-3:'Rescued';--label-4:'Desk';--label-5:'RTO'">
+                <table class="data-table responsive-metric-table" style="--label-1:'Language';--label-2:'Rate';--label-3:'Rescued';--label-4:'Desk';--label-5:'RTO'">
                   <caption class="visually-hidden">Performance by customer language</caption>
                   <thead>
                     <tr>
                       <th>Language</th>
-                      <th>Recovery Mix</th>
+                      <th class="num-col">Rate</th>
                       <th class="num-col">Rescued</th>
                       <th class="num-col">Desk</th>
                       <th class="num-col">RTO</th>
@@ -839,17 +838,17 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2 id="reason-table-caption">Breakdown by Delivery Issue</h2>
-                  <p class="muted-xs">Resolution split across all 5 COD exception reasons.</p>
+                  <h2 id="reason-table-caption">By Failure Reason</h2>
+                  <p class="muted-xs">Resolution ledger across all 5 COD exception types.</p>
                 </div>
               </div>
               <div tabindex="0" role="region" aria-labelledby="reason-table-caption" class="table-wrapper mt-sm">
-                <table class="data-table responsive-metric-table" style="--label-1:'Issue';--label-2:'Mix';--label-3:'Rescued';--label-4:'Desk';--label-5:'RTO'">
+                <table class="data-table responsive-metric-table" style="--label-1:'Issue';--label-2:'Rate';--label-3:'Rescued';--label-4:'Desk';--label-5:'RTO'">
                   <caption class="visually-hidden">Breakdown by delivery issue</caption>
                   <thead>
                     <tr>
                       <th>Delivery Issue</th>
-                      <th>Recovery Mix</th>
+                      <th class="num-col">Rate</th>
                       <th class="num-col">Rescued</th>
                       <th class="num-col">Desk</th>
                       <th class="num-col">RTO</th>
@@ -864,8 +863,8 @@
           <section class="card mt-md">
             <div class="card-head">
               <div>
-                <h2>Partner Brand Recovery</h2>
-                <p class="muted-xs">Rescue rate and reverse freight avoided per D2C brand — click any brand to inspect orders.</p>
+                <h2>Partner Brand Directory</h2>
+                <p class="muted-xs">D2C freight savings and rescue rate — click any brand to inspect its orders.</p>
               </div>
             </div>
             <div id="brand-perf-grid" class="brand-perf-grid mt-sm"></div>
@@ -888,13 +887,17 @@
           </div>
 
           <div class="wa-portal-layout">
-            <aside class="wa-list-pane card-pane">
-              <div class="wa-list-top">
-                <h2 id="wa-list-heading">Shopper Threads</h2>
-                <p id="wa-list-sub" class="muted-xs">Switch orders or launch a new customer test thread</p>
-              </div>
-              <form id="wa-quickstart-form" class="wa-launch-form">
-                <div class="wa-launch-selects">
+            <section class="wa-list-pane card-pane" aria-label="Shopper threads and test launcher">
+              <div class="wa-ribbon-head">
+                <div class="wa-list-top">
+                  <div class="wa-title-cluster">
+                    <h2 id="wa-list-heading">Shopper Threads</h2>
+                    <span id="wa-thread-count" class="wa-count-chip mono-num">0</span>
+                  </div>
+                  <p id="wa-list-sub" class="muted-xs">Pick any parcel or start a fresh test thread</p>
+                </div>
+                <form id="wa-quickstart-form" class="wa-launch-form">
+                  <label for="qs-reason" class="visually-hidden">Failure reason</label>
                   <select id="qs-reason" class="branded-select" aria-label="Failure reason">
                     <option value="CUSTOMER_NOT_REACHABLE">Unreachable</option>
                     <option value="ADDRESS_ISSUE">Address issue</option>
@@ -902,45 +905,40 @@
                     <option value="CUSTOMER_REFUSED">Declined parcel</option>
                     <option value="FUTURE_DELIVERY_REQUESTED">Later date</option>
                   </select>
+                  <label for="qs-lang" class="visually-hidden">Language</label>
                   <select id="qs-lang" class="branded-select" aria-label="Language">
                     <option value="en">English</option>
                     <option value="hinglish">Hinglish</option>
                     <option value="hi">हिन्दी</option>
                     <option value="ta">தமிழ்</option>
                   </select>
-                </div>
-                <button type="submit" class="btn btn-sm btn-brand btn-block">+ Start Shopper Test Chat</button>
-              </form>
-              <div id="wa-thread-list" class="wa-thread-list scroller"></div>
-            </aside>
+                  <button type="submit" class="btn btn-sm btn-brand">+ Start Shopper Test Chat</button>
+                </form>
+              </div>
+              <div id="wa-thread-list" class="wa-thread-list scroller" role="listbox" aria-label="Select shopper order"></div>
+            </section>
 
             <div class="portal-main-grid">
               <section class="portal-order-card" aria-label="Customer friendly parcel summary">
-                <div class="portal-illus-band">
-                  <img
-                    src="/static/images/delivery-journey.jpg"
-                    alt="Delivery van and parcel care graphic"
-                    class="portal-illus-img"
-                    width="340"
-                    height="190"
-                    loading="lazy"
-                  >
-                </div>
                 <div class="portal-order-body">
                   <div class="portal-order-top">
-                    <div>
-                      <span class="banner-eyebrow" id="portal-brand-tag">D2C PARTNER PARCEL</span>
+                    <div class="portal-order-heading">
+                      <span class="portal-brand-kicker" id="portal-brand-tag">D2C PARTNER PARCEL</span>
                       <h2 id="portal-order-title">Select a delivery thread</h2>
+                      <p id="portal-order-sub" class="muted-xs">Pick a parcel above to test quick replies, UPI pay links, or automated voice calls.</p>
                     </div>
-                    <div id="portal-status-badge"></div>
+                    <div id="portal-status-badge" class="portal-badge-slot"></div>
                   </div>
-                  <p id="portal-order-sub" class="muted-xs">View step-by-step progress and tap quick shopper replies below.</p>
 
-                  <div id="wa-stage-mount" class="mt-sm"></div>
+                  <div class="portal-stage-band">
+                    <div id="wa-stage-mount"></div>
+                  </div>
 
-                  <div class="portal-quick-care mt-md">
-                    <h3>Shopper Quick Reply Actions</h3>
-                    <p class="help-xs">Simulate a customer tapping one of these replies on WhatsApp:</p>
+                  <div class="portal-quick-care">
+                    <div class="portal-sub-head">
+                      <h3>Shopper Quick Replies</h3>
+                      <span class="help-xs">One-tap WhatsApp replies</span>
+                    </div>
                     <div class="portal-action-grid">
                       <button type="button" class="portal-action-tile wa-chip" data-sample="Deliver tomorrow morning please">
                         <strong>Morning Slot</strong>
@@ -948,15 +946,15 @@
                       </button>
                       <button type="button" class="portal-action-tile wa-chip" data-sample="Parso shaam mein aa jao bhaiya">
                         <strong>Evening (Hinglish)</strong>
-                        <span>Day+2 5 PM – 9 PM</span>
+                        <span>Day+2 · 5 PM – 9 PM</span>
                       </button>
                       <button type="button" class="portal-action-tile wa-chip" data-sample="Can I pay via UPI link?">
-                        <strong>Pay via UPI Online</strong>
+                        <strong>Pay via UPI</strong>
                         <span>Skip cash at door</span>
                       </button>
                       <button type="button" class="portal-action-tile wa-chip" data-sample="Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 411021">
                         <strong>Update Landmark</strong>
-                        <span>Verify address live</span>
+                        <span>Check pincode live</span>
                       </button>
                       <button type="button" class="portal-action-tile wa-chip" data-sample="நாளை மறுநாள் காலை">
                         <strong>Tamil Morning</strong>
@@ -964,12 +962,12 @@
                       </button>
                       <button type="button" class="portal-action-tile portal-tile-confirm wa-chip" data-sample="Yes, correct">
                         <strong>Confirm Selection</strong>
-                        <span>Lock delivery update</span>
+                        <span>Save to TMS</span>
                       </button>
                     </div>
                   </div>
 
-                  <div id="portal-voice-panel" class="portal-voice-card mt-md">
+                  <div id="portal-voice-panel" class="portal-voice-card">
                     <div class="detail-block-head">
                       <div class="voice-title-eq">
                         <div class="eq-bars" id="portal-voice-eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
@@ -993,7 +991,7 @@
                   <div class="portal-footer-bar">
                     <button type="button" class="sample-chip sample-chip-stop wa-chip" data-sample="STOP">Test Opt-Out (STOP)</button>
                     <button type="button" id="btn-toggle-wa-state" class="btn btn-xs btn-outline">Inspect Sync State</button>
-                    <a href="/customer" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline">Open Customer-Only Portal ↗</a>
+                    <a href="/customer" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline portal-ext-link">Open Customer-Only Portal ↗</a>
                   </div>
                 </div>
               </section>
@@ -1324,6 +1322,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=30"></script>
+  <script type="module" src="/static/app.js?v=31"></script>
 </body>
 </html>

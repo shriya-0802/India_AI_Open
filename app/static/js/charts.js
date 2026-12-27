@@ -1,6 +1,6 @@
 /** Swiggy / Zomato / Blinkit style daylight charts, hub route map, status stepper, and merchant cards. */
 
-import { esc, formatSignedInr, humanIssue, humanLang, statusBadge } from "./api.js?v=21";
+import { esc, formatSignedInr, humanIssue, humanLang, statusBadge } from "./api.js?v=22";
 
 const STAGE_ICONS = {
   check: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -69,7 +69,7 @@ export function updateOverviewRing(rescuedPct) {
   }
 }
 
-/** Render proportional outcome rows (clickable to filter inbox) + channel mix bar. */
+/** Render single proportional allocation bar + hairline-divided clickable outcome rows. */
 export function renderOutcomeBreakdown(container, metrics, onStatusPick = null) {
   if (!container || !metrics) return;
   const total = Math.max(1, metrics.total_conversations);
@@ -77,59 +77,77 @@ export function renderOutcomeBreakdown(container, metrics, onStatusPick = null) 
     {
       status: "resolved",
       label: "Rescued deliveries (Slot / Address / UPI)",
-      count: metrics.rescued_count,
-      cls: "fill-green",
+      count: metrics.rescued_count || 0,
+      tone: "is-green",
+      dotColor: "#0c831f",
     },
     {
       status: "open",
       label: "Awaiting shopper reply / confirmation",
-      count: metrics.open_count + metrics.awaiting_confirmation_count,
-      cls: "fill-orange",
+      count: (metrics.open_count || 0) + (metrics.awaiting_confirmation_count || 0),
+      tone: "is-orange",
+      dotColor: "#fc8019",
     },
     {
       status: "escalated",
       label: "Assigned to Partner Care Desk",
-      count: metrics.escalated_count,
-      cls: "fill-amber",
+      count: metrics.escalated_count || 0,
+      tone: "is-amber",
+      dotColor: "#d97706",
     },
     {
       status: "rto_confirmed",
       label: "Returning to store (RTO) & unsubscribed",
-      count: metrics.rto_count + metrics.opted_out_count,
-      cls: "fill-red",
+      count: (metrics.rto_count || 0) + (metrics.opted_out_count || 0),
+      tone: "is-red",
+      dotColor: "#e23744",
     },
   ];
 
   const chatRescued = Math.max(0, (metrics.rescued_count || 0) - (metrics.voice_calls_count || 0));
   const voiceCalls = metrics.voice_calls_count || 0;
   const humanOps = metrics.escalated_count || 0;
-  const chTotal = Math.max(1, chatRescued + voiceCalls + humanOps);
+  const activeTotal = Math.max(0, metrics.total_conversations || 0);
+
+  const allocSegments = rows
+    .filter((r) => r.count > 0 && activeTotal > 0)
+    .map((r) => {
+      const exactPct = (r.count / activeTotal) * 100;
+      return `<div class="alloc-seg seg-${r.tone.replace("is-", "")}" style="inline-size:${exactPct.toFixed(2)}%" title="${esc(r.label)}: ${r.count}"></div>`;
+    })
+    .join("");
 
   container.innerHTML =
-    rows
-      .map((r) => {
-        const share = Math.round((r.count / total) * 100);
-        return `
-          <button type="button" class="dist-btn-row" data-outcome-status="${esc(r.status)}">
-            <div class="dist-row-head">
-              <span>${esc(r.label)}</span>
-              <strong class="mono-num">${r.count} (${share}%)</strong>
-            </div>
-            <div class="dist-track"><div class="dist-fill ${r.cls}" style="inline-size:${share}%"></div></div>
-          </button>
-        `;
-      })
-      .join("") +
     `
-      <div class="channel-mix-box">
-        <div class="dist-row-head">
-          <span>Outreach Channel Split</span>
-          <span class="muted-xs mono-num">${chatRescued} chat · ${voiceCalls} voice call · ${humanOps} desk</span>
-        </div>
-        <div class="stacked-track stacked-track-sm">
-          <div class="seg-fill seg-green" style="inline-size:${(chatRescued / chTotal) * 100}%"></div>
-          <div class="seg-fill seg-orange" style="inline-size:${(voiceCalls / chTotal) * 100}%"></div>
-          <div class="seg-fill seg-amber" style="inline-size:${(humanOps / chTotal) * 100}%"></div>
+      <div class="outcome-alloc-bar" role="img" aria-label="Delivery outcome split">
+        ${allocSegments || '<div class="alloc-seg seg-empty" style="inline-size:100%"></div>'}
+      </div>
+      <div class="outcome-ledger-list">
+        ${rows
+          .map((r) => {
+            const share = activeTotal ? Math.round((r.count / total) * 100) : 0;
+            return `
+              <button type="button" class="dist-btn-row" data-outcome-status="${esc(r.status)}">
+                <span class="dist-row-label">
+                  <span class="legend-dot" style="background:${r.dotColor}" aria-hidden="true"></span>
+                  <span>${esc(r.label)}</span>
+                </span>
+                <span class="dist-row-nums mono-num">
+                  <strong>${r.count}</strong>
+                  <span class="dist-share-muted">${share}%</span>
+                  <span class="row-chev" aria-hidden="true">→</span>
+                </span>
+              </button>
+            `;
+          })
+          .join("")}
+      </div>
+      <div class="channel-mix-strip">
+        <span class="channel-mix-title">Channel Mix</span>
+        <div class="channel-mix-items mono-num">
+          <span><i class="legend-dot" style="background:#0c831f"></i><strong>${chatRescued}</strong> WhatsApp chat</span>
+          <span><i class="legend-dot" style="background:#fc8019"></i><strong>${voiceCalls}</strong> Voice IVR</span>
+          <span><i class="legend-dot" style="background:#d97706"></i><strong>${humanOps}</strong> Care desk</span>
         </div>
       </div>
     `;
@@ -141,7 +159,7 @@ export function renderOutcomeBreakdown(container, metrics, onStatusPick = null) 
   }
 }
 
-/** Render honest step-down stage funnel + real Freight Settlement ledger. */
+/** Render 4-column vertical step-down waterfall chart + Freight Settlement ledger. */
 export function renderRecoveryTrajectory(container, metrics) {
   if (!container || !metrics) return;
   const total = metrics.total_conversations || 0;
@@ -151,49 +169,56 @@ export function renderRecoveryTrajectory(container, metrics) {
   const engaged = Math.min(total, rescued + (metrics.awaiting_confirmation_count || 0) + (metrics.escalated_count || 0));
 
   const stages = [
-    { label: "1. Missed on 1st attempt", count: total, tone: "is-slate" },
-    { label: "2. Shopper contacted (Chat / IVR)", count: reached, tone: "is-orange" },
-    { label: "3. Responded or in review", count: engaged, tone: "is-amber" },
-    { label: "4. Confirmed for re-delivery", count: rescued, tone: "is-green" },
+    { short: "COD Hold", label: "1. Missed", count: total, tone: "is-slate" },
+    { short: "Reached", label: "2. Contacted", count: reached, tone: "is-orange" },
+    { short: "Engaged", label: "3. Replied", count: engaged, tone: "is-amber" },
+    { short: "Dispatched", label: "4. Rescued", count: rescued, tone: "is-green" },
   ];
 
   container.innerHTML = `
-    <div class="funnel-stage-list">
-      ${stages
-        .map((st) => {
-          const pct = total ? Math.round((st.count / denom) * 100) : 0;
-          return `
-            <div class="funnel-stage-row">
-              <div class="funnel-stage-head">
-                <span>${esc(st.label)}</span>
-                <strong class="mono-num">${st.count} (${pct}%)</strong>
+    <div class="waterfall-chart-wrap">
+      <div class="waterfall-grid-lines" aria-hidden="true">
+        <span></span><span></span><span></span>
+      </div>
+      <div class="waterfall-cols">
+        ${stages
+          .map((st) => {
+            const pct = total ? Math.round((st.count / denom) * 100) : 0;
+            const colH = total ? Math.max(st.count > 0 ? 6 : 0, Math.round((st.count / denom) * 100)) : 0;
+            return `
+              <div class="funnel-stage-row waterfall-col">
+                <div class="waterfall-val mono-num">
+                  <strong>${st.count}</strong>
+                  <span>${pct}%</span>
+                </div>
+                <div class="waterfall-track">
+                  <div class="waterfall-fill ${st.tone}" style="block-size:${colH}%"></div>
+                </div>
+                <span class="waterfall-label">${esc(st.label)}</span>
               </div>
-              <div class="funnel-bar-track">
-                <div class="funnel-bar-fill ${st.tone}" style="inline-size:${pct}%"></div>
-              </div>
-            </div>
-          `;
-        })
-        .join("")}
+            `;
+          })
+          .join("")}
+      </div>
     </div>
-    <div class="roi-mini-grid">
-      <div class="roi-mini-tile">
-        <span class="muted-xs">RTO Cost Avoided</span>
+    <div class="roi-ledger-strip">
+      <div class="roi-ledger-cell">
+        <span>RTO Cost Avoided</span>
         <strong class="mono-num text-green">${formatSignedInr(metrics.gross_rto_savings_inr)}</strong>
       </div>
-      <div class="roi-mini-tile">
-        <span class="muted-xs">Chat &amp; Call Spend</span>
+      <div class="roi-ledger-cell">
+        <span>Outreach Spend</span>
         <strong class="mono-num">${formatSignedInr(metrics.total_cost_inr)}</strong>
       </div>
-      <div class="roi-mini-tile roi-mini-accent">
-        <span class="muted-xs">Net Saved</span>
+      <div class="roi-ledger-cell is-net">
+        <span>Net Saved</span>
         <strong class="mono-num text-green">${formatSignedInr(metrics.net_savings_inr)}</strong>
       </div>
     </div>
   `;
 }
 
-/** Render live Desk Attention priority queue clickable directly into Inbox. */
+/** Render hairline-divided Desk Attention priority queue clickable into Inbox. */
 export function renderDeskAttentionCard(container, conversations, avatarClassFn, initialsFn, onPickConv) {
   if (!container) return;
   const rank = { escalated: 0, awaiting_confirmation: 1, open: 2 };
@@ -226,7 +251,7 @@ export function renderDeskAttentionCard(container, conversations, avatarClassFn,
                 </span>
                 <span class="attention-row-right">
                   ${statusBadge(c)}
-                  <span class="att-arrow" aria-hidden="true">Open →</span>
+                  <span class="att-arrow" aria-hidden="true">→</span>
                 </span>
               </button>
             </li>
@@ -243,7 +268,7 @@ export function renderDeskAttentionCard(container, conversations, avatarClassFn,
   }
 }
 
-/** Render real clickable regional dispatch breakdown aggregated from live orders. */
+/** Render regional dispatch hub rows with crisp SVG micro-ring indicators. */
 export function renderHubNetworkCard(container, metrics, conversations = [], onPickCity = null) {
   if (!container) return;
   const byCity = {};
@@ -264,21 +289,28 @@ export function renderHubNetworkCard(container, metrics, conversations = [], onP
     return;
   }
 
+  const ringCirc = 62.83;
   container.innerHTML = `
     <div class="hub-city-list">
       ${rows
         .map((r) => {
           const pct = r.total ? Math.round((r.rescued / r.total) * 100) : 0;
+          const dashOffset = (ringCirc - (ringCirc * pct) / 100).toFixed(2);
+          const strokeCol = pct >= 40 ? "#0c831f" : pct > 0 ? "#fc8019" : "#d5d7df";
           return `
             <button type="button" class="hub-city-row hub-city-btn" data-city-filter="${esc(r.city)}">
-              <div class="hub-city-meta">
-                <strong>${esc(r.city)} Hub</strong>
+              <span class="hub-city-meta">
+                <strong>${esc(r.city)}</strong>
                 <span class="muted-xs mono-num">${r.rescued}/${r.total} rescued · ${r.open} open${r.escalated ? ` · ${r.escalated} desk` : ""}</span>
-              </div>
-              <div class="hub-city-bar-col">
-                <div class="dist-track"><div class="dist-fill fill-green" style="inline-size:${pct}%"></div></div>
-              </div>
-              <span class="hub-city-pct mono-num">${pct}%</span>
+              </span>
+              <span class="hub-city-ring-cell">
+                <svg class="hub-micro-ring" viewBox="0 0 26 26" width="24" height="24" aria-hidden="true">
+                  <circle cx="13" cy="13" r="10" fill="none" stroke="#eaecf0" stroke-width="3"/>
+                  <circle cx="13" cy="13" r="10" fill="none" stroke="${strokeCol}" stroke-width="3"
+                    stroke-linecap="round" stroke-dasharray="${ringCirc}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 13 13)"/>
+                </svg>
+                <span class="hub-city-pct mono-num">${pct}%</span>
+              </span>
             </button>
           `;
         })
@@ -293,7 +325,7 @@ export function renderHubNetworkCard(container, metrics, conversations = [], onP
   }
 }
 
-/** Render uniform, clickable Partner Brand Recovery cards. */
+/** Render clean 2-column Partner Brand Directory rows with hairline dividers. */
 export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, initialsFn, assumedRto = 175, onPickBrand = null) {
   if (!containerEl) return;
   const entries = Object.entries(byBrand || {}).sort((a, b) => (b[1].rescued || 0) - (a[1].rescued || 0) || (b[1].total || 0) - (a[1].total || 0));
@@ -307,22 +339,21 @@ export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, init
       const pct = v.total ? Math.round((v.rescued / v.total) * 100) : 0;
       const saved = (v.rescued || 0) * assumedRto;
       const active = Math.max(0, (v.total || 0) - (v.rescued || 0) - (v.rto || 0) - (v.escalated || 0));
-      const fillCls = pct >= 60 ? "fill-green" : pct > 0 ? "fill-orange" : "fill-amber";
+      const rateClass = pct >= 40 ? "is-high" : pct > 0 ? "is-mid" : "is-flat";
       return `
-        <button type="button" class="brand-perf-card brand-perf-btn" data-brand-filter="${esc(brand)}">
-          <div class="brand-perf-top">
-            <div class="brand-perf-brand-left">
-              <span class="avatar-circle avatar-square ${avatarClassFn(brand)}" aria-hidden="true">${esc(initialsFn(brand))}</span>
+        <button type="button" class="brand-perf-card brand-perf-btn" data-brand-filter="${esc(brand)}" title="Inspect ${esc(brand)} orders in Inbox">
+          <span class="brand-perf-brand-left">
+            <span class="avatar-circle avatar-sm avatar-square ${avatarClassFn(brand)}" aria-hidden="true">${esc(initialsFn(brand))}</span>
+            <span class="brand-dir-text">
               <strong class="brand-perf-name">${esc(brand)}</strong>
-            </div>
-            <span class="mono-num brand-perf-pct">${pct}%</span>
-          </div>
-          <div class="brand-perf-counts muted-xs">${v.rescued} rescued · ${active + (v.escalated || 0)} active · ${v.rto || 0} RTO</div>
-          <div class="dist-track"><div class="dist-fill ${fillCls}" style="inline-size:${pct}%"></div></div>
-          <div class="brand-perf-foot muted-xs">
-            <span>Saved: <strong class="text-green mono-num">₹${saved.toLocaleString("en-IN")}</strong></span>
-            <span class="att-arrow">Filter orders →</span>
-          </div>
+              <span class="brand-perf-counts muted-xs mono-num">${v.rescued}/${v.total} rescued · ${active + (v.escalated || 0)} active${v.rto ? ` · ${v.rto} RTO` : ""}</span>
+            </span>
+          </span>
+          <span class="brand-dir-right">
+            <span class="brand-dir-saved mono-num">₹${saved.toLocaleString("en-IN")}</span>
+            <span class="brand-perf-pct ${rateClass} mono-num">${pct}%</span>
+            <span class="brand-dir-chev" aria-hidden="true">›</span>
+          </span>
         </button>
       `;
     })
