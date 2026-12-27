@@ -20,7 +20,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "32dB Active Noise Cancellation · 42H playback",
         "icon_kind": "earbuds",
         "image_url": "/static/images/prod-boat-airdopes.jpg",
-        "image_bg": "#f2f3f5",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-BOAT-WATCH",
@@ -37,7 +37,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "1.83\" HD AMOLED · Bluetooth Calling",
         "icon_kind": "watch",
         "image_url": "/static/images/prod-boat-watch.jpg",
-        "image_bg": "#f7f8fa",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-ME-VITC",
@@ -54,7 +54,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "With Turmeric & Niacinamide · 30ml Dermat Tested",
         "icon_kind": "serum",
         "image_url": "/static/images/prod-me-serum.jpg",
-        "image_bg": "#faf6ee",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-ME-ONION",
@@ -68,10 +68,10 @@ PRODUCTS: list[dict[str, Any]] = [
         "rating": "4.6",
         "eta_label": "Tomorrow · Free Delivery",
         "badge": "Value Pack",
-        "tagline": "Onion Oil + Plant Keratin Shampoo Duo",
+        "tagline": "Onion Shampoo + Plant Keratin Conditioner Duo",
         "icon_kind": "bottle",
         "image_url": "/static/images/prod-me-onion-kit.jpg",
-        "image_bg": "#ece7de",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-BWK-TEE",
@@ -88,7 +88,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "240 GSM Combed Cotton · Graphic Jet Black",
         "icon_kind": "shirt",
         "image_url": "/static/images/prod-bwk-tee.jpg",
-        "image_bg": "#efefef",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-BWK-CARGO",
@@ -105,7 +105,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "6-Pocket Twill Stretch · Olive Smoke",
         "icon_kind": "pants",
         "image_url": "/static/images/prod-bwk-cargos.jpg",
-        "image_bg": "#efefef",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-WKF-PILLOW",
@@ -122,7 +122,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Ergonomic Neck Support · Breathable Knit Cover",
         "icon_kind": "pillow",
         "image_url": "/static/images/prod-wkf-pillow.jpg",
-        "image_bg": "#f5f4f8",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-WKF-PROTECT",
@@ -139,7 +139,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Hypoallergenic Bamboo Terry Surface",
         "icon_kind": "home",
         "image_url": "/static/images/prod-wkf-protector.jpg",
-        "image_bg": "#f7f6fc",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-SUGAR-LIP",
@@ -156,7 +156,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "12H Transferproof Velvety Matte · Crimson Vibe",
         "icon_kind": "beauty",
         "image_url": "/static/images/prod-sugar-lipstick.jpg",
-        "image_bg": "#eee4e3",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-SUGAR-KAJAL",
@@ -173,7 +173,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Ultra-Black Creamy Twist Pencil",
         "icon_kind": "beauty",
         "image_url": "/static/images/prod-sugar-kajal.jpg",
-        "image_bg": "#fbf2f1",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-BOAT-STONE",
@@ -190,7 +190,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "10W Signature Sound · 7H Playtime",
         "icon_kind": "speaker",
         "image_url": "/static/images/prod-boat-speaker.jpg",
-        "image_bg": "#eef1f6",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-PLUM-MOIST",
@@ -207,7 +207,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Oil-Control Night Hydration · Green Tea & Glycolic",
         "icon_kind": "jar",
         "image_url": "/static/images/prod-plum-gel.jpg",
-        "image_bg": "#edf7f0",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-BSC-TRIMMER",
@@ -224,7 +224,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Titanium T-Blade · 90 Min Fast USB-C Charge",
         "icon_kind": "trimmer",
         "image_url": "/static/images/prod-bsc-trimmer.jpg",
-        "image_bg": "#eceff5",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-BSC-CHARCOAL",
@@ -241,7 +241,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Activated Bamboo Charcoal & Olive Oil Bars",
         "icon_kind": "soap",
         "image_url": "/static/images/prod-bsc-soap.jpg",
-        "image_bg": "#ededf0",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-TSS-HOODIE",
@@ -255,10 +255,10 @@ PRODUCTS: list[dict[str, Any]] = [
         "rating": "4.9",
         "eta_label": "Tomorrow · Free Delivery",
         "badge": "320 GSM Fleece",
-        "tagline": "Oversized Heavy Cotton Fleece · Crimson & Cream",
+        "tagline": "Oversized Heavy Cotton Fleece · Jasper Varsity",
         "icon_kind": "hoodie",
         "image_url": "/static/images/prod-tss-hoodie.jpg",
-        "image_bg": "#f7ece9",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-SNITCH-SHIRT",
@@ -272,10 +272,10 @@ PRODUCTS: list[dict[str, Any]] = [
         "rating": "4.7",
         "eta_label": "Tomorrow · Easy Exchange",
         "badge": "Pure Linen",
-        "tagline": "Breathable Summer Weave · Misty Teal",
+        "tagline": "Breathable Summer Weave · Butter Cream",
         "icon_kind": "shirt",
         "image_url": "/static/images/prod-snitch-shirt.jpg",
-        "image_bg": "#ecf3f8",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-LENS-BLU",
@@ -292,7 +292,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "tagline": "Zero-Power Screen Filter · Lightweight Acetate",
         "icon_kind": "eyewear",
         "image_url": "/static/images/prod-lens-wayfarer.jpg",
-        "image_bg": "#ecf2fa",
+        "image_bg": "#ffffff",
     },
     {
         "id": "PROD-LENS-SUN",
@@ -306,10 +306,10 @@ PRODUCTS: list[dict[str, Any]] = [
         "rating": "4.8",
         "eta_label": "Tomorrow · Hard Case",
         "badge": "UV400 Polarized",
-        "tagline": "Gold Double-Bridge Wireframe · Emerald Tint",
+        "tagline": "Classic Double-Bridge Wireframe · UV400 Smoke Tint",
         "icon_kind": "sunglasses",
         "image_url": "/static/images/prod-lens-aviator.jpg",
-        "image_bg": "#f5f2e8",
+        "image_bg": "#ffffff",
     },
 ]
 
