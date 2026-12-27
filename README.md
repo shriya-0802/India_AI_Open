@@ -6,7 +6,7 @@ An AI agent that reaches Dellivery's COD customers on a WhatsApp-style chat, in 
 
 | | |
 |---|---|
-| **Live demo** | (https://dellivery-ndr-agent-production.up.railway.app/) and (https://dellivery-ndr-agent-production.up.railway.app/customer)(Ops console `/` · Customer portal `/customer`) |
+| **Live demo** | (https://dellivery-ndr-agent-production.up.railway.app/) and (https://dellivery-ndr-agent-production.up.railway.app/customer)  |
 | **Ops console** | [/](https://dellivery-ndr-agent-production.up.railway.app/) (partner staff) |
 | **Customer portal** | [/customer](https://dellivery-ndr-agent-production.up.railway.app/customer) |
 | **API docs** | [/docs](https://dellivery-ndr-agent-production.up.railway.app/docs) (FastAPI OpenAPI) |
