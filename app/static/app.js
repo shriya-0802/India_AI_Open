@@ -25,7 +25,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=17";
+} from "./js/api.js?v=18";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -194,20 +194,33 @@ function applyRoleExperience(user, animateSwitch = true) {
   }
 
   const isCustomer = profile.key === "customer";
+  const isBrand = profile.key === "brand";
   const isStaff = ["agent", "lead", "executive"].includes(profile.key);
   const isAdminLead = ["lead", "executive"].includes(profile.key);
 
   const tmsCard = document.getElementById("sidebar-tms-card");
-  if (tmsCard) tmsCard.hidden = !isAdminLead;
+  if (tmsCard) tmsCard.hidden = !(isAdminLead || isBrand);
+  const openTmsBtn = document.getElementById("btn-open-tms-modal");
+  if (openTmsBtn) openTmsBtn.hidden = !isAdminLead;
+  const pillStatus = document.getElementById("health-pill");
+  if (isBrand && pillStatus) {
+    pillStatus.textContent = `${user?.entity_brand || "D2C"} · Brand Scope`;
+  }
 
   const aiBtn = document.getElementById("btn-open-ai-modal");
-  if (aiBtn) aiBtn.hidden = isCustomer;
+  if (aiBtn) aiBtn.hidden = !isStaff;
 
   const custVoiceHdr = document.getElementById("btn-customer-voice-header");
   if (custVoiceHdr) custVoiceHdr.hidden = !isCustomer;
 
   const seedBtn = document.getElementById("btn-seed-pilot");
   if (seedBtn) seedBtn.hidden = !isStaff;
+
+  const exportBtn = document.getElementById("btn-export-csv");
+  if (exportBtn) exportBtn.hidden = !isStaff;
+
+  const newNdrBtn = document.getElementById("btn-sidebar-new-ndr");
+  if (newNdrBtn) newNdrBtn.hidden = !isStaff;
 
   const custWelcome = document.getElementById("customer-portal-welcome");
   if (custWelcome) custWelcome.hidden = !isCustomer;
@@ -218,19 +231,23 @@ function applyRoleExperience(user, animateSwitch = true) {
   }
 
   const waLaunchForm = document.getElementById("wa-quickstart-form");
-  if (waLaunchForm) waLaunchForm.hidden = isCustomer;
+  if (waLaunchForm) waLaunchForm.hidden = isCustomer || isBrand;
   const toggleWaBtn = document.getElementById("btn-toggle-wa-state");
-  if (toggleWaBtn) toggleWaBtn.hidden = isCustomer;
+  if (toggleWaBtn) toggleWaBtn.hidden = isCustomer || isBrand;
   const waDrawer = document.getElementById("wa-state-drawer");
-  if (waDrawer && isCustomer) waDrawer.hidden = true;
+  if (waDrawer && (isCustomer || isBrand)) waDrawer.hidden = true;
 
   const waListTitle = document.getElementById("wa-list-heading");
   const waListSub = document.getElementById("wa-list-sub");
-  if (waListTitle) waListTitle.textContent = isCustomer ? "My Delivery Holds" : "Customer Threads";
+  if (waListTitle) {
+    waListTitle.textContent = isCustomer ? "My Delivery Holds" : isBrand ? `${user?.entity_brand || "Brand"} Threads` : "Customer Threads";
+  }
   if (waListSub) {
     waListSub.textContent = isCustomer
       ? "Select any parcel below to pick a delivery slot or start a call"
-      : "Switch shoppers or start a fresh test conversation";
+      : isBrand
+        ? "Masked shopper previews scoped strictly to your brand"
+        : "Switch shoppers or start a fresh test conversation";
   }
 
   const evalAuditCard = document.getElementById("eval-audit-card");
@@ -262,6 +279,10 @@ function exitWorkspace() {
   state.user = null;
   state.selectedId = null;
   state.selectedDetail = null;
+  state.conversations = [];
+  state.metrics = null;
+  state.brands = [];
+  state.selectedBrand = null;
   state.roleProfile = ROLE_PROFILES.lead;
   delete document.body.dataset.roleKey;
   appShell.hidden = true;
@@ -478,6 +499,9 @@ async function refreshHealthAndMetrics() {
   document.querySelectorAll('#nav-badge-open, [data-sync-id="nav-badge-open"]').forEach((badgeEl) => {
     badgeEl.textContent = metrics.total_conversations;
   });
+  if (state.user?.role_key === "brand" && pill) {
+    pill.textContent = `${state.user.entity_brand || "D2C"} · Brand Scope`;
+  }
   renderOverview(metrics);
 }
 

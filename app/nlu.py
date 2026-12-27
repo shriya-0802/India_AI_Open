@@ -51,11 +51,26 @@ DISCOUNT_REFUND_PATTERNS = [
 ]
 
 CONFIRM_PATTERNS = [
-    re.compile(r"^\s*(?:yes|yes,?\s*correct|correct|confirm|confirmed|ok|okay|sure|yep|yeah|yup|go\s+ahead|please\s+do|do\s+it|looks\s+good|that'?s\s+right|right|done)\s*[.!?,]*\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(?:haan|han|haan\s*,?\s*sahi\s+hai|han\s+sahi\s+hai|sahi\s+hai|theek\s+hai|thik\s+hai|haan\s+theek\s+hai|ji|haan\s+ji|kar\s+do|kardo|kar\s+dijiye|bhej\s+do|ok\s+hai)\s*[.!?,]*\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(?:हाँ|हां|हाँ\s*,?\s*सही\s*है|सही\s*है|ठीक\s*है|जी|जी\s*हाँ|कर\s*दीजिए|भेज\s*दीजिए)\s*[।.!?,]*\s*$"),
-    re.compile(r"^\s*(?:ஆம்|ஆம்\s*,?\s*சரி|சரி|சரிங்க|ஓகே)\s*[.!?,]*\s*$"),
+    re.compile(
+        r"^\s*(?:yes(?:\s*,?\s*(?:correct|confirm(?:ed)?|ok(?:ay)?|sure|go\s+ahead))?|correct|confirm(?:ed)?|ok(?:ay)?|sure|yep|yeah|yup|go\s+ahead|please\s+do|do\s+it|looks\s+good|that'?s\s+right|right|done)(?:\s+(?:please|pls|confirm|do\s+it|proceed))?\s*[.!?,]*\s*$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\s*(?:(?:haan|han|ji)(?:\s*,?\s*(?:sahi\s+hai|theek\s+hai|thik\s+hai|ji|kar\s+do|kardo|bhej\s+do|ok\s+hai))?|sahi\s+hai|theek\s+hai|thik\s+hai|kar\s+do|kardo|kar\s+dijiye|bhej\s+do|ok\s+hai)(?:\s+(?:likhein|likho|likh\s*do|please|pls|bhaiya|bhai|ji|kar\s*do|kardo|confirm))?\s*[.!?,]*\s*$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\s*(?:(?:हाँ|हां|जी\s*(?:हाँ|हां))(?:\s*,?\s*(?:सही\s*है|ठीक\s*है|कर\s*दीजिए|भेज\s*दीजिए))?|सही\s*है|ठीक\s*है|जी|कर\s*दीजिए|भेज\s*दीजिए)(?:\s+(?:लिखें|लिखो|लिखिए|जी|करो|कर\s*दो|प्लीज़|कृपया))?\s*[।.!?,]*\s*$"
+    ),
+    re.compile(
+        r"^\s*(?:(?:ஆம்|சரி)(?:\s*,?\s*(?:சரி|சரிங்க|ஓகே))?|சரிங்க|ஓகே)(?:\s+(?:செய்ங்க|பண்ணுங்க|என்று|பதிலளிக்கவும்))?\s*[.!?,]*\s*$"
+    ),
 ]
+
+_CONFIRM_NEGATION_RE = re.compile(
+    r"\b(?:no|nope|not|wrong|nahi|nhi|galat|mat|cancel|change)\b|नहीं|गलत|இல்லை|தவறு",
+    re.IGNORECASE,
+)
 
 DENY_PATTERNS = [
     re.compile(r"^\s*(?:no|nope|wrong|incorrect|not\s+correct|change|cancel\s+that)\s*[.!?,]*\s*$", re.IGNORECASE),
@@ -338,7 +353,7 @@ def parse_customer_turn(
 
     # 4. Pending confirmation handling
     if draft.get("pending_confirmation"):
-        if any(p.match(stripped) for p in CONFIRM_PATTERNS):
+        if not _CONFIRM_NEGATION_RE.search(stripped) and any(p.match(stripped) for p in CONFIRM_PATTERNS):
             return ParsedTurn(intent="confirm", language=lang, confidence=0.99)
         if any(p.match(stripped) for p in DENY_PATTERNS):
             return ParsedTurn(intent="deny", language=lang, confidence=0.98)

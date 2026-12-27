@@ -1,0 +1,324 @@
+"""Tests for prompt-echo confirmation NLU, D2C catalog storefront isolation, and Brand Partner scoping."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+
+import httpx
+
+from app.config import Settings
+from app.eval_harness import MockTMSSandbox
+from app.main import create_app
+from app.nlu import parse_customer_turn
+from app.tms_client import PerKeyRateLimiter, TMSClient
+
+
+def test_confirm_prompt_echo_patterns_and_multiturn_resolution():
+    # Direct NLU unit checks for trailing instruction echo words and negation guard
+    for utterance, lang in [
+        ("Haan sahi hai likhein", "hinglish"),
+        ("haan sahi hai please", "hinglish"),
+        ("हां सही है लिखें", "hi"),
+        ("ஆம் சரி பதிலளிக்கவும்", "ta"),
+        ("Yes confirm please", "en"),
+    ]:
+        parsed = parse_customer_turn(
+            utterance,
+            reason_code="CUSTOMER_NOT_REACHABLE",
+            today_ist=date(2026, 12, 26),
+            draft={"pending_confirmation": True},
+            current_language=lang,
+        )
+        assert parsed.intent == "confirm", f"Expected confirm for {utterance!r}, got {parsed}"
+
+    # Must NOT confirm when customer negates or switches intent
+    assert (
+        parse_customer_turn(
+            "Nahi sahi nahi hai",
+            reason_code="CUSTOMER_NOT_REACHABLE",
+            today_ist=date(2026, 12, 26),
+            draft={"pending_confirmation": True},
+        ).intent
+        != "confirm"
+    )
+    assert (
+        parse_customer_turn(
+            "Cancel kardo order",
+            reason_code="CUSTOMER_NOT_REACHABLE",
+            today_ist=date(2026, 12, 26),
+            draft={"pending_confirmation": True},
+        ).intent
+        == "rto"
+    )
+
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRECHO1",
+                "awb": "DLVREDESIGN81841",
+                "brand": "Bewakoof",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "cod_amount": 799,
+                "customer": {"name": "Aarav Verma", "phone": "9810011223", "preferred_language": "hinglish"},
+                "address": {"line1": "24 Indiranagar", "city": "Bengaluru", "pincode": "560038"},
+                "items": [{"sku": "BWK1", "name": "Graphic Tee", "qty": 1}],
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                start = await client.post("/api/eval/conversations", json={"awb": "DLVREDESIGN81841", "tms_api_key": "k"})
+                assert start.status_code == 200
+                cid = start.json()["conversation_id"]
+
+                # Step 1: customer chooses Monday evening slot -> triggers pending_confirmation prompt
+                turn1 = await client.post(
+                    f"/api/eval/conversations/{cid}/messages",
+                    json={"text": "2026-12-28 shaam 5pm"},
+                )
+                assert turn1.status_code == 200
+                bot1 = " ".join(m["text"] for m in turn1.json()["messages"])
+                assert "confirm" in bot1.lower() or "haan sahi hai" in bot1.lower()
+
+                # Step 2: customer echoes literal "(Haan sahi hai likhein)" -> must resolve & not loop
+                turn2 = await client.post(
+                    f"/api/eval/conversations/{cid}/messages",
+                    json={"text": "Haan sahi hai likhein"},
+                )
+                assert turn2.status_code == 200
+                bot2 = " ".join(m["text"] for m in turn2.json()["messages"])
+                assert "Please confirm karein" not in bot2
+                conv_detail = (await client.get(f"/api/conversations/{cid}")).json()["conversation"]
+                assert conv_detail["status"] == "resolved"
+                assert conv_detail["outcome_action"] == "reattempt"
+                assert sandbox.ndrs["NDRECHO1"]["status"] == "closed"
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())
+
+
+def test_storefront_catalog_individual_order_ownership_and_same_name_isolation():
+    async def _run():
+        settings = Settings(database_path=":memory:", llm_provider="none", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # Sign up first shopper named Priya Sharma
+            r_s1 = await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Priya Sharma",
+                    "email": "priya1@example.com",
+                    "hub": "Bengaluru",
+                    "role": "Customer",
+                    "password": "Password@123",
+                },
+            )
+            assert r_s1.status_code in (200, 201)
+
+            # Catalog lists D2C products across brands
+            r_cat = await client.get("/api/customer/catalog")
+            assert r_cat.status_code == 200
+            cat = r_cat.json()
+            assert len(cat["products"]) >= 8
+            assert "Wakefit" in {p["brand"] for p in cat["products"]}
+
+            # Place a Wakefit COD order as Priya #1
+            r_bad_pin = await client.post(
+                "/api/customer/shop/orders",
+                json={
+                    "product_id": "PROD-WKF-PILLOW",
+                    "quantity": 1,
+                    "payment_mode": "COD",
+                    "address_line1": "22 HSR Sector 2",
+                    "landmark": "Near BDA Complex",
+                    "pincode": "12345",
+                },
+            )
+            assert r_bad_pin.status_code in (400, 422)
+
+            r_order_cod = await client.post(
+                "/api/customer/shop/orders",
+                json={
+                    "product_id": "PROD-WKF-PILLOW",
+                    "quantity": 1,
+                    "payment_mode": "COD",
+                    "address_line1": "22 HSR Sector 2, Bengaluru",
+                    "landmark": "Near BDA Complex",
+                    "pincode": "560038",
+                    "delivery_slot": "morning",
+                    "language": "en",
+                },
+            )
+            assert r_order_cod.status_code == 201
+            order_cod = r_order_cod.json()["order"]
+            assert order_cod["awb"].startswith("DLVSHOP")
+            assert order_cod["brand"] == "Wakefit"
+            assert not order_cod["is_paid"]
+            # Customer DTO must never leak internal ops jargon or raw PII ops keys
+            assert "rto_confirmed" not in str(order_cod)
+            assert "tms_api_key" not in order_cod
+
+            # Place a Prepaid boAt order too
+            r_order_paid = await client.post(
+                "/api/customer/shop/orders",
+                json={
+                    "product_id": "PROD-BOAT-141",
+                    "quantity": 1,
+                    "payment_mode": "PREPAID",
+                    "address_line1": "22 HSR Sector 2, Bengaluru",
+                    "landmark": "Near BDA Complex",
+                    "pincode": "560038",
+                    "delivery_slot": "evening",
+                    "language": "hinglish",
+                },
+            )
+            assert r_order_paid.status_code == 201
+            assert r_order_paid.json()["order"]["is_paid"] is True
+
+            # Priya #1 sees only her 2 orders
+            list1 = (await client.get("/api/customer/orders")).json()["orders"]
+            assert {o["id"] for o in list1} == {order_cod["id"], r_order_paid.json()["order"]["id"]}
+
+            # Sign out and sign up a SECOND customer with the EXACT SAME NAME ("Priya Sharma")
+            await client.post("/api/auth/logout")
+            r_s2 = await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Priya Sharma",
+                    "email": "priya2@example.com",
+                    "hub": "Bengaluru",
+                    "role": "Customer",
+                    "password": "Password@123",
+                },
+            )
+            assert r_s2.status_code in (200, 201)
+
+            # Same name MUST NOT leak Customer #1's placed orders
+            list2 = (await client.get("/api/customer/orders")).json()["orders"]
+            assert list2 == []
+
+            # Trying to claim Customer #1's AWB must fail with 403
+            r_claim = await client.post("/api/customer/orders/track", json={"awb": order_cod["awb"]})
+            assert r_claim.status_code == 403
+
+            # Trying to fetch Customer #1's order directly or reply to it must return 403
+            assert (await client.get(f"/api/customer/orders/{order_cod['id']}")).status_code == 403
+            assert (
+                await client.post(
+                    f"/api/customer/orders/{order_cod['id']}/messages",
+                    json={"text": "Deliver to me"},
+                )
+            ).status_code == 403
+
+    asyncio.run(_run())
+
+
+def test_brand_partner_entity_isolation_and_pii_masking():
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDR_BOAT_1",
+                "awb": "DLVBOAT991",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "cod_amount": 1299,
+                "customer": {"name": "Rohan Kumar", "phone": "9811199222", "preferred_language": "en"},
+                "address": {"line1": "Flat 7B Palm Meadows Whitefield", "city": "Bengaluru", "pincode": "560066"},
+                "items": [{"sku": "BOAT141", "name": "boAt Airdopes 141", "qty": 1}],
+            }
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDR_WKF_1",
+                "awb": "DLVWAKE992",
+                "brand": "Wakefit",
+                "reason_code": "ADDRESS_ISSUE",
+                "cod_amount": 1499,
+                "customer": {"name": "Sneha Gupta", "phone": "9922233444", "preferred_language": "hi"},
+                "address": {"line1": "House 92 Golf Course Road", "city": "Gurugram", "pincode": "122002"},
+                "items": [{"sku": "WKF1", "name": "Memory Foam Pillow", "qty": 1}],
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                c_boat = (
+                    await client.post("/api/eval/conversations", json={"awb": "DLVBOAT991", "tms_api_key": "k"})
+                ).json()["conversation_id"]
+                c_wake = (
+                    await client.post("/api/eval/conversations", json={"awb": "DLVWAKE992", "tms_api_key": "k"})
+                ).json()["conversation_id"]
+
+                # Sign in as Neha Kapoor (boAt Brand Partner)
+                r_brand = await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})
+                assert r_brand.status_code == 200
+                user = r_brand.json()["user"]
+                assert user["role_key"] == "brand"
+                assert user["entity_brand"] == "boAt"
+
+                # Metrics scoped strictly to boAt
+                m = (await client.get("/api/metrics")).json()
+                assert list((m.get("by_brand") or {}).keys()) == ["boAt"]
+                assert m["contacted"] == 1
+
+                # Brands list & update scoped strictly to boAt
+                brands = (await client.get("/api/brands")).json()["brands"]
+                assert [b["brand"] for b in brands] == ["boAt"]
+                update_body = {
+                    "tone": "youthful",
+                    "allowed_actions": ["reattempt", "address_update", "prepaid"],
+                    "languages": ["en", "hinglish", "hi", "ta"],
+                    "voice_fallback_enabled": True,
+                    "max_reattempt_days": 3,
+                    "ops_escalation_note": "Updated by boAt partner",
+                }
+                r_ok = await client.put("/api/brands/boAt", json=update_body)
+                assert r_ok.status_code == 200
+                r_cross = await client.put("/api/brands/Wakefit", json=update_body)
+                assert r_cross.status_code == 403
+
+                # Conversations return ONLY boAt orders with masked PII (no raw street/phone/full name)
+                convs = (await client.get("/api/conversations")).json()["conversations"]
+                assert [c["id"] for c in convs] == [c_boat]
+                masked = convs[0]
+                assert "Palm Meadows" not in str(masked)
+                assert "9811199222" not in str(masked)
+                assert "customer_phone" not in masked
+
+                # Cross-brand shipment detail is rejected
+                assert (await client.get(f"/api/conversations/{c_wake}")).status_code == 403
+
+                # Ops/infrastructure controls remain forbidden for a Brand Partner
+                assert (await client.post("/api/tms/poll")).status_code == 403
+                assert (await client.get("/api/eval/summary")).status_code == 403
+                assert (await client.post("/api/ai/config", json={"api_key": "x"})).status_code == 403
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

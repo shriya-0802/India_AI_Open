@@ -26,7 +26,8 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.agent import ConversationOrchestrator
-from app.brand_config import get_effective_brand_config, seed_brand_configs
+from app.brand_config import DEFAULT_BRAND_CONFIGS, get_effective_brand_config, seed_brand_configs
+from app.catalog import CATALOG_BY_ID, list_catalog, list_categories
 from app.config import Settings, get_ist_today, get_settings, now_utc_iso
 from app.db import Database
 from app.eval_harness import run_300_eval
@@ -176,6 +177,17 @@ class CustomerCallbackRequest(BaseModel):
     reason: str = Field(default="Need help with delivery slot or address", max_length=140)
 
 
+class CustomerPlaceOrderRequest(BaseModel):
+    product_id: str = Field(..., min_length=3, max_length=64)
+    quantity: int = Field(default=1, ge=1, le=5)
+    payment_mode: str = Field(default="COD", pattern="^(COD|PREPAID)$")
+    address_line1: str = Field(..., min_length=5, max_length=240)
+    landmark: str = Field(default="", max_length=120)
+    pincode: str = Field(..., pattern="^\\d{6}$")
+    delivery_slot: str = Field(default="morning", pattern="^(morning|afternoon|evening)$")
+    language: str = Field(default="en", pattern="^(en|hinglish|hi|ta)$")
+
+
 class CustomerLanguageRequest(BaseModel):
     language: str = Field(..., pattern="^(en|hinglish|hi|ta)$")
 
@@ -302,16 +314,37 @@ def _verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def _resolve_entity_brand(user: dict[str, Any] | None) -> str | None:
+    """Resolve the specific D2C brand owned by a Brand Partner entity."""
+    if not user:
+        return None
+    profile = _resolve_role_profile(user.get("role"))
+    if profile["role_key"] != "brand":
+        return None
+    candidates = [str(user.get("hub") or ""), str(user.get("full_name") or ""), str(user.get("role") or "")]
+    known_brands = [str(cfg.get("brand") or "") for cfg in DEFAULT_BRAND_CONFIGS if cfg.get("brand")]
+    for brand_name in known_brands:
+        low_b = brand_name.lower()
+        if any(low_b in c.lower() for c in candidates):
+            return brand_name
+    hub_val = (user.get("hub") or "").strip()
+    return hub_val or "boAt"
+
+
 def _sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
     out = dict(user)
     out.pop("password_hash", None)
     out.update(_resolve_role_profile(out.get("role")))
+    entity_brand = _resolve_entity_brand(out)
+    if entity_brand:
+        out["entity_brand"] = entity_brand
     return out
 
 
 def _seed_default_users(db: Database) -> None:
     defaults = [
         ("USR-ANANYA", "Ananya Nair", "ananya@customer.dellivery.in", "Customer", "Bengaluru Whitefield"),
+        ("USR-BOAT", "Neha Kapoor", "neha@boat.dellivery.in", "Brand Partner", "boAt"),
         ("USR-KARAN", "Karan Malhotra", "karan@dellivery.in", "Ops Specialist", "Mumbai Bhiwandi Hub"),
         ("USR-FATIMA", "Fatima Khan", "fatima@dellivery.in", "NDR Desk Lead", "Gurugram NDR Desk"),
         ("USR-RITU", "Ritu Malhotra", "ritu@dellivery.in", "Head of Last-Mile Ops", "Gurugram HQ"),
@@ -364,13 +397,16 @@ def _mask_phone_display(phone: str | None) -> str | None:
     return f"{digits[:2]}XXXXXX{digits[-2:]}"
 
 
-def _sanitize_conversation(conv: dict[str, Any]) -> dict[str, Any]:
+def _sanitize_conversation(conv: dict[str, Any], *, mask_for_brand: bool = False) -> dict[str, Any]:
     out = dict(conv)
     has_key = bool(out.pop("tms_api_key", None))
     out["has_tms_api_key"] = has_key
     raw_phone = out.pop("customer_phone", None)
     out["customer_phone_masked"] = _mask_phone_display(raw_phone)
     out["working_dates"] = _next_working_dates(get_ist_today(), count=5)
+    if mask_for_brand:
+        out["address_line1"] = f"{out.get('city') or 'Metro'} · PIN {out.get('pincode') or '******'}"
+        out["customer_name"] = mask_pii(out.get("customer_name") or "Shopper", customer_name=out.get("customer_name"))
     return out
 
 
@@ -670,8 +706,8 @@ def _parse_iso(ts: str | None) -> datetime | None:
         return None
 
 
-def _compute_metrics(db: Database, settings: Settings) -> dict[str, Any]:
-    convs = db.list_conversations(limit=5000)
+def _compute_metrics(db: Database, settings: Settings, *, brand_filter: str | None = None) -> dict[str, Any]:
+    convs = db.list_conversations(brand=brand_filter, limit=5000)
     total = len(convs)
 
     rescued_actions = {"reattempt", "address_update", "prepaid"}
@@ -831,8 +867,8 @@ def create_app(
         )
 
     def _resolve_conv_tms_key(conv: dict[str, Any]) -> str:
-        """Keep synthetic local://pilot conversations isolated from external TMS write-backs."""
-        if conv.get("tms_base_url") == "local://pilot":
+        """Keep synthetic local:// conversations isolated from external TMS write-backs."""
+        if str(conv.get("tms_base_url") or "").startswith("local://"):
             return ""
         return (conv.get("tms_api_key") or state["active_tms_key"] or "").strip()
 
@@ -928,10 +964,16 @@ def create_app(
             raise HTTPException(status_code=401, detail="Please sign in to access your parcels.")
         return user
 
-    def _reject_customer_session(request: Request) -> None:
+    def _reject_customer_session(request: Request, *, reject_brand: bool = False) -> dict[str, Any] | None:
         user = _session_user(request)
-        if user and _resolve_role_profile(user.get("role")).get("role_key") == "customer":
+        if not user:
+            return None
+        role_key = _resolve_role_profile(user.get("role")).get("role_key")
+        if role_key == "customer":
             raise HTTPException(status_code=403, detail="Ops workspace APIs are restricted for customer accounts.")
+        if reject_brand and role_key == "brand":
+            raise HTTPException(status_code=403, detail="This courier operations action is restricted for Brand Partner accounts.")
+        return user
 
     def _verify_customer_access(user: dict[str, Any], conversation_id: str) -> dict[str, Any]:
         conv = db.get_conversation(conversation_id)
@@ -1015,7 +1057,8 @@ def create_app(
         )
 
     @api.post("/api/ai/config")
-    async def ai_configure(payload: AIConfigRequest):
+    async def ai_configure(request: Request, payload: AIConfigRequest):
+        _reject_customer_session(request, reject_brand=True)
         raw_key = payload.api_key.strip() if payload.api_key is not None and payload.api_key.strip() else None
         llm_client.configure(
             provider=payload.provider,
@@ -1034,7 +1077,8 @@ def create_app(
         return {"ai_status": llm_client.status(), "test_result": test_result}
 
     @api.post("/api/conversations/{conversation_id}/ai-suggest")
-    async def ai_suggest_reply(conversation_id: str):
+    async def ai_suggest_reply(request: Request, conversation_id: str):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1095,8 +1139,9 @@ def create_app(
 
     @api.get("/api/metrics")
     async def get_metrics(request: Request):
-        _reject_customer_session(request)
-        return _compute_metrics(db, cfg)
+        user = _reject_customer_session(request)
+        brand_scope = _resolve_entity_brand(user)
+        return _compute_metrics(db, cfg, brand_filter=brand_scope)
 
     @api.get("/api/conversations")
     async def list_conversations(
@@ -1109,11 +1154,13 @@ def create_app(
         search: str | None = None,
         limit: int = Query(default=200, ge=1, le=500),
     ):
-        _reject_customer_session(request)
+        user = _reject_customer_session(request)
+        brand_scope = _resolve_entity_brand(user)
+        effective_brand = brand_scope or brand
         rows = db.list_conversations(
             status=status,
             reason_code=reason_code,
-            brand=brand,
+            brand=effective_brand,
             language=language,
             needs_human=needs_human,
             search=search,
@@ -1123,10 +1170,11 @@ def create_app(
         for conv in rows:
             msgs = db.get_messages(conv["id"])
             last_msg = msgs[-1] if msgs else None
-            clean = _sanitize_conversation(conv)
+            clean = _sanitize_conversation(conv, mask_for_brand=bool(brand_scope))
             clean["message_count"] = len(msgs)
+            clean_text = last_msg["masked_text"] if (brand_scope and last_msg) else (last_msg["text"] if last_msg else None)
             clean["last_message"] = (
-                {"sender": last_msg["sender"], "text": last_msg["text"], "created_at": last_msg["created_at"]}
+                {"sender": last_msg["sender"], "text": clean_text, "created_at": last_msg["created_at"]}
                 if last_msg
                 else None
             )
@@ -1135,14 +1183,17 @@ def create_app(
 
     @api.get("/api/conversations/{conversation_id}")
     async def get_conversation_detail(request: Request, conversation_id: str, sync_tms: bool = False):
-        _reject_customer_session(request)
+        user = _reject_customer_session(request)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        brand_scope = _resolve_entity_brand(user)
+        if brand_scope and conv["brand"].lower() != brand_scope.lower():
+            raise HTTPException(status_code=403, detail=f"Only {brand_scope} shipments are accessible to your Brand Partner account.")
 
         tms_shipment: dict[str, Any] | None = None
         api_key = _resolve_conv_tms_key(conv)
-        if sync_tms and api_key:
+        if sync_tms and api_key and not brand_scope:
             try:
                 c_for_req = orchestrator._client_for(api_key, conv.get("tms_base_url"))
                 tms_shipment = await c_for_req.get_shipment(conv["awb"], api_key=api_key)
@@ -1160,9 +1211,15 @@ def create_app(
             except TMSError as exc:
                 logger.warning("TMS timeline sync skipped for AWB=%s: %s", conv["awb"], exc)
 
+        raw_msgs = db.get_messages(conversation_id)
+        if brand_scope:
+            msgs_out = [{**m, "text": m.get("masked_text") or m.get("text")} for m in raw_msgs]
+        else:
+            msgs_out = raw_msgs
+
         return {
-            "conversation": _sanitize_conversation(conv),
-            "messages": db.get_messages(conversation_id),
+            "conversation": _sanitize_conversation(conv, mask_for_brand=bool(brand_scope)),
+            "messages": msgs_out,
             "timeline": db.get_timeline(conv["awb"]),
             "voice_calls": db.list_voice_calls(conversation_id),
             "brand_config": get_effective_brand_config(db, conv["brand"]),
@@ -1170,9 +1227,14 @@ def create_app(
         }
 
     @api.post("/api/conversations/{conversation_id}/customer-message")
-    async def simulator_customer_message(conversation_id: str, payload: CustomerTextRequest):
-        if db.get_conversation(conversation_id) is None:
+    async def simulator_customer_message(request: Request, conversation_id: str, payload: CustomerTextRequest):
+        user = _reject_customer_session(request)
+        brand_scope = _resolve_entity_brand(user)
+        conv = db.get_conversation(conversation_id)
+        if conv is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        if brand_scope and str(conv.get("brand") or "").lower() != brand_scope.lower():
+            raise HTTPException(status_code=403, detail=f"Shipment does not belong to {brand_scope}.")
         try:
             res = await orchestrator.process_customer_message(
                 conversation_id=conversation_id,
@@ -1192,7 +1254,8 @@ def create_app(
         }
 
     @api.post("/api/conversations/{conversation_id}/takeover")
-    async def human_takeover(conversation_id: str):
+    async def human_takeover(request: Request, conversation_id: str):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1213,7 +1276,8 @@ def create_app(
         return {"conversation": _sanitize_conversation(updated or conv), "timeline": db.get_timeline(conv["awb"])}
 
     @api.post("/api/conversations/{conversation_id}/release")
-    async def release_takeover(conversation_id: str):
+    async def release_takeover(request: Request, conversation_id: str):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1230,7 +1294,8 @@ def create_app(
         return {"conversation": _sanitize_conversation(updated or conv), "timeline": db.get_timeline(conv["awb"])}
 
     @api.post("/api/conversations/{conversation_id}/ops-message")
-    async def send_ops_message(conversation_id: str, payload: CustomerTextRequest):
+    async def send_ops_message(request: Request, conversation_id: str, payload: CustomerTextRequest):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1551,7 +1616,8 @@ def create_app(
         return updated
 
     @api.post("/api/conversations/{conversation_id}/ops-action")
-    async def execute_ops_action(conversation_id: str, payload: OpsActionRequest):
+    async def execute_ops_action(request: Request, conversation_id: str, payload: OpsActionRequest):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1563,7 +1629,8 @@ def create_app(
         }
 
     @api.post("/api/conversations/{conversation_id}/reminder")
-    async def send_reminder_endpoint(conversation_id: str):
+    async def send_reminder_endpoint(request: Request, conversation_id: str):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1584,7 +1651,8 @@ def create_app(
         }
 
     @api.post("/api/conversations/{conversation_id}/voice-call")
-    async def trigger_voice_call_endpoint(conversation_id: str):
+    async def trigger_voice_call_endpoint(request: Request, conversation_id: str):
+        _reject_customer_session(request, reject_brand=True)
         conv = db.get_conversation(conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1802,7 +1870,8 @@ def create_app(
     # --- Pilot Seed, Live TMS Sandbox Controls & Pincode Verification ---
 
     @api.post("/api/conversations/seed-pilot")
-    async def seed_pilot_conversations(payload: SeedPilotRequest | None = None):
+    async def seed_pilot_conversations(request: Request, payload: SeedPilotRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
         limit = payload.limit if payload else 18
         if not PILOT_NDRS_PATH.exists():
             raise HTTPException(status_code=404, detail="Pilot NDR dataset file missing")
@@ -1937,12 +2006,21 @@ def create_app(
         return await _check_pincode_serviceable(pincode, tms_api_key)
 
     @api.get("/api/brands")
-    async def list_brands():
-        return {"brands": db.list_brand_configs()}
+    async def list_brands(request: Request):
+        user = _reject_customer_session(request)
+        brand_scope = _resolve_entity_brand(user)
+        all_brands = db.list_brand_configs()
+        if brand_scope:
+            scoped = [b for b in all_brands if b["brand"].lower() == brand_scope.lower()]
+            return {"brands": scoped or [get_effective_brand_config(db, brand_scope)]}
+        return {"brands": all_brands}
 
     @api.put("/api/brands/{brand}")
     async def update_brand_config(brand: str, request: Request, payload: BrandConfigUpdateRequest):
-        _reject_customer_session(request)
+        user = _reject_customer_session(request)
+        brand_scope = _resolve_entity_brand(user)
+        if brand_scope and brand.lower() != brand_scope.lower():
+            raise HTTPException(status_code=403, detail=f"You can only modify rules belonging to {brand_scope}.")
         cfg_row = db.upsert_brand_config(
             {
                 "brand": brand,
@@ -1958,7 +2036,8 @@ def create_app(
         return {"brand_config": cfg_row}
 
     @api.post("/api/tms/sandbox-tenant")
-    async def create_live_sandbox_tenant(payload: SandboxTenantRequest | None = None):
+    async def create_live_sandbox_tenant(request: Request, payload: SandboxTenantRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
         name = payload.name if payload else "dellivery-ops-console"
         if client._external_client is not None:
             data = await client.create_sandbox_tenant(name)
@@ -1985,7 +2064,7 @@ def create_app(
 
     @api.post("/api/tms/config")
     async def configure_tms(request: Request, payload: TMSConfigRequest):
-        _reject_customer_session(request)
+        _reject_customer_session(request, reject_brand=True)
         new_key = payload.tms_api_key.strip()
         if len(new_key) < 4:
             raise HTTPException(status_code=422, detail="TMS API key must be at least 4 characters")
@@ -2047,7 +2126,8 @@ def create_app(
         }
 
     @api.post("/api/tms/sandbox-ndr")
-    async def create_live_sandbox_ndr(payload: SandboxNDRRequest):
+    async def create_live_sandbox_ndr(request: Request, payload: SandboxNDRRequest):
+        _reject_customer_session(request, reject_brand=True)
         key = (payload.tms_api_key or state["active_tms_key"] or "").strip()
         if not key:
             raise HTTPException(status_code=400, detail="Create/provide a tms_api_key first")
@@ -2086,7 +2166,8 @@ def create_app(
         }
 
     @api.post("/api/tms/poll")
-    async def trigger_poll(payload: PollRequest | None = None):
+    async def trigger_poll(request: Request, payload: PollRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
         p = payload or PollRequest()
         key = (p.tms_api_key or state["active_tms_key"] or "").strip()
         if not key:
@@ -2119,12 +2200,108 @@ def create_app(
 
     @api.get("/api/eval/summary")
     async def eval_summary(request: Request, refresh: bool = False):
-        _reject_customer_session(request)
+        _reject_customer_session(request, reject_brand=True)
         if state["eval_summary"] is None or refresh:
             state["eval_summary"] = await run_300_eval(db_path=":memory:")
         return state["eval_summary"]
 
     # --- Customer-Only Self-Service APIs (Strictly Scoped & Minimized DTOs) ---
+
+    @api.get("/api/customer/catalog")
+    async def customer_browse_catalog(request: Request, category: str | None = None, q: str | None = None):
+        _require_session_user(request)
+        return {
+            "products": list_catalog(category=category, query=q),
+            "categories": list_categories(),
+        }
+
+    @api.post("/api/customer/shop/orders", status_code=201)
+    async def customer_place_shop_order(request: Request, payload: CustomerPlaceOrderRequest):
+        user = _require_session_user(request)
+        prod = CATALOG_BY_ID.get(payload.product_id)
+        if not prod:
+            raise HTTPException(status_code=404, detail="Selected product is no longer available.")
+
+        pin_check = await _check_pincode_serviceable(payload.pincode)
+        if not pin_check.get("serviceable"):
+            raise HTTPException(status_code=422, detail=f"Sorry, pincode {payload.pincode} is currently not serviceable.")
+
+        city = str(pin_check.get("city") or user.get("hub") or "Bengaluru")
+        total_inr = round(float(prod["price_inr"]) * payload.quantity, 2)
+        working = _next_working_dates(orchestrator._today_ist(), count=5)
+        target_date = working[0]["date"] if working else orchestrator._today_ist().isoformat()
+        conv_id = f"CONV-SHOP-{uuid.uuid4().hex[:10]}"
+        awb = f"DLVSHOP{uuid.uuid4().hex[:6].upper()}"
+        now = now_utc_iso()
+
+        is_prepaid = payload.payment_mode == "PREPAID"
+        txn_id = f"TXN{uuid.uuid4().hex[:10].upper()}" if is_prepaid else None
+        draft: dict[str, Any] = {
+            "landmark": payload.landmark.strip(),
+            "order_origin": "customer_storefront",
+        }
+        if is_prepaid and txn_id:
+            draft["payment_receipt"] = {
+                "txn_id": txn_id,
+                "app": "upi",
+                "app_label": "UPI Online",
+                "paid_at": now,
+                "amount_inr": total_inr,
+            }
+
+        outcome_payload = {
+            "action": "reattempt",
+            "date": target_date,
+            "slot": payload.delivery_slot,
+            **({"txn_id": txn_id, "paid_at": now} if txn_id else {}),
+        }
+
+        created = db.create_conversation(
+            {
+                "id": conv_id,
+                "ndr_id": f"ORD-{awb}",
+                "awb": awb,
+                "brand": prod["brand"],
+                "reason_code": "FUTURE_DELIVERY_REQUESTED",
+                "attempt_no": 1,
+                "payment_mode": "PREPAID" if is_prepaid else "COD",
+                "cod_amount": total_inr,
+                "customer_name": user.get("full_name") or "Shopper",
+                "customer_phone": None,
+                "language": payload.language,
+                "address_line1": payload.address_line1.strip(),
+                "city": city,
+                "pincode": payload.pincode,
+                "items": [{"sku": prod["sku"], "name": prod["name"], "qty": payload.quantity}],
+                "status": "resolved",
+                "outcome_action": "reattempt",
+                "outcome_payload": outcome_payload,
+                "draft": draft,
+                "tms_api_key": "",
+                "tms_base_url": "local://shop",
+                "resolved_at": now,
+            }
+        )
+        db.claim_customer_parcel(user["id"], conv_id)
+
+        slot_txt = _SLOT_DISPLAY.get(payload.delivery_slot, "Morning (9 AM – 1 PM)")
+        pay_txt = f"Paid ₹{int(total_inr)} via UPI ({txn_id})" if is_prepaid else f"Cash on Delivery · ₹{int(total_inr)} due"
+        db.add_timeline_event(
+            awb=awb,
+            conversation_id=conv_id,
+            source="customer",
+            event="ORDER_PLACED",
+            detail=f"{prod['name']} ×{payload.quantity} · Scheduled {target_date} ({slot_txt}) · {pay_txt}",
+        )
+        db.add_message(
+            conv_id,
+            "agent",
+            f"Order confirmed for {prod['name']} (AWB {awb})! Scheduled for {_format_customer_date_label(target_date)} · {slot_txt}. {pay_txt}.",
+            language=payload.language,
+        )
+        refreshed = db.get_conversation(conv_id) or created
+        realtime.broadcast("conversation_updated", {"conversation_id": conv_id, "awb": awb, "action": "shop_order"})
+        return {"order": _build_customer_dto(refreshed)}
 
     @api.get("/api/customer/orders")
     async def customer_list_orders(request: Request):
@@ -2206,6 +2383,8 @@ def create_app(
                     break
         if not conv:
             raise HTTPException(status_code=404, detail=f"No parcel found with waybill {awb}.")
+        if db.is_claimed_by_other_customer(user_id=user["id"], conversation_id=conv["id"]):
+            raise HTTPException(status_code=403, detail="This order belongs to another individual customer account.")
         db.claim_customer_parcel(user["id"], conv["id"])
         return {"order": _build_customer_dto(conv)}
 

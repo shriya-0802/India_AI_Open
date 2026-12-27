@@ -12,7 +12,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=9">
+  <link rel="stylesheet" href="/static/customer.css?v=10">
 </head>
 
 <body>
@@ -163,19 +163,33 @@
         <span id="cust-parcel-total" class="pill-count mono-num">0</span>
       </div>
 
-      <div class="sidebar-search-wrap">
-        <label for="cust-filter-q" class="visually-hidden">Filter your parcels</label>
-        <input type="search" id="cust-filter-q" class="sidebar-search-input" placeholder="Filter item, brand, AWB…">
+      <div id="cust-portal-nav" class="cust-mode-tabs" role="tablist" aria-label="Customer portal sections">
+        <button type="button" id="nav-cust-orders" class="cust-mode-tab active" role="tab" aria-selected="true"
+          data-cust-mode="orders">My Orders</button>
+        <button type="button" id="nav-cust-shop" class="cust-mode-tab" role="tab" aria-selected="false"
+          data-cust-mode="shop">Browse Shop</button>
       </div>
 
-      <div class="sidebar-filter-pills" role="group" aria-label="Filter parcels by status">
-        <button type="button" class="side-filter-pill active" data-cust-filter="all" aria-pressed="true">All</button>
-        <button type="button" class="side-filter-pill" data-cust-filter="action" aria-pressed="false">Action</button>
-        <button type="button" class="side-filter-pill" data-cust-filter="scheduled" aria-pressed="false">Scheduled</button>
-        <button type="button" class="side-filter-pill" data-cust-filter="paid" aria-pressed="false">Paid ✓</button>
+      <div id="cust-rail-shop-hint" class="rail-shop-hint" hidden>
+        <strong>D2C Direct Checkout</strong>
+        <p>Every order you place creates a private shipment visible only in your account.</p>
       </div>
 
-      <ul id="cust-parcel-list" class="orders-list" role="list"></ul>
+      <div id="cust-rail-orders-controls">
+        <div class="sidebar-search-wrap">
+          <label for="cust-filter-q" class="visually-hidden">Filter your parcels</label>
+          <input type="search" id="cust-filter-q" class="sidebar-search-input" placeholder="Filter item, brand, AWB…">
+        </div>
+
+        <div class="sidebar-filter-pills" role="group" aria-label="Filter parcels by status">
+          <button type="button" class="side-filter-pill active" data-cust-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="side-filter-pill" data-cust-filter="action" aria-pressed="false">Action</button>
+          <button type="button" class="side-filter-pill" data-cust-filter="scheduled" aria-pressed="false">Scheduled</button>
+          <button type="button" class="side-filter-pill" data-cust-filter="paid" aria-pressed="false">Paid ✓</button>
+        </div>
+
+        <ul id="cust-parcel-list" class="orders-list" role="list"></ul>
+      </div>
 
       <div class="rail-footer">
         <div class="sidebar-lang-box" aria-label="Preferred support language">
@@ -236,12 +250,48 @@
       </header>
 
       <main id="customer-main" class="tracker-container">
+        <!-- D2C Storefront Panel -->
+        <section id="cust-shop-panel" class="cust-shop-panel" aria-label="D2C Product Storefront" hidden>
+          <div class="shop-banner surface-card">
+            <div class="shop-banner-copy">
+              <span class="shop-eyebrow">Dellivery Verified D2C Brands</span>
+              <h2>Shop directly &amp; track in your personal portal</h2>
+              <p>Place Cash on Delivery or instant UPI orders across boAt, Mamaearth, Bewakoof, Wakefit, and Sugar Cosmetics. Orders appear immediately inside <strong>My Orders</strong>.</p>
+            </div>
+            <div class="shop-banner-metrics">
+              <div class="shop-metric-pill">
+                <strong id="shop-brand-count" class="mono-num">5</strong>
+                <span>Partner Brands</span>
+              </div>
+              <div class="shop-metric-pill">
+                <strong id="shop-eta-badge">24–48h</strong>
+                <span>Express Dispatch</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="shop-toolbar">
+            <div class="shop-search-box">
+              <label for="shop-search-input" class="visually-hidden">Search D2C products</label>
+              <input type="search" id="shop-search-input" class="shop-search-input"
+                placeholder="Search products, category, or brand…">
+            </div>
+            <div id="shop-category-bar" class="shop-category-bar" role="group" aria-label="Filter products by category">
+              <button type="button" class="shop-cat-pill active" data-shop-cat="all" aria-pressed="true">All Categories</button>
+            </div>
+          </div>
+
+          <ul id="shop-products-grid" class="shop-products-grid" role="list"></ul>
+          <p id="shop-empty-note" class="empty-note" hidden>No matching products found. Clear your search or switch categories.</p>
+        </section>
+
         <!-- Empty state -->
         <article id="cust-empty-state" class="surface-card empty-order-card" hidden>
           <img src="/static/images/delivery-journey.jpg" alt="Parcel delivery courier heading to doorstep"
             class="empty-illus" width="320" height="178">
           <h2>No active deliveries linked yet</h2>
-          <p>Enter your <strong>Waybill (AWB)</strong> above to track live courier movement, pick delivery slots, or pay via UPI.</p>
+          <p>Browse our verified D2C catalog to place a new order, or enter a <strong>Waybill (AWB)</strong> above to track an existing delivery.</p>
+          <button type="button" id="cust-empty-browse-btn" class="cta-primary empty-browse-btn">Browse D2C Products</button>
         </article>
 
         <div id="cust-parcel-detail" class="stage-workbench" hidden>
@@ -665,6 +715,7 @@
               <div id="cust-chat-messages" class="chat-feed" aria-live="polite"></div>
 
               <div class="quick-replies-row" aria-label="Quick replies">
+                <button type="button" id="cust-qr-confirm" class="quick-reply-pill quick-reply-confirm" data-msg="Haan sahi hai" hidden>✓ Haan sahi hai</button>
                 <button type="button" class="quick-reply-pill" data-msg="Deliver tomorrow morning please">Tomorrow morning</button>
                 <button type="button" class="quick-reply-pill" data-msg="Parso shaam mein aa jao bhaiya">Evening drop</button>
                 <button type="button" class="quick-reply-pill" data-msg="Please call when outside gate">Call at gate</button>
@@ -673,7 +724,7 @@
               <form id="cust-chat-form" class="chat-composer">
                 <label for="cust-chat-input" class="visually-hidden">Type a message to delivery care</label>
                 <textarea id="cust-chat-input" rows="1"
-                  placeholder="Write in English, Hinglish, हिन्दी, or தமிழ்…"></textarea>
+                  placeholder="Message delivery care…"></textarea>
                 <button type="submit" id="cust-chat-send" class="btn btn-primary">Send</button>
               </form>
             </article>
@@ -838,7 +889,98 @@
     </div>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=9"></script>
+  <dialog id="shop-checkout-dialog" class="checkout-dialog" closedby="any" aria-labelledby="shop-checkout-title">
+    <form id="shop-checkout-form" class="dialog-inner checkout-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow-tag" id="shop-checkout-brand">D2C PARTNER</p>
+          <h3 id="shop-checkout-title">Complete Your Order</h3>
+        </div>
+        <button type="button" id="shop-checkout-close" class="icon-close-btn" aria-label="Close checkout">✕</button>
+      </header>
+
+      <div class="checkout-summary-bar">
+        <div>
+          <strong id="shop-checkout-item">Product Name</strong>
+          <small id="shop-checkout-unit">₹0 each</small>
+        </div>
+        <span id="shop-checkout-total" class="checkout-total-amt mono-num">₹0</span>
+      </div>
+
+      <div class="shop-form-grid">
+        <div class="field">
+          <label for="shop-qty-select">Quantity</label>
+          <select id="shop-qty-select">
+            <option value="1" selected>1 unit</option>
+            <option value="2">2 units</option>
+            <option value="3">3 units</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="shop-lang-select">Preferred Care Language</label>
+          <select id="shop-lang-select">
+            <option value="en">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hi">Hindi (हिन्दी)</option>
+            <option value="ta">Tamil (தமிழ்)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="shop-addr-line1">Delivery street address, house / flat no.</label>
+        <input type="text" id="shop-addr-line1" required placeholder="e.g. Flat 304, Oakwood Towers, Indiranagar">
+      </div>
+
+      <div class="shop-form-grid">
+        <div class="field">
+          <label for="shop-addr-landmark">Nearby landmark</label>
+          <input type="text" id="shop-addr-landmark" placeholder="e.g. Near Metro Gate 2">
+        </div>
+        <div class="field">
+          <label for="shop-addr-pincode">6-digit Pincode</label>
+          <input type="text" id="shop-addr-pincode" required inputmode="numeric" maxlength="6" placeholder="560038">
+          <span id="shop-pin-live" class="field-hint">Enter a serviceable 6-digit pincode</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="shop-slot-select">Preferred delivery window</label>
+        <select id="shop-slot-select">
+          <option value="morning">Morning (9 AM - 1 PM)</option>
+          <option value="afternoon">Afternoon (1 PM - 5 PM)</option>
+          <option value="evening">Evening (5 PM - 9 PM)</option>
+        </select>
+      </div>
+
+      <fieldset class="shop-pay-fieldset">
+        <legend>Payment Mode</legend>
+        <label class="pay-mode-choice">
+          <input type="radio" name="shop_payment_mode" value="COD" checked>
+          <span>
+            <strong>Cash on Delivery (COD)</strong>
+            <small>Pay cash or UPI at your doorstep</small>
+          </span>
+        </label>
+        <label class="pay-mode-choice">
+          <input type="radio" name="shop_payment_mode" value="PREPAID">
+          <span>
+            <strong>Instant UPI Prepaid</strong>
+            <small>Priority dispatch with confirmed contactless handoff</small>
+          </span>
+        </label>
+      </fieldset>
+
+      <p id="shop-checkout-err" class="form-error-note" role="alert" hidden></p>
+
+      <div class="modal-actions-row">
+        <button type="button" id="shop-checkout-cancel" class="btn-outline">Cancel</button>
+        <button type="submit" id="shop-confirm-order-btn" class="cta-primary">Place Order</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/static/customer.js?v=10"></script>
 </body>
 
 </html>

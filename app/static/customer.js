@@ -5,7 +5,7 @@ import {
   esc,
   formatTime,
   getInitials,
-} from "/static/js/api.js?v=17";
+} from "/static/js/api.js?v=18";
 
 const state = {
   user: null,
@@ -18,6 +18,12 @@ const state = {
   realtimeTimer: null,
   lastLocalMutationAt: 0,
   audioBlobUrl: null,
+  portalMode: "orders",
+  catalog: [],
+  categories: [],
+  shopCategory: "all",
+  shopQuery: "",
+  checkoutProduct: null,
 };
 
 function showToast(text) {
@@ -111,6 +117,8 @@ document.getElementById("cust-login-form").addEventListener("submit", async (e) 
       }),
     });
     await enterCustomerPortal(res.user);
+    switchCustomerSection("orders");
+    loadCatalog().catch(() => {});
   } catch (err) {
     showAuthAlert(err.message);
   } finally {
@@ -135,6 +143,8 @@ document.getElementById("cust-signup-form").addEventListener("submit", async (e)
       }),
     });
     await enterCustomerPortal(res.user);
+    switchCustomerSection("orders");
+    loadCatalog().catch(() => {});
     showToast(`Welcome, ${res.user.full_name}!`);
   } catch (err) {
     showAuthAlert(err.message);
@@ -399,7 +409,7 @@ function renderOrderDetail(order) {
         resumeTitle.textContent = "WhatsApp & SMS alerts paused (STOP active)";
         resumeCopy.textContent = "You opted out of updates. Tap Resume to restore slot selection and notifications.";
       } else {
-        resumeTitle.textContent = "Order marked for Return to Store (RTO)";
+        resumeTitle.textContent = "Order scheduled for Return to Seller";
         resumeCopy.textContent = "Changed your mind? Re-activate this delivery with one tap to pick a slot again.";
       }
     }
@@ -591,6 +601,19 @@ function renderOrderDetail(order) {
   } else {
     voiceBox.hidden = true;
     audioEl.removeAttribute("src");
+  }
+
+  const confirmQr = document.getElementById("cust-qr-confirm");
+  if (confirmQr) {
+    confirmQr.hidden = order.status_key !== "confirming";
+    confirmQr.dataset.msg =
+      order.language === "ta"
+        ? "ஆம் சரி"
+        : order.language === "hi"
+          ? "हाँ सही है"
+          : order.language === "en"
+            ? "Yes confirm please"
+            : "Haan sahi hai";
   }
 
   // Live Chat Messages
@@ -1082,6 +1105,302 @@ document.getElementById("cust-btn-cancel-confirm").addEventListener("click", asy
   }
 });
 
+// ---------- D2C PRODUCT STOREFRONT & PERSONAL ORDER CHECKOUT ----------
+
+function categoryProductArt(category, color) {
+  const accent = esc(color || "#fc8019");
+  if (category.includes("Audio") || category.includes("Wearable")) {
+    return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><rect x="12" y="16" width="56" height="48" rx="16" fill="${accent}" fill-opacity="0.14"/><path d="M27 42v-4a13 13 0 0 1 26 0v4" stroke="${accent}" stroke-width="3.2" stroke-linecap="round"/><rect x="22" y="38" width="9" height="16" rx="4.5" fill="${accent}"/><rect x="49" y="38" width="9" height="16" rx="4.5" fill="${accent}"/></svg>`;
+  }
+  if (category.includes("Skin") || category.includes("Hair") || category.includes("Beauty")) {
+    return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><circle cx="40" cy="40" r="26" fill="${accent}" fill-opacity="0.14"/><rect x="30" y="30" width="20" height="32" rx="6" fill="${accent}"/><rect x="35" y="18" width="10" height="12" rx="3" fill="${accent}" fill-opacity="0.72"/><rect x="34" y="40" width="12" height="10" rx="2" fill="#fff" fill-opacity="0.85"/></svg>`;
+  }
+  if (category.includes("Home") || category.includes("Sleep")) {
+    return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><rect x="12" y="20" width="56" height="40" rx="14" fill="${accent}" fill-opacity="0.14"/><rect x="20" y="29" width="40" height="22" rx="9" fill="${accent}"/><path d="M28 36c6 3 18 3 24 0" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  }
+  return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><rect x="12" y="16" width="56" height="48" rx="16" fill="${accent}" fill-opacity="0.14"/><path d="M24 27l8-6h16l8 6-6 9-4-3v25H34V33l-4 3-6-9Z" fill="${accent}"/></svg>`;
+}
+
+function renderCatalogCategories() {
+  const bar = document.getElementById("shop-category-bar");
+  if (!bar) return;
+  const cats = ["all", ...(state.categories || [])];
+  bar.innerHTML = cats
+    .map((cat) => {
+      const active = state.shopCategory === cat;
+      const label = cat === "all" ? "All Categories" : cat;
+      return `<button type="button" class="shop-cat-pill${active ? " active" : ""}" data-shop-cat="${esc(cat)}" aria-pressed="${active}">${esc(label)}</button>`;
+    })
+    .join("");
+  bar.querySelectorAll("[data-shop-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.shopCategory = btn.dataset.shopCat || "all";
+      renderCatalogCategories();
+      renderCatalogGrid();
+    });
+  });
+}
+
+function renderCatalogGrid() {
+  const grid = document.getElementById("shop-products-grid");
+  const emptyNote = document.getElementById("shop-empty-note");
+  if (!grid) return;
+  const q = (state.shopQuery || "").trim().toLowerCase();
+  const filtered = (state.catalog || []).filter((p) => {
+    if (state.shopCategory !== "all" && p.category !== state.shopCategory) return false;
+    if (q) {
+      const hay = `${p.name} ${p.brand} ${p.category} ${p.description}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (emptyNote) emptyNote.hidden = filtered.length > 0;
+  grid.innerHTML = filtered
+    .map((p) => {
+      const mrp = Number(p.mrp_inr || 0);
+      const price = Number(p.price_inr || 0);
+      const savePct = Number.isFinite(Number(p.discount_pct))
+        ? Math.round(Number(p.discount_pct))
+        : mrp > price && mrp > 0
+          ? Math.round(((mrp - price) / mrp) * 100)
+          : 0;
+      const tags = (p.highlights || [])
+        .slice(0, 2)
+        .map((h) => `<span class="prod-tag">${esc(h)}</span>`)
+        .join("");
+      return `
+        <li class="product-card">
+          <div class="prod-art-box" style="background:linear-gradient(135deg, ${esc(p.brand_color || "#fc8019")}12, #ffffff)">
+            ${categoryProductArt(p.category || "", p.brand_color)}
+            ${p.badge ? `<span class="prod-badge">${esc(p.badge)}</span>` : ""}
+          </div>
+          <div class="prod-body">
+            <div class="prod-brand-line">
+              <span class="prod-brand-dot" style="background:${esc(p.brand_color || "#fc8019")}" aria-hidden="true"></span>
+              <span>${esc(p.brand)}</span>
+              <span class="prod-rating mono-num">${esc(p.rating)} ★</span>
+            </div>
+            <h3 class="prod-title">${esc(p.name)}</h3>
+            <p class="prod-desc">${esc(p.description)}</p>
+            <div class="prod-tags">${tags}</div>
+            <div class="prod-price-row">
+              <div>
+                <strong class="prod-price mono-num">₹${Math.round(price)}</strong>
+                ${mrp > price ? `<span class="prod-mrp mono-num">₹${Math.round(mrp)}</span>` : ""}
+                ${savePct > 0 ? `<span class="prod-save">${savePct}% OFF</span>` : ""}
+              </div>
+              <button type="button" class="btn btn-primary btn-sm prod-order-btn" data-prod-id="${esc(p.id)}">Order Now</button>
+            </div>
+          </div>
+        </li>
+      `;
+    })
+    .join("");
+
+  grid.querySelectorAll(".prod-order-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const prod = (state.catalog || []).find((x) => x.id === btn.dataset.prodId);
+      if (prod) openShopCheckout(prod);
+    });
+  });
+}
+
+async function loadCatalog() {
+  const data = await apiFetch("/api/customer/catalog");
+  state.catalog = data.products || [];
+  state.categories = data.categories || [];
+  const brandCount = new Set(state.catalog.map((p) => p.brand)).size;
+  const brandCountEl = document.getElementById("shop-brand-count");
+  if (brandCountEl && brandCount > 0) brandCountEl.textContent = String(brandCount);
+  renderCatalogCategories();
+  renderCatalogGrid();
+}
+
+function switchCustomerSection(mode) {
+  state.portalMode = mode === "shop" ? "shop" : "orders";
+  document.body.dataset.custMode = state.portalMode;
+
+  const isShop = state.portalMode === "shop";
+  const shopTab = document.getElementById("nav-cust-shop");
+  const ordersTab = document.getElementById("nav-cust-orders");
+  if (shopTab) {
+    shopTab.classList.toggle("active", isShop);
+    shopTab.setAttribute("aria-selected", String(isShop));
+  }
+  if (ordersTab) {
+    ordersTab.classList.toggle("active", !isShop);
+    ordersTab.setAttribute("aria-selected", String(!isShop));
+  }
+
+  const ordersControls = document.getElementById("cust-rail-orders-controls");
+  const shopHint = document.getElementById("cust-rail-shop-hint");
+  const shopPanel = document.getElementById("cust-shop-panel");
+  const emptyCard = document.getElementById("cust-empty-state");
+  const detailWrap = document.getElementById("cust-parcel-detail");
+  const mobBar = document.getElementById("cust-mobile-bar");
+
+  if (ordersControls) ordersControls.hidden = isShop;
+  if (shopHint) shopHint.hidden = !isShop;
+  if (shopPanel) shopPanel.hidden = !isShop;
+
+  if (isShop) {
+    if (emptyCard) emptyCard.hidden = true;
+    if (detailWrap) detailWrap.hidden = true;
+    if (mobBar) mobBar.hidden = true;
+    if (!state.catalog.length) {
+      loadCatalog().catch((err) => showToast(err.message));
+    }
+  } else {
+    const hasOrders = (state.orders || []).length > 0;
+    if (emptyCard) emptyCard.hidden = hasOrders;
+    if (detailWrap) detailWrap.hidden = !hasOrders;
+    if (mobBar) mobBar.hidden = !hasOrders;
+    if (hasOrders) {
+      const target = state.selectedOrder || state.orders.find((o) => o.id === state.selectedId) || state.orders[0];
+      if (target) {
+        state.selectedId = target.id;
+        renderOrderDetail(target);
+      }
+    }
+  }
+}
+
+function updateShopCheckoutTotal() {
+  const prod = state.checkoutProduct;
+  if (!prod) return;
+  const qty = Number(document.getElementById("shop-qty-select")?.value || 1);
+  const total = Math.round(prod.price_inr * qty);
+  const totalEl = document.getElementById("shop-checkout-total");
+  if (totalEl) totalEl.textContent = `₹${total}`;
+}
+
+function openShopCheckout(prod) {
+  state.checkoutProduct = prod;
+  document.getElementById("shop-checkout-brand").textContent = `${prod.brand} · ${prod.eta_label || "Express Dispatch"}`;
+  document.getElementById("shop-checkout-item").textContent = prod.name;
+  document.getElementById("shop-checkout-unit").textContent = `₹${Math.round(prod.price_inr)} per unit`;
+  document.getElementById("shop-qty-select").value = "1";
+  const cityHint = state.user?.hub || "Bengaluru";
+  const addrInput = document.getElementById("shop-addr-line1");
+  if (addrInput && !addrInput.value) addrInput.value = `14th Main, Indiranagar, ${cityHint}`;
+  const lmInput = document.getElementById("shop-addr-landmark");
+  if (lmInput && !lmInput.value) lmInput.value = "Near Metro Station";
+  const pinInput = document.getElementById("shop-addr-pincode");
+  if (pinInput && !pinInput.value) pinInput.value = "560038";
+  const errEl = document.getElementById("shop-checkout-err");
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  updateShopCheckoutTotal();
+  checkShopPincodeLive(pinInput?.value || "");
+  document.getElementById("shop-checkout-dialog")?.showModal();
+}
+
+async function checkShopPincodeLive(pin) {
+  const hintEl = document.getElementById("shop-pin-live");
+  if (!hintEl) return;
+  const clean = (pin || "").trim();
+  if (!/^\d{6}$/.test(clean)) {
+    hintEl.textContent = "Enter a valid 6-digit Indian pincode";
+    hintEl.className = "field-hint";
+    return;
+  }
+  try {
+    const res = await apiFetch(`/api/pincodes/${encodeURIComponent(clean)}`);
+    if (res.serviceable) {
+      hintEl.textContent = `✓ Pincode ${res.pincode} serviceable for dispatch`;
+      hintEl.className = "field-hint is-ok";
+    } else {
+      hintEl.textContent = `✕ Pincode ${res.pincode} is currently unserviceable`;
+      hintEl.className = "field-hint is-bad";
+    }
+  } catch {
+    hintEl.textContent = "Enter a 6-digit serviceable pincode";
+    hintEl.className = "field-hint";
+  }
+}
+
+document.getElementById("nav-cust-orders")?.addEventListener("click", () => switchCustomerSection("orders"));
+document.getElementById("nav-cust-shop")?.addEventListener("click", () => switchCustomerSection("shop"));
+document.getElementById("cust-empty-browse-btn")?.addEventListener("click", () => switchCustomerSection("shop"));
+
+document.getElementById("shop-search-input")?.addEventListener("input", (e) => {
+  state.shopQuery = e.target.value || "";
+  renderCatalogGrid();
+});
+
+document.getElementById("shop-qty-select")?.addEventListener("change", updateShopCheckoutTotal);
+document.getElementById("shop-addr-pincode")?.addEventListener("input", (e) => {
+  const clean = (e.target.value || "").replace(/\D/g, "").slice(0, 6);
+  if (e.target.value !== clean) e.target.value = clean;
+  checkShopPincodeLive(clean);
+});
+
+document.getElementById("shop-checkout-close")?.addEventListener("click", () => {
+  document.getElementById("shop-checkout-dialog")?.close();
+});
+document.getElementById("shop-checkout-cancel")?.addEventListener("click", () => {
+  document.getElementById("shop-checkout-dialog")?.close();
+});
+
+document.getElementById("shop-checkout-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.checkoutProduct) return;
+  const btn = document.getElementById("shop-confirm-order-btn");
+  const errEl = document.getElementById("shop-checkout-err");
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  btn.disabled = true;
+  btn.textContent = "Placing order…";
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const paymentMode =
+      document.querySelector('#shop-checkout-form input[name="shop_payment_mode"]:checked')?.value || "COD";
+    const res = await apiFetch("/api/customer/shop/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        product_id: state.checkoutProduct.id,
+        quantity: Number(document.getElementById("shop-qty-select")?.value || 1),
+        payment_mode: paymentMode,
+        address_line1: document.getElementById("shop-addr-line1")?.value.trim() || "",
+        landmark: document.getElementById("shop-addr-landmark")?.value.trim() || "",
+        pincode: document.getElementById("shop-addr-pincode")?.value.trim() || "",
+        delivery_slot: document.getElementById("shop-slot-select")?.value || "morning",
+        language: document.getElementById("shop-lang-select")?.value || "en",
+      }),
+    });
+    document.getElementById("shop-checkout-dialog")?.close();
+    const created = res.order;
+    if (created) {
+      if (!state.orders.some((o) => o.id === created.id)) {
+        state.orders.unshift(created);
+      }
+      state.selectedId = created.id;
+      state.selectedOrder = created;
+      const totalEl = document.getElementById("cust-parcel-total");
+      if (totalEl) totalEl.textContent = String(state.orders.length);
+      renderParcelList();
+      switchCustomerSection("orders");
+      upsertOrderInState(created);
+      showToast(`Order placed! Waybill ${created.awb} added to your portal.`);
+    }
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } else {
+      showToast(err.message);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Place Order";
+  }
+});
+
 // ---------- LIVE SUPPORT CHAT ----------
 
 const chatForm = document.getElementById("cust-chat-form");
@@ -1435,6 +1754,8 @@ function connectRealtimeStream() {
     const session = await apiFetch("/api/auth/me");
     if (session.authenticated && session.user) {
       await enterCustomerPortal(session.user);
+      switchCustomerSection("orders");
+      loadCatalog().catch(() => {});
       return;
     }
   } catch (err) {

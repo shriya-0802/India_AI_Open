@@ -273,7 +273,7 @@ class ConversationOrchestrator:
             current_language=conv["language"],
         )
         lang = parsed.language or conv["language"] or "en"
-        is_local_pilot = conv.get("tms_base_url") == "local://pilot"
+        is_local_pilot = str(conv.get("tms_base_url") or "").startswith("local://")
         api_key = "" if is_local_pilot else (conv.get("tms_api_key") or self.settings.tms_api_key)
         client = self._client_for(api_key, conv.get("tms_base_url"))
 

@@ -711,6 +711,18 @@ class Database:
                 (user_id, conversation_id, now),
             )
 
+    def is_claimed_by_other_customer(self, *, user_id: str, conversation_id: str) -> bool:
+        with self.session() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM customer_parcel_claims
+                WHERE conversation_id = ? AND user_id != ?
+                LIMIT 1
+                """,
+                (conversation_id, user_id),
+            ).fetchone()
+            return row is not None
+
     def list_customer_conversations(
         self,
         *,
@@ -725,7 +737,13 @@ class Database:
                 SELECT DISTINCT c.* FROM conversations c
                 LEFT JOIN customer_parcel_claims cl ON cl.conversation_id = c.id AND cl.user_id = ?
                 WHERE cl.user_id IS NOT NULL
-                   OR (? != '' AND lower(trim(COALESCE(c.customer_name, ''))) = ?)
+                   OR (
+                     NOT EXISTS (
+                       SELECT 1 FROM customer_parcel_claims cl_other
+                       WHERE cl_other.conversation_id = c.id
+                     )
+                     AND ? != '' AND lower(trim(COALESCE(c.customer_name, ''))) = ?
+                   )
                 ORDER BY c.updated_at DESC
                 LIMIT ?
                 """,
@@ -741,7 +759,16 @@ class Database:
                 SELECT 1 FROM conversations c
                 LEFT JOIN customer_parcel_claims cl ON cl.conversation_id = c.id AND cl.user_id = ?
                 WHERE c.id = ?
-                  AND (cl.user_id IS NOT NULL OR (? != '' AND lower(trim(COALESCE(c.customer_name, ''))) = ?))
+                  AND (
+                    cl.user_id IS NOT NULL
+                    OR (
+                      NOT EXISTS (
+                        SELECT 1 FROM customer_parcel_claims cl_other
+                        WHERE cl_other.conversation_id = c.id
+                      )
+                      AND ? != '' AND lower(trim(COALESCE(c.customer_name, ''))) = ?
+                    )
+                  )
                 LIMIT 1
                 """,
                 (user_id, conversation_id, clean_name, clean_name),

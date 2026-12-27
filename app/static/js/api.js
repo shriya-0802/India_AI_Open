@@ -65,8 +65,18 @@ export const ROLE_PROFILES = {
     navOrder: ["view-brands", "view-overview", "view-whatsapp"],
     navLabels: {
       "view-brands": "Brand Rules",
-      "view-overview": "Partner Summary",
+      "view-overview": "Brand Summary",
       "view-whatsapp": "Shopper View",
+    },
+    viewMetaOverrides: {
+      "view-brands": {
+        title: "Your Brand Recovery Rules",
+        subtitle: "Manage assistant tone, permitted actions, voice IVR fallback, and languages for your brand",
+      },
+      "view-overview": {
+        title: "Brand Recovery Summary",
+        subtitle: "View delivery recovery metrics, language outcomes, and freight savings scoped to your brand",
+      },
     },
   },
 };
