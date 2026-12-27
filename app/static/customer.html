@@ -11,7 +11,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=16">
+  <link rel="stylesheet" href="/static/customer.css?v=17">
 </head>
 
 <body>
@@ -250,6 +250,9 @@
             <button type="button" id="hdr-btn-bag" class="hdr-bag-btn" aria-controls="bag-drawer-dialog" aria-expanded="false">
               <span>🛍️ <span id="ui-bag-btn-label">Bag</span></span>
               <span id="bag-count-badge" class="bag-count-badge mono-num">0</span>
+            </button>
+            <button type="button" id="hdr-btn-reset-proto" class="hdr-chip-btn hdr-reset-btn" title="Reset prototype actions and restore fresh sample orders">
+              ↺ <span id="ui-reset-proto-label">Reset Data</span>
             </button>
             <span id="cust-rt-pill" class="sync-badge"><span class="sync-dot" aria-hidden="true"></span><span id="ui-live-label">Live</span></span>
           </div>
@@ -1137,6 +1140,24 @@
     </form>
   </dialog>
 
+  <!-- PROTOTYPE DATA RESET MODAL -->
+  <dialog id="cust-reset-proto-dialog" class="checkout-dialog" closedby="any" aria-labelledby="cust-reset-proto-title">
+    <div class="dialog-inner checkout-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow-tag">PROTOTYPE RESET</p>
+          <h1 id="cust-reset-proto-title" class="dialog-h1">Reset all prototype actions?</h1>
+        </div>
+        <button type="button" class="dialog-close-btn" data-close-dialog="cust-reset-proto-dialog" aria-label="Close prototype reset confirmation">✕</button>
+      </header>
+      <p class="dialog-sub">This resets orders you placed, shopping bag items, saved addresses, wishlist hearts, chat replies, pinned drop locations, and partner hub edits back to fresh sample data while keeping you signed in.</p>
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-outline" data-close-dialog="cust-reset-proto-dialog" autofocus>Keep Changes</button>
+        <button type="button" id="cust-btn-confirm-reset-proto" class="btn btn-danger">Reset Demo Data</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- SHOPPING BAG SLIDE-OUT DRAWER (Top-Layer Swipeable <dialog> per Modern Web Guidance) -->
   <dialog id="bag-drawer-dialog" class="Drawer bag-drawer" aria-labelledby="bag-drawer-title">
     <div class="Drawer-scroller">
@@ -1541,7 +1562,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=18"></script>
+  <script type="module" src="/static/customer.js?v=19"></script>
 </body>
 
 </html>

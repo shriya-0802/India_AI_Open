@@ -4629,3 +4629,13 @@ input[type="checkbox"][switch]:focus-visible {
     margin-block: 4px;
   }
 }
+
+.hdr-reset-btn {
+  border-color: #f4d3cf;
+  color: #b42318;
+  background: #fff8f7;
+}
+.hdr-reset-btn:hover {
+  border-color: #e5484d;
+  background: #feeceb;
+}

@@ -425,6 +425,9 @@
             <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none"><path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
             Load Sample Orders
           </button>
+          <button type="button" id="btn-reset-prototype" class="btn btn-outline-danger btn-sm" title="Reset prototype actions across all portals back to fresh baseline demo data">
+            ↺ Reset Data
+          </button>
           <button type="button" id="btn-reset-db" class="btn btn-outline-danger btn-sm" title="Clear workspace orders, messages, timelines, and test users" hidden>
             Reset DB
           </button>
@@ -1497,6 +1500,15 @@
     </div>
   </dialog>
 
+  <dialog id="reset-prototype-dialog" closedby="any" aria-labelledby="reset-proto-title">
+    <h1 id="reset-proto-title" class="dialog-title">Reset Prototype Actions?</h1>
+    <p class="muted-xs mt-sm">This restores the clean 18-order demo baseline across Customer, Care Desk, Desk Lead, Brand Partner, and Executive HQ portals—clearing custom chats, urgent flags, claims, brand policy edits, RTO benchmark tweaks, and temporary users while keeping your active session signed in.</p>
+    <div class="dialog-footer mt-sm">
+      <button type="button" id="btn-cancel-reset-proto" class="btn btn-outline" autofocus>Keep Changes</button>
+      <button type="button" id="btn-confirm-reset-proto" class="btn btn-danger">Reset Demo Data</button>
+    </div>
+  </dialog>
+
   <dialog id="ops-delete-account-dialog" closedby="any" aria-labelledby="ops-del-acc-title">
     <h1 id="ops-del-acc-title" class="dialog-title">Delete your account?</h1>
     <p class="muted-xs mt-sm">This permanently deletes your login profile and ends all active sessions. Partner shipments remain safely stored for hub operations.</p>
@@ -1513,6 +1525,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=34"></script>
+  <script type="module" src="/static/app.js?v=35"></script>
 </body>
 </html>

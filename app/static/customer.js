@@ -3360,6 +3360,54 @@ document.getElementById("cust-btn-toggle-alerts")?.addEventListener("click", asy
   }
 });
 
+const custResetProtoDialog = document.getElementById("cust-reset-proto-dialog");
+document.getElementById("hdr-btn-reset-proto")?.addEventListener("click", () => {
+  custResetProtoDialog?.showModal();
+});
+
+document.getElementById("cust-btn-confirm-reset-proto")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Resetting…";
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch("/api/prototype/reset", { method: "POST" });
+    state.bag = [];
+    persistBagToStorage();
+    updateBagUI();
+    state.selectedId = null;
+    state.selectedOrder = null;
+    state.listFilter = "all";
+    const filterInput = document.getElementById("cust-filter-q");
+    if (filterInput) filterInput.value = "";
+    document.querySelectorAll("[data-cust-filter]").forEach((b) => {
+      const on = b.dataset.custFilter === "all";
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    state.shopBrand = "all";
+    state.shopCategory = "all";
+    state.shopDeal = "";
+    state.shopQuery = "";
+    applyPortalLanguage("en");
+    custResetProtoDialog?.close("reset");
+    await Promise.all([
+      loadCustomerOrders({ allowDemoSeed: true }),
+      loadSavedAddresses(),
+      loadWishlist(),
+      loadCustomerProfile(),
+    ]);
+    switchCustomerSection("orders");
+    showToast(`Prototype data reset (${res.total || 0} clean sample deliveries restored)`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+});
+
 // ---------- ACCOUNT DELETION ----------
 
 const custDelAccDialog = document.getElementById("cust-delete-account-dialog");
@@ -3430,11 +3478,22 @@ function connectRealtimeStream() {
   state.realtimeSource = createSharedRealtimeClient({
     onConnected: () => pill?.classList.add("is-live"),
     onDisconnected: () => pill?.classList.remove("is-live"),
-    onUpdate: () => {
+    onUpdate: (payload = {}) => {
       if (Date.now() - state.lastLocalMutationAt < 350) return;
       if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
       state.realtimeTimer = setTimeout(async () => {
         try {
+          if (payload?.type === "database_reset") {
+            state.selectedId = null;
+            state.selectedOrder = null;
+            await Promise.all([
+              loadCustomerOrders({ allowDemoSeed: true }),
+              loadSavedAddresses(),
+              loadWishlist(),
+              loadCustomerProfile(),
+            ]);
+            return;
+          }
           await loadCustomerOrders({ allowDemoSeed: false });
         } catch {
           // Ignore transient reconnect error

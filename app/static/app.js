@@ -273,6 +273,8 @@ function applyRoleExperience(user, animateSwitch = true) {
   const newNdrBtn = document.getElementById("btn-sidebar-new-ndr");
   if (newNdrBtn) newNdrBtn.hidden = !isStaff;
 
+  const resetProtoBtn = document.getElementById("btn-reset-prototype");
+  if (resetProtoBtn) resetProtoBtn.hidden = isCustomer;
   const resetDbBtn = document.getElementById("btn-reset-db");
   if (resetDbBtn) resetDbBtn.hidden = !isAdminLead;
 
@@ -3329,6 +3331,68 @@ document.getElementById("btn-confirm-reset-db")?.addEventListener("click", async
   }
 });
 
+const resetProtoModal = document.getElementById("reset-prototype-dialog");
+attachDialogBackdropDismiss(resetProtoModal);
+
+document.getElementById("btn-reset-prototype")?.addEventListener("click", () => {
+  resetProtoModal?.showModal();
+});
+
+document.getElementById("btn-cancel-reset-proto")?.addEventListener("click", () => {
+  resetProtoModal?.close("cancel");
+});
+
+document.getElementById("btn-confirm-reset-proto")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Resetting…";
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch("/api/prototype/reset", { method: "POST" });
+    resetProtoModal?.close("reset");
+    state.selectedId = null;
+    state.selectedDetail = null;
+    state.conversations = [];
+    state.overviewConversations = [];
+    state.overviewBrand = "all";
+    state.triageFilter = "all";
+    state.timelineFilter = "all";
+    state.availableBrands = [];
+    state.brands = [];
+    state.selectedBrand = null;
+
+    const searchInp = document.getElementById("filter-search");
+    if (searchInp) searchInp.value = "";
+    ["filter-status", "filter-reason", "filter-lang", "filter-brand"].forEach((id) => {
+      const sel = document.getElementById(id);
+      if (sel) sel.value = "all";
+    });
+    const humanChk = document.getElementById("filter-needs-human");
+    if (humanChk) humanChk.checked = false;
+    document.querySelectorAll(".triage-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.triage === "all"));
+    document.querySelectorAll(".tl-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.tlSource === "all"));
+    const leadFb = document.getElementById("lead-assign-feedback");
+    if (leadFb) leadFb.hidden = true;
+    const simOut = document.getElementById("brand-sim-output");
+    if (simOut) simOut.hidden = true;
+    const scaleSel = document.getElementById("exec-scale-select");
+    if (scaleSel) scaleSel.value = "1";
+
+    await Promise.all([
+      refreshHealthAndMetrics(),
+      loadQueue(),
+      state.activeView === "view-brands" || state.roleProfile?.key === "brand" ? loadBrands() : Promise.resolve(),
+    ]);
+    showToast(`Prototype data reset (${res.total || 0} baseline sample deliveries restored)`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+});
+
 const opsDelAccountModal = document.getElementById("ops-delete-account-dialog");
 attachDialogBackdropDismiss(opsDelAccountModal);
 
@@ -3747,6 +3811,12 @@ function connectRealtimeStream() {
           if (payload.type === "database_reset") {
             state.selectedId = null;
             state.selectedDetail = null;
+            const leadFb = document.getElementById("lead-assign-feedback");
+            if (leadFb) leadFb.hidden = true;
+            const simOut = document.getElementById("brand-sim-output");
+            if (simOut) simOut.hidden = true;
+            const scaleSel = document.getElementById("exec-scale-select");
+            if (scaleSel) scaleSel.value = "1";
           }
           await Promise.all([refreshHealthAndMetrics(), loadQueue({ fromFilter: payload.type === "database_reset" })]);
           if (tmsModal?.open) {
@@ -3759,7 +3829,7 @@ function connectRealtimeStream() {
           ) {
             await selectConversation(state.selectedId);
           }
-          if (payload.type === "brand_updated" && state.activeView === "view-brands") {
+          if ((payload.type === "brand_updated" || payload.type === "database_reset") && (state.activeView === "view-brands" || state.roleProfile?.key === "brand")) {
             await loadBrands();
           }
         } catch {

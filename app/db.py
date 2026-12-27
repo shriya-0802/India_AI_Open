@@ -1129,6 +1129,7 @@ class Database:
         *,
         keep_user_ids: list[str] | None = None,
         reset_brand_configs: bool = True,
+        reset_customer_artifacts: bool = False,
     ) -> dict[str, int]:
         """Clear transactional delivery, chat, timeline, outbox, and optional brand/user runtime state."""
         keep_ids = [str(uid).strip() for uid in (keep_user_ids or []) if str(uid).strip()]
@@ -1158,17 +1159,20 @@ class Database:
             if reset_brand_configs:
                 conn.execute("DELETE FROM brand_configs")
 
-            if keep_ids:
-                placeholders = ",".join("?" for _ in keep_ids)
-                conn.execute(f"DELETE FROM customer_wishlist WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
-                conn.execute(f"DELETE FROM customer_preferences WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
-                conn.execute(f"DELETE FROM customer_addresses WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
-                users_removed = _count("users", f"WHERE id NOT IN ({placeholders})", tuple(keep_ids))
-                conn.execute(f"DELETE FROM users WHERE id NOT IN ({placeholders})", tuple(keep_ids))
-            else:
+            if reset_customer_artifacts or not keep_ids:
                 conn.execute("DELETE FROM customer_wishlist")
                 conn.execute("DELETE FROM customer_preferences")
                 conn.execute("DELETE FROM customer_addresses")
+
+            if keep_ids:
+                placeholders = ",".join("?" for _ in keep_ids)
+                if not reset_customer_artifacts:
+                    conn.execute(f"DELETE FROM customer_wishlist WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
+                    conn.execute(f"DELETE FROM customer_preferences WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
+                    conn.execute(f"DELETE FROM customer_addresses WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
+                users_removed = _count("users", f"WHERE id NOT IN ({placeholders})", tuple(keep_ids))
+                conn.execute(f"DELETE FROM users WHERE id NOT IN ({placeholders})", tuple(keep_ids))
+            else:
                 users_removed = _count("users")
                 conn.execute("DELETE FROM users")
             cleared["users_removed"] = users_removed

@@ -2843,6 +2843,42 @@ def create_app(
             "brand_configs_count": len(db.list_brand_configs()),
         }
 
+    @api.post("/api/prototype/reset")
+    async def reset_prototype_demo(request: Request):
+        """Reset all interactive prototype actions across every portal back to clean baseline deliveries & rules."""
+        user = _require_session_user(request)
+        keep_ids = ["USR-ANANYA", "USR-BOAT", "USR-KARAN", "USR-FATIMA", "USR-RITU"]
+        if user and user.get("id") and str(user["id"]) not in keep_ids:
+            keep_ids.append(str(user["id"]))
+
+        cleared = db.reset_runtime_data(
+            keep_user_ids=keep_ids,
+            reset_brand_configs=True,
+            reset_customer_artifacts=True,
+        )
+        seed_brand_configs(db)
+        _seed_default_users(db)
+        cfg.avg_rto_cost_inr = 175.0
+        cfg.auto_poll_tms = False
+        state["eval_summary"] = None
+
+        seeded_created, total = await _run_seed_pilot(18)
+        actor_role = _resolve_role_profile(user.get("role")).get("role_key") if user else "demo"
+        realtime.broadcast(
+            "database_reset",
+            {"seed_pilot": True, "prototype_reset": True, "total": total, "actor_role": actor_role},
+        )
+        return {
+            "ok": True,
+            "prototype_reset": True,
+            "actor_role": actor_role,
+            "cleared": cleared,
+            "seeded_created": seeded_created,
+            "total": total,
+            "assumed_rto_cost_inr": cfg.avg_rto_cost_inr,
+            "brand_configs_count": len(db.list_brand_configs()),
+        }
+
     @api.get("/api/pincodes/{pincode}")
     async def check_pincode_endpoint(pincode: str, tms_api_key: str | None = None):
         return await _check_pincode_serviceable(pincode, tms_api_key)

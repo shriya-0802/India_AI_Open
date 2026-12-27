@@ -562,3 +562,85 @@ def test_role_specific_claim_next_auto_distribute_priority_language_and_brand_si
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_prototype_reset_available_on_all_portals_and_restores_baseline():
+    async def _run():
+        settings = Settings(database_path=":memory:", llm_provider="none", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # Anonymous caller gets 401
+            assert (await client.post("/api/prototype/reset")).status_code == 401
+
+            # 1. Customer Portal (Ananya) places custom storefront order + saves address + wishlist, then resets prototype
+            assert (await client.post("/api/auth/demo", json={"email": "ananya@customer.dellivery.in"})).status_code == 200
+            r_ord = await client.post(
+                "/api/customer/shop/orders",
+                json={
+                    "product_id": "PROD-BOAT-141",
+                    "quantity": 1,
+                    "payment_mode": "COD",
+                    "address_line1": "99 Custom Prototype Way",
+                    "landmark": "Near Metro",
+                    "pincode": "560038",
+                },
+            )
+            assert r_ord.status_code == 201
+            shop_awb = r_ord.json()["order"]["awb"]
+            await client.post(
+                "/api/customer/addresses",
+                json={"label": "ProtoAddr", "address_line1": "99 Custom Way", "pincode": "560038"},
+            )
+            await client.post("/api/customer/wishlist/PROD-BOAT-141")
+
+            r_cust_reset = await client.post("/api/prototype/reset")
+            assert r_cust_reset.status_code == 200
+            cust_body = r_cust_reset.json()
+            assert cust_body["ok"] is True
+            assert cust_body["prototype_reset"] is True
+            assert cust_body["total"] == 18
+            assert (await client.get("/api/auth/me")).json()["authenticated"] is True
+            cust_orders_after = (await client.get("/api/customer/orders")).json()["orders"]
+            assert all(o["awb"] != shop_awb for o in cust_orders_after)
+            assert (await client.get("/api/customer/addresses")).json()["addresses"] == []
+            assert (await client.get("/api/customer/wishlist")).json()["products"] == []
+
+            # 2. Ops Specialist (Karan) claims next + flags urgent, then resets prototype
+            assert (await client.post("/api/auth/demo", json={"email": "karan@dellivery.in"})).status_code == 200
+            r_claim = await client.post("/api/ops/claim-next", json={})
+            assert r_claim.status_code == 200
+            cid = r_claim.json()["conversation"]["id"]
+            await client.post(f"/api/conversations/{cid}/priority", json={"priority_level": "urgent"})
+            r_agent_reset = await client.post("/api/prototype/reset")
+            assert r_agent_reset.status_code == 200
+            assert r_agent_reset.json()["total"] == 18
+            cmd_after = (await client.get("/api/ops/command-summary")).json()
+            assert cmd_after["urgent_orders"] == []
+
+            # 3. Brand Partner (Neha - boAt) modifies boAt rule, then resets prototype
+            assert (await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})).status_code == 200
+            await client.put(
+                "/api/brands/boAt",
+                json={
+                    "tone": "formal",
+                    "allowed_actions": ["reattempt"],
+                    "languages": ["en"],
+                    "voice_fallback_enabled": False,
+                    "max_reattempt_days": 1,
+                    "ops_escalation_note": "Temporary edit",
+                },
+            )
+            r_brand_reset = await client.post("/api/prototype/reset")
+            assert r_brand_reset.status_code == 200
+            boat_cfg = next(b for b in (await client.get("/api/brands")).json()["brands"] if b["brand"] == "boAt")
+            assert boat_cfg["tone"] == "youthful"
+
+            # 4. Executive (Ritu) calibrates RTO cost benchmark to ₹200, then resets prototype back to ₹175
+            assert (await client.post("/api/auth/demo", json={"email": "ritu@dellivery.in"})).status_code == 200
+            assert (await client.post("/api/ops/policy", json={"assumed_rto_cost_inr": 200})).status_code == 200
+            r_exec_reset = await client.post("/api/prototype/reset")
+            assert r_exec_reset.status_code == 200
+            assert r_exec_reset.json()["assumed_rto_cost_inr"] == 175.0
+            assert (await client.get("/api/metrics")).json()["assumed_rto_cost_inr"] == 175.0
+
+    asyncio.run(_run())
