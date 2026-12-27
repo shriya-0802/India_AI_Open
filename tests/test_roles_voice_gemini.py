@@ -442,3 +442,123 @@ def test_role_portal_extensions_claim_voice_sweep_policy_and_outbox_retry():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_role_specific_claim_next_auto_distribute_priority_language_and_brand_sim():
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRFEAT1",
+                "awb": "DLVFEAT01",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "customer": {"name": "Ananya Nair", "phone": "9840011223", "preferred_language": "en"},
+                "address": {"line1": "10 Indiranagar", "city": "Bengaluru", "pincode": "560038"},
+            }
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRFEAT2",
+                "awb": "DLVFEAT02",
+                "brand": "Bewakoof",
+                "reason_code": "COD_NOT_READY",
+                "customer": {"name": "Rohan Kumar", "phone": "9811122334", "preferred_language": "hinglish"},
+                "address": {"line1": "44 Andheri West", "city": "Mumbai", "pincode": "400053"},
+            }
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRFEAT3",
+                "awb": "DLVFEAT03",
+                "brand": "boAt",
+                "reason_code": "ADDRESS_ISSUE",
+                "customer": {"name": "Karthik S", "phone": "9790011223", "preferred_language": "ta"},
+                "address": {"line1": "14 Adyar Main Rd", "city": "Chennai", "pincode": "600020"},
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            tms_api_key="test_role_feat_key",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                c1 = (await client.post("/api/eval/conversations", json={"awb": "DLVFEAT01", "tms_api_key": "test_role_feat_key"})).json()["conversation_id"]
+                _c2 = (await client.post("/api/eval/conversations", json={"awb": "DLVFEAT02", "tms_api_key": "test_role_feat_key"})).json()["conversation_id"]
+                _c3 = (await client.post("/api/eval/conversations", json={"awb": "DLVFEAT03", "tms_api_key": "test_role_feat_key"})).json()["conversation_id"]
+
+                # 1. Karan (agent): Claim Next + Flag Urgent Priority + Switch Language + blocked from Auto-Distribute
+                assert (await client.post("/api/auth/demo", json={"email": "karan@dellivery.in"})).status_code == 200
+                r_next = await client.post("/api/ops/claim-next", json={"brand": "boAt"})
+                assert r_next.status_code == 200
+                next_data = r_next.json()
+                assert next_data["claimed"] is True
+                assert next_data["assigned_specialist"]["name"] == "Karan Malhotra"
+                claimed_id = next_data["conversation"]["id"]
+
+                r_prio = await client.post(
+                    f"/api/conversations/{claimed_id}/priority",
+                    json={"priority_level": "urgent", "reason": "VIP repeat delivery"},
+                )
+                assert r_prio.status_code == 200
+                assert r_prio.json()["conversation"]["draft"]["priority_flag"]["level"] == "urgent"
+                assert r_prio.json()["conversation"]["status"] == "escalated"
+
+                r_lang = await client.post(
+                    f"/api/conversations/{claimed_id}/language",
+                    json={"language": "hi"},
+                )
+                assert r_lang.status_code == 200
+                assert r_lang.json()["conversation"]["language"] == "hi"
+                assert any(ev["event"] == "OPS_LANGUAGE_SWITCHED" for ev in r_lang.json()["timeline"])
+
+                assert (await client.post("/api/ops/auto-distribute", json={})).status_code == 403
+
+                # Verify my_summary, urgent_orders, and pincode_hotspots in command-summary
+                cmd_agent = (await client.get("/api/ops/command-summary")).json()
+                assert cmd_agent["my_summary"]["claimed_total"] >= 1
+                assert cmd_agent["my_summary"]["urgent_count"] >= 1
+                assert any(u["id"] == claimed_id for u in cmd_agent["urgent_orders"])
+                assert len(cmd_agent["pincode_hotspots"]) >= 1
+
+                # 2. Fatima (lead): Auto-distribute remaining unclaimed queue evenly across specialists
+                assert (await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})).status_code == 200
+                r_dist = await client.post("/api/ops/auto-distribute", json={"limit": 10})
+                assert r_dist.status_code == 200
+                assert r_dist.json()["assigned_count"] == 2
+                assert len(r_dist.json()["assigned_awbs"]) == 2
+
+                # Clear priority on c1 if it was claimed
+                await client.post(f"/api/conversations/{c1}/priority", json={"priority_level": "normal"})
+
+                # 3. Neha (brand - boAt): Can simulate live brand policy copy for boAt, forbidden for Bewakoof
+                assert (await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})).status_code == 200
+                r_sim = await client.post(
+                    "/api/brands/boAt/preview-message",
+                    json={"reason_code": "COD_NOT_READY", "language": "hinglish", "tone": "youthful", "max_reattempt_days": 2},
+                )
+                assert r_sim.status_code == 200
+                sim_data = r_sim.json()
+                assert sim_data["brand"] == "boAt"
+                assert "boAt" in sim_data["message"]
+                assert sim_data["max_reattempt_days"] == 2
+
+                assert (
+                    await client.post(
+                        "/api/brands/Bewakoof/preview-message",
+                        json={"reason_code": "COD_NOT_READY", "language": "en"},
+                    )
+                ).status_code == 403
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

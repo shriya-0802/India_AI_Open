@@ -203,8 +203,16 @@ class CustomerPreferencesRequest(BaseModel):
     safe_drop_otp: bool = False
     drop_mode: str = Field(default="doorstep", pattern="^(doorstep|security_gate|hub_pickup)$")
     pickup_point: str = Field(default="", max_length=120)
+    drop_spot: str = Field(default="", max_length=60)
     alternate_contact: str = Field(default="", max_length=80)
     delivery_note: str = Field(default="", max_length=160)
+
+
+class CustomerLocationPinRequest(BaseModel):
+    drop_spot: str = Field(..., min_length=2, max_length=60)
+    landmark: str = Field(default="", max_length=120)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 class CustomerFeedbackRequest(BaseModel):
@@ -324,6 +332,30 @@ class VoiceSweepRequest(BaseModel):
 
 class OpsPolicyUpdateRequest(BaseModel):
     assumed_rto_cost_inr: int = Field(..., ge=100, le=500)
+
+
+class OpsPriorityRequest(BaseModel):
+    priority_level: str = Field(default="urgent", pattern="^(urgent|normal)$")
+    reason: str = Field(default="Needs immediate desk verification", max_length=160)
+
+
+class OpsClaimNextRequest(BaseModel):
+    brand: str | None = None
+    language: str | None = None
+
+
+class OpsAutoDistributeRequest(BaseModel):
+    brand: str | None = None
+    limit: int = Field(default=12, ge=1, le=50)
+
+
+class BrandPreviewMessageRequest(BaseModel):
+    reason_code: str = Field(default="COD_NOT_READY", max_length=64)
+    language: str = Field(default="hinglish", pattern="^(en|hinglish|hi|ta)$")
+    tone: str | None = Field(default=None, pattern="^(friendly|youthful|formal)$")
+    allowed_actions: list[str] | None = None
+    voice_fallback_enabled: bool | None = None
+    max_reattempt_days: int | None = Field(default=None, ge=1, le=7)
 
 
 # --- Auth & Helpers ---
@@ -517,7 +549,7 @@ def _sanitize_conversation(conv: dict[str, Any], *, mask_for_brand: bool = False
         out["address_line1"] = f"{out.get('city') or 'Metro'} · PIN {out.get('pincode') or '******'}"
         out["customer_name"] = mask_pii(out.get("customer_name") or "Shopper", customer_name=out.get("customer_name"))
         if isinstance(out.get("draft"), dict):
-            hidden_ops = {"internal_notes", "assigned_specialist"}
+            hidden_ops = {"internal_notes", "assigned_specialist", "priority_flag"}
             if any(k in out["draft"] for k in hidden_ops):
                 out["draft"] = {k: v for k, v in out["draft"].items() if k not in hidden_ops}
     return out
@@ -580,12 +612,112 @@ _PIN_PREFIX_DIRECTORY: dict[str, tuple[str, str]] = {
     "700": ("Kolkata", "Salt Lake Hub"),
 }
 
+_PIN_GEO_COORDS: dict[str, tuple[float, float]] = {
+    "110": (28.5450, 77.2732),
+    "122": (28.4950, 77.0895),
+    "201": (28.6279, 77.3649),
+    "226": (26.8467, 80.9462),
+    "302": (26.9124, 75.7873),
+    "380": (23.0225, 72.5714),
+    "400": (19.1136, 72.8697),
+    "411": (18.5362, 73.8940),
+    "500": (17.4435, 78.3772),
+    "560": (12.9716, 77.6412),
+    "600": (13.0418, 80.2341),
+    "700": (22.5867, 88.4171),
+}
+
 _HERO_RIDERS: tuple[tuple[str, str], ...] = (
     ("Vikram S.", "4.9"),
     ("Karthik R.", "4.8"),
     ("Sandeep M.", "4.9"),
     ("Arjun K.", "4.9"),
 )
+
+
+def _derive_deliverable_location(
+    *,
+    awb: str,
+    city: str,
+    pincode: str,
+    address_line1: str,
+    landmark: str,
+    status_key: str,
+    courier_partner: dict[str, str],
+    preferences: dict[str, Any],
+    hub_label: str,
+) -> dict[str, Any]:
+    from urllib.parse import quote_plus
+
+    clean_pin = (pincode or "").strip()
+    pin_prefix = clean_pin[:3]
+    dir_entry = _PIN_PREFIX_DIRECTORY.get(pin_prefix)
+    base_lat, base_lng = _PIN_GEO_COORDS.get(pin_prefix, (12.9716, 77.6412))
+    digest = hashlib.sha256(f"{awb}:{clean_pin}".encode("utf-8")).hexdigest()
+    off_lat = ((int(digest[:4], 16) % 36) - 18) * 0.0012
+    off_lng = ((int(digest[4:8], 16) % 36) - 18) * 0.0012
+    dest_lat = round(base_lat + off_lat, 4)
+    dest_lng = round(base_lng + off_lng, 4)
+    dist_km = round(1.8 + (int(digest[8:12], 16) % 48) / 10.0, 1)
+    eta_mins = int(round(8 + dist_km * 4.2))
+    valid_pin = clean_pin.isdigit() and len(clean_pin) == 6
+    serviceable = valid_pin and not clean_pin.startswith("000") and clean_pin != "999999"
+
+    dispatch_hub = (dir_entry[1] if dir_entry else hub_label) or f"{city or 'Metro'} Express Hub"
+    zone_city = (city or (dir_entry[0] if dir_entry else "") or "Metro").strip()
+    drop_mode = str(preferences.get("drop_mode") or "doorstep")
+    drop_spot = str(preferences.get("drop_spot") or "").strip()
+    if not drop_spot:
+        if drop_mode == "hub_pickup" and preferences.get("pickup_point"):
+            drop_spot = str(preferences["pickup_point"])
+        elif drop_mode == "security_gate" or preferences.get("leave_at_gate"):
+            drop_spot = "Main Security Gate"
+        else:
+            drop_spot = "Customer Doorstep"
+
+    if status_key == "returned":
+        stage_loc = f"Returning from {dispatch_hub} to Seller Warehouse"
+        progress_pct = 18
+    elif drop_mode == "hub_pickup" and status_key == "scheduled":
+        stage_loc = f"Ready for self-pickup · {preferences.get('pickup_point') or dispatch_hub}"
+        progress_pct = 92
+    elif status_key == "scheduled":
+        stage_loc = f"Staged at {dispatch_hub} · Assigned to {courier_partner.get('name', 'Express Rider')}"
+        progress_pct = 82
+    elif status_key == "confirming":
+        stage_loc = f"Hold at {dispatch_hub} · Final slot confirmation pending"
+        progress_pct = 58
+    else:
+        stage_loc = f"Held safely at {dispatch_hub} · Awaiting your drop instruction"
+        progress_pct = 36
+
+    query_parts = [p for p in (address_line1, landmark, zone_city, clean_pin) if p]
+    maps_q = quote_plus(", ".join(query_parts) or zone_city)
+    maps_url = f"https://www.google.com/maps/search/?api=1&query={maps_q}"
+    if preferences.get("pinned_lat") is not None and preferences.get("pinned_lng") is not None:
+        dest_lat = round(float(preferences["pinned_lat"]), 4)
+        dest_lng = round(float(preferences["pinned_lng"]), 4)
+        maps_url = f"https://www.google.com/maps/search/?api=1&query={dest_lat},{dest_lng}"
+
+    return {
+        "dispatch_hub": dispatch_hub,
+        "zone_label": f"{zone_city} · PIN {clean_pin or '—'}",
+        "city": zone_city,
+        "pincode": clean_pin,
+        "address_line1": address_line1,
+        "landmark": landmark,
+        "drop_mode": drop_mode,
+        "drop_spot": drop_spot,
+        "serviceable": serviceable,
+        "serviceability_label": "Express Zone Active" if serviceable else "Verify Pincode Needed",
+        "distance_km": dist_km,
+        "eta_minutes": eta_mins,
+        "hub_coords": {"lat": round(base_lat, 4), "lng": round(base_lng, 4)},
+        "dest_coords": {"lat": dest_lat, "lng": dest_lng},
+        "current_stage_location": stage_loc,
+        "route_progress_pct": progress_pct,
+        "maps_url": maps_url,
+    }
 
 
 def _derive_courier_and_pin(awb: str, city: str) -> tuple[str, dict[str, str], list[dict[str, str]]]:
@@ -763,10 +895,25 @@ def _to_customer_parcel_dto(
         "safe_drop_otp": bool(raw_prefs.get("safe_drop_otp", False)),
         "drop_mode": str(raw_prefs.get("drop_mode") or "doorstep"),
         "pickup_point": str(raw_prefs.get("pickup_point") or ""),
+        "drop_spot": str(raw_prefs.get("drop_spot") or ""),
+        "pinned_lat": raw_prefs.get("pinned_lat"),
+        "pinned_lng": raw_prefs.get("pinned_lng"),
         "alternate_contact": str(raw_prefs.get("alternate_contact") or ""),
         "delivery_note": str(raw_prefs.get("delivery_note") or ""),
     }
     safe_drop_pin, courier_partner, pickup_hubs = _derive_courier_and_pin(conv["awb"], city)
+    hub_lbl = f"{city} Express Hub" if city else "Dellivery Express Hub"
+    location_info = _derive_deliverable_location(
+        awb=conv["awb"],
+        city=city,
+        pincode=pin,
+        address_line1=line1,
+        landmark=str(draft.get("landmark") or ""),
+        status_key=status_key,
+        courier_partner=courier_partner,
+        preferences=preferences,
+        hub_label=hub_lbl,
+    )
     raw_fb = draft.get("customer_feedback")
     customer_feedback = dict(raw_fb) if isinstance(raw_fb, dict) else None
     callback_requested = bool(draft.get("callback_requested", False) or conv.get("handed_to_ops", False))
@@ -810,6 +957,12 @@ def _to_customer_parcel_dto(
         "city": city,
         "pincode": pin,
         "address_display": ", ".join(addr_parts) if addr_parts else "Address confirmation requested",
+        "location_info": location_info,
+        "pincode_serviceable": {
+            "serviceable": location_info["serviceable"],
+            "label": location_info["serviceability_label"],
+            "hub": location_info["dispatch_hub"],
+        },
         "language": conv.get("language") or "en",
         "supported_languages": list(brand_cfg.get("languages") or ["en", "hinglish", "hi", "ta"]),
         "preferences": preferences,
@@ -2037,15 +2190,208 @@ def create_app(
 
         eval_sum = state.get("eval_summary")
         active_key = (state["active_tms_key"] or "").strip()
+
+        sess_user = _session_user(request)
+        me_email = str(sess_user.get("email") or "").lower() if sess_user else ""
+        my_summary = {"claimed_total": 0, "claimed_rescued": 0, "claimed_active": 0, "claimed_escalated": 0, "urgent_count": 0}
+        urgent_orders: list[dict[str, Any]] = []
+        pin_map: dict[str, dict[str, Any]] = {}
+
+        for c in convs:
+            draft_c = c.get("draft") or {}
+            assignee = draft_c.get("assigned_specialist") if isinstance(draft_c, dict) else None
+            pflag = draft_c.get("priority_flag") if isinstance(draft_c, dict) else None
+            st_c = str(c.get("status") or "open")
+            if assignee and me_email and str(assignee.get("email") or "").lower() == me_email:
+                my_summary["claimed_total"] += 1
+                if st_c == "resolved":
+                    my_summary["claimed_rescued"] += 1
+                elif st_c == "escalated" or c.get("handed_to_ops"):
+                    my_summary["claimed_escalated"] += 1
+                elif st_c in ("open", "awaiting_confirmation"):
+                    my_summary["claimed_active"] += 1
+            if isinstance(pflag, dict) and pflag.get("level") == "urgent" and st_c not in ("resolved", "rto_confirmed", "opted_out"):
+                my_summary["urgent_count"] += 1
+                urgent_orders.append({
+                    "id": c["id"],
+                    "awb": c["awb"],
+                    "brand": c["brand"],
+                    "customer_name": c.get("customer_name") or "Customer",
+                    "reason": pflag.get("reason") or "Urgent",
+                    "flagged_by": pflag.get("flagged_by") or "Ops Desk",
+                })
+            pin_val = str(c.get("pincode") or "").strip()
+            if pin_val:
+                prow = pin_map.setdefault(pin_val, {"pincode": pin_val, "city": c.get("city") or "Metro", "open": 0, "total": 0, "rescued": 0})
+                prow["total"] += 1
+                if st_c == "resolved":
+                    prow["rescued"] += 1
+                elif st_c in ("open", "awaiting_confirmation", "escalated"):
+                    prow["open"] += 1
+
+        pin_hotspots = sorted(pin_map.values(), key=lambda x: (-x["open"], -x["total"]))[:6]
         return {
             "assumed_rto_cost_inr": cfg.avg_rto_cost_inr,
+            "auto_poll_tms": bool(cfg.auto_poll_tms),
+            "ai_status": llm_client.status(),
             "sla": sla,
+            "my_summary": my_summary,
+            "urgent_orders": urgent_orders[:6],
+            "pincode_hotspots": pin_hotspots,
             "team_workload": team_rows,
             "hub_backlog": hub_rows,
             "outbox_stats": db.get_outbox_stats(),
             "rate_limit": rate_limiter.stats(active_key) if active_key else {"used": 0, "limit": 29, "remaining": 29, "window_seconds": 60},
             "eval_accuracy_pct": eval_sum.get("accuracy_pct") if isinstance(eval_sum, dict) else None,
         }
+
+    @api.post("/api/ops/claim-next")
+    async def ops_claim_next_order(request: Request, payload: OpsClaimNextRequest | None = None):
+        user = _reject_customer_session(request, reject_brand=True)
+        p = payload or OpsClaimNextRequest()
+        candidates = db.list_conversations(
+            brand=p.brand if p.brand and p.brand.lower() != "all" else None,
+            language=p.language if p.language and p.language.lower() != "all" else None,
+            limit=250,
+        )
+        priority_status = {"escalated": 0, "open": 1, "awaiting_confirmation": 2}
+        unclaimed = [
+            c for c in candidates
+            if str(c.get("status") or "open") in priority_status
+            and not (isinstance(c.get("draft"), dict) and c["draft"].get("assigned_specialist", {}).get("name"))
+        ]
+        unclaimed.sort(key=lambda x: (priority_status.get(str(x.get("status") or "open"), 9), str(x.get("created_at") or "")))
+        if not unclaimed:
+            return {"claimed": False, "conversation": None, "message": "All open holds already have an owner"}
+
+        target = unclaimed[0]
+        draft = dict(target.get("draft") or {})
+        assignee_obj = {
+            "email": str(user.get("email") if user else "karan@dellivery.in").lower(),
+            "name": str(user.get("full_name") if user else "Ops Specialist"),
+            "role": str(user.get("role") if user else "Ops Specialist"),
+            "hub": str(user.get("hub") if user else "Mumbai Bhiwandi Hub"),
+            "claimed_by": str(user.get("full_name") if user else "Ops Specialist"),
+            "claimed_at": now_utc_iso(),
+        }
+        draft["assigned_specialist"] = assignee_obj
+        updated = db.update_conversation(target["id"], draft=draft) or target
+        db.add_timeline_event(
+            awb=target["awb"],
+            conversation_id=target["id"],
+            source="ops",
+            event="OPS_CLAIMED",
+            detail=f"Auto-claimed next open hold by {assignee_obj['name']}",
+        )
+        realtime.broadcast("conversation_updated", {"conversation_id": target["id"], "awb": target["awb"], "action": "claim_next"})
+        return {
+            "claimed": True,
+            "assigned_specialist": assignee_obj,
+            "conversation": _sanitize_conversation(updated),
+        }
+
+    @api.post("/api/ops/auto-distribute")
+    async def ops_auto_distribute_queue(request: Request, payload: OpsAutoDistributeRequest | None = None):
+        user = _reject_customer_session(request, reject_brand=True)
+        if user and _resolve_role_profile(user.get("role")).get("role_key") == "agent":
+            raise HTTPException(status_code=403, detail="Queue rebalancing requires NDR Desk Lead or Executive role.")
+        p = payload or OpsAutoDistributeRequest()
+        brand_filter = p.brand.strip() if p.brand and p.brand.strip() and p.brand.strip().lower() != "all" else None
+        rows = db.list_conversations(brand=brand_filter, limit=250)
+        unclaimed = [
+            r for r in rows
+            if str(r.get("status") or "open") in ("open", "awaiting_confirmation", "escalated")
+            and not (isinstance(r.get("draft"), dict) and r["draft"].get("assigned_specialist", {}).get("name"))
+        ][: p.limit]
+
+        desk_roster = [
+            db.get_user_by_email("karan@dellivery.in"),
+            db.get_user_by_email("fatima@dellivery.in"),
+        ]
+        roster = [u for u in desk_roster if u is not None]
+        if not roster and user:
+            roster = [user]
+
+        distribution: dict[str, int] = {}
+        assigned_awbs: list[str] = []
+        for idx, conv in enumerate(unclaimed):
+            owner = roster[idx % len(roster)]
+            draft = dict(conv.get("draft") or {})
+            assignee_obj = {
+                "email": str(owner.get("email") or "").lower(),
+                "name": str(owner.get("full_name") or "Partner Desk"),
+                "role": str(owner.get("role") or "Ops Specialist"),
+                "hub": str(owner.get("hub") or "NDR Desk"),
+                "claimed_by": str(user.get("full_name") if user else "Hub Lead"),
+                "claimed_at": now_utc_iso(),
+            }
+            draft["assigned_specialist"] = assignee_obj
+            db.update_conversation(conv["id"], draft=draft)
+            db.add_timeline_event(
+                awb=conv["awb"],
+                conversation_id=conv["id"],
+                source="ops",
+                event="OPS_AUTO_ASSIGNED",
+                detail=f"Assigned by Desk Lead to {assignee_obj['name']}",
+            )
+            distribution[assignee_obj["name"]] = distribution.get(assignee_obj["name"], 0) + 1
+            assigned_awbs.append(str(conv.get("awb") or conv["id"]))
+
+        realtime.broadcast("metrics_updated", {"action": "auto_distribute", "assigned": len(assigned_awbs)})
+        return {"assigned_count": len(assigned_awbs), "distribution": distribution, "assigned_awbs": assigned_awbs}
+
+    @api.post("/api/conversations/{conversation_id}/priority")
+    async def set_conversation_priority(request: Request, conversation_id: str, payload: OpsPriorityRequest):
+        user = _reject_customer_session(request, reject_brand=True)
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        draft = dict(conv.get("draft") or {})
+        if payload.priority_level == "urgent":
+            draft["priority_flag"] = {
+                "level": "urgent",
+                "reason": payload.reason.strip() or "Needs immediate desk follow-up",
+                "flagged_by": str(user.get("full_name") if user else "Ops Specialist"),
+                "flagged_at": now_utc_iso(),
+            }
+            next_status = "escalated" if conv.get("status") in ("open", "awaiting_confirmation") else conv.get("status")
+            updated = db.update_conversation(conversation_id, draft=draft, handed_to_ops=True, status=next_status) or conv
+            db.add_timeline_event(
+                awb=conv["awb"],
+                conversation_id=conversation_id,
+                source="ops",
+                event="OPS_PRIORITY_ESCALATED",
+                detail=f"Urgent flag ({draft['priority_flag']['flagged_by']}): {draft['priority_flag']['reason']}",
+            )
+        else:
+            draft.pop("priority_flag", None)
+            updated = db.update_conversation(conversation_id, draft=draft) or conv
+            db.add_timeline_event(
+                awb=conv["awb"],
+                conversation_id=conversation_id,
+                source="ops",
+                event="OPS_PRIORITY_CLEARED",
+                detail="Cleared urgent priority flag",
+            )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "priority_updated"})
+        return {"conversation": _sanitize_conversation(updated), "timeline": db.get_timeline(conv["awb"])}
+
+    @api.post("/api/conversations/{conversation_id}/language")
+    async def set_ops_conversation_language(request: Request, conversation_id: str, payload: CustomerLanguageRequest):
+        user = _reject_customer_session(request, reject_brand=True)
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        updated = db.update_conversation(conversation_id, language=payload.language) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="ops",
+            event="OPS_LANGUAGE_SWITCHED",
+            detail=f"{user.get('full_name') if user else 'Ops'} set language to {payload.language}",
+        )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "language_updated"})
+        return {"conversation": _sanitize_conversation(updated), "timeline": db.get_timeline(conv["awb"])}
 
     @api.post("/api/ops/policy")
     async def update_ops_policy(request: Request, payload: OpsPolicyUpdateRequest):
@@ -2530,6 +2876,41 @@ def create_app(
         )
         realtime.broadcast("brand_updated", {"brand": brand})
         return {"brand_config": cfg_row}
+
+    @api.post("/api/brands/{brand}/preview-message")
+    async def preview_brand_policy_message(brand: str, request: Request, payload: BrandPreviewMessageRequest):
+        user = _reject_customer_session(request)
+        brand_scope = _resolve_entity_brand(user)
+        if brand_scope and brand.lower() != brand_scope.lower():
+            raise HTTPException(status_code=403, detail=f"You can only simulate rules belonging to {brand_scope}.")
+        saved_cfg = get_effective_brand_config(db, brand)
+        effective_cfg = {
+            **saved_cfg,
+            "tone": payload.tone or saved_cfg.get("tone", "friendly"),
+            "allowed_actions": payload.allowed_actions if payload.allowed_actions is not None else saved_cfg.get("allowed_actions", []),
+            "voice_fallback_enabled": payload.voice_fallback_enabled if payload.voice_fallback_enabled is not None else saved_cfg.get("voice_fallback_enabled", True),
+            "max_reattempt_days": payload.max_reattempt_days or saved_cfg.get("max_reattempt_days", 3),
+        }
+        sample_conv = {
+            "brand": brand,
+            "awb": "DLVPREVIEW01",
+            "cod_amount": 899,
+            "items": [{"name": f"{brand} Bestseller", "qty": 1}],
+            "reason_code": payload.reason_code,
+            "courier_remark": "",
+            "language": payload.language,
+        }
+        message = orchestrator._build_opening_message(sample_conv, effective_cfg)
+        return {
+            "brand": brand,
+            "language": payload.language,
+            "reason_code": payload.reason_code,
+            "tone": effective_cfg["tone"],
+            "voice_fallback_enabled": bool(effective_cfg["voice_fallback_enabled"]),
+            "allowed_actions": effective_cfg["allowed_actions"],
+            "max_reattempt_days": effective_cfg["max_reattempt_days"],
+            "message": message,
+        }
 
     @api.post("/api/tms/sandbox-tenant")
     async def create_live_sandbox_tenant(request: Request, payload: SandboxTenantRequest | None = None):
@@ -3645,6 +4026,9 @@ def create_app(
             "safe_drop_otp": payload.safe_drop_otp,
             "drop_mode": payload.drop_mode,
             "pickup_point": clean_hub if payload.drop_mode == "hub_pickup" else "",
+            "drop_spot": payload.drop_spot.strip() or str((draft.get("delivery_preferences") or {}).get("drop_spot") or ""),
+            "pinned_lat": (draft.get("delivery_preferences") or {}).get("pinned_lat"),
+            "pinned_lng": (draft.get("delivery_preferences") or {}).get("pinned_lng"),
             "alternate_contact": clean_alt,
             "delivery_note": clean_note,
         }
@@ -3684,6 +4068,54 @@ def create_app(
         realtime.broadcast(
             "conversation_updated",
             {"conversation_id": conversation_id, "awb": conv["awb"], "action": "preferences_updated"},
+        )
+        return {"order": _build_customer_dto(refreshed)}
+
+    @api.post("/api/customer/orders/{conversation_id}/location-pin")
+    async def customer_update_location_pin(
+        request: Request,
+        conversation_id: str,
+        payload: CustomerLocationPinRequest,
+    ):
+        user = _require_session_user(request)
+        conv = _verify_customer_access(user, conversation_id)
+        if conv.get("opted_out"):
+            raise HTTPException(status_code=409, detail="Order notifications are paused.")
+
+        draft = dict(conv.get("draft") or {})
+        prefs = dict(draft.get("delivery_preferences") or {})
+        clean_spot = payload.drop_spot.strip()
+        clean_lm = payload.landmark.strip()
+        prefs["drop_spot"] = clean_spot
+        if clean_spot.lower().startswith("main") or "gate" in clean_spot.lower():
+            prefs["leave_at_gate"] = True
+            prefs["drop_mode"] = "security_gate"
+        if payload.latitude is not None and payload.longitude is not None:
+            prefs["pinned_lat"] = round(float(payload.latitude), 5)
+            prefs["pinned_lng"] = round(float(payload.longitude), 5)
+        draft["delivery_preferences"] = prefs
+        if clean_lm:
+            draft["landmark"] = clean_lm
+
+        updated = db.update_conversation(conversation_id, draft=draft) or conv
+        detail_msg = f"Drop spot: {clean_spot}" + (f" · Landmark: {mask_pii(clean_lm)}" if clean_lm else "")
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="customer",
+            event="DELIVERY_PIN_UPDATED",
+            detail=detail_msg,
+        )
+        db.add_message(
+            conversation_id,
+            "agent",
+            f"Saved deliverable drop location ({clean_spot}{f', near {clean_lm}' if clean_lm else ''}). Our rider has the updated pin.",
+            language=conv.get("language"),
+        )
+        refreshed = db.get_conversation(conversation_id) or updated
+        realtime.broadcast(
+            "conversation_updated",
+            {"conversation_id": conversation_id, "awb": conv["awb"], "action": "location_pin_updated"},
         )
         return {"order": _build_customer_dto(refreshed)}
 

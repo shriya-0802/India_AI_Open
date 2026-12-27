@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=27">
+  <link rel="stylesheet" href="/static/styles.css?v=28">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -438,6 +438,15 @@
       <main id="main-content" class="view-container" tabindex="-1">
         <!-- VIEW 1: DELIVERY ORDERS INBOX -->
         <section id="view-inbox" class="app-view inbox-layout">
+          <div id="agent-desk-strip" class="agent-desk-strip" hidden>
+            <div class="agent-strip-kpis">
+              <div class="agent-strip-chip"><span>My Claimed</span><strong id="agent-kpi-claimed" class="mono-num">0</strong></div>
+              <div class="agent-strip-chip is-green"><span>My Rescued</span><strong id="agent-kpi-rescued" class="mono-num">0</strong></div>
+              <div class="agent-strip-chip is-amber"><span>Urgent Desk</span><strong id="agent-kpi-urgent" class="mono-num">0</strong></div>
+              <div class="agent-strip-chip"><span>Unclaimed Open</span><strong id="agent-kpi-unclaimed" class="mono-num">0</strong></div>
+            </div>
+            <button type="button" id="btn-agent-claim-next" class="btn btn-brand btn-xs">Claim Next Open Order</button>
+          </div>
           <div class="inbox-queue-col">
             <div class="queue-filter-box">
               <div class="input-icon-wrap">
@@ -530,6 +539,13 @@
 
                 <div class="chat-actions-row">
                   <button type="button" id="btn-claim-conv" class="btn btn-sm btn-outline">Claim for Shift</button>
+                  <button type="button" id="btn-priority-toggle" class="btn btn-sm btn-outline" aria-pressed="false">Mark Urgent</button>
+                  <select id="ops-thread-lang" class="branded-select lang-select-compact" aria-label="Switch conversation language">
+                    <option value="en">EN</option>
+                    <option value="hinglish">Hinglish</option>
+                    <option value="hi">हिन्दी</option>
+                    <option value="ta">தமிழ்</option>
+                  </select>
                   <select id="assign-specialist-select" class="branded-select assign-select-compact" aria-label="Assign order owner" hidden>
                     <option value="">Assign owner…</option>
                     <option value="me">Assign to Me</option>
@@ -791,14 +807,41 @@
             </article>
           </div>
 
+          <!-- HUB LEAD DISPATCH & HOTSPOTS (Fatima Khan / Executive) -->
+          <section id="lead-dispatch-panel" class="card lead-dispatch-panel" aria-label="Hub dispatch and escalation control" hidden>
+            <div class="lead-dispatch-top">
+              <div>
+                <span class="portal-brand-kicker">Hub Dispatch Governance</span>
+                <h2>Rebalance Unclaimed Queue &amp; Failing Zones</h2>
+              </div>
+              <div class="inline-actions">
+                <button type="button" id="btn-lead-auto-assign" class="btn btn-brand btn-xs">Auto-Assign Unclaimed Queue</button>
+                <span id="lead-assign-feedback" class="muted-xs mono-num" hidden></span>
+              </div>
+            </div>
+            <div class="lead-dispatch-grid">
+              <div>
+                <span class="sidebar-section-label">Urgent Flagged Orders</span>
+                <div id="lead-urgent-list" class="lead-pill-list mt-sm"></div>
+              </div>
+              <div>
+                <span class="sidebar-section-label">High-Hold Pincode Hotspots</span>
+                <div id="lead-hotspot-list" class="lead-pill-list mt-sm"></div>
+              </div>
+            </div>
+          </section>
+
           <!-- EXECUTIVE OPS COMMAND BAR (Ritu Malhotra · Head of Last-Mile Ops) -->
           <section id="exec-command-panel" class="card exec-command-panel" aria-label="Executive command controls" hidden>
             <div class="exec-cmd-top">
               <div>
                 <span class="portal-brand-kicker">HQ Executive Command</span>
-                <h2>National RTO Economics &amp; Escalation Posture</h2>
+                <h2>National RTO Economics &amp; Governance</h2>
               </div>
               <div class="exec-cmd-actions">
+                <span id="exec-ai-posture" class="kpi-pill-tag">Guardrail Ready</span>
+                <button type="button" id="btn-exec-toggle-autopoll" class="btn btn-outline btn-xs" aria-pressed="false">Auto-Poll: Off</button>
+                <button type="button" id="btn-exec-retry-outbox" class="btn btn-outline btn-xs">Retry Outbox</button>
                 <button type="button" id="btn-exec-goto-eval" class="btn btn-outline btn-xs">300 QA Audit ↗</button>
                 <button type="button" id="btn-exec-export-brief" class="btn btn-brand btn-xs">Download Exec Brief (.md)</button>
               </div>
@@ -833,6 +876,21 @@
                   <span>Rate Headroom</span>
                   <strong id="exec-rpm-val" class="mono-num">0 / 29</strong>
                 </div>
+              </div>
+            </div>
+            <div id="exec-scale-strip" class="exec-scale-strip">
+              <div class="exec-scale-left">
+                <label for="exec-scale-select">What-If Monthly Volume</label>
+                <select id="exec-scale-select" class="branded-select">
+                  <option value="1">1× Pilot Batch (Today)</option>
+                  <option value="10">10× Regional Hub Month</option>
+                  <option value="100" selected>100× National (2,000 D2C Brands)</option>
+                </select>
+              </div>
+              <div class="exec-scale-kpis">
+                <div class="exec-scale-cell"><span>Projected Rescues</span><strong id="exec-proj-rescues" class="mono-num">0</strong></div>
+                <div class="exec-scale-cell"><span>Projected Net Savings</span><strong id="exec-proj-savings" class="mono-num text-green">₹0</strong></div>
+                <div class="exec-scale-cell"><span>Cost / Rescued</span><strong id="exec-proj-cost" class="mono-num">₹0.00</strong></div>
               </div>
             </div>
           </section>
@@ -1127,6 +1185,32 @@
             </section>
           </div>
 
+          <section id="brand-policy-tester" class="card mt-md">
+            <div class="card-head">
+              <div>
+                <h2>Policy &amp; Outreach Simulator</h2>
+                <p class="muted-xs">Test exact multilingual customer messaging and action guardrails using your active brand rules (zero PII exposed).</p>
+              </div>
+              <button type="button" id="btn-brand-run-sim" class="btn btn-brand btn-xs">Test Live Rule Copy</button>
+            </div>
+            <div class="brand-sim-controls mt-sm">
+              <select id="brand-sim-reason" class="branded-select" aria-label="Simulate delivery issue">
+                <option value="COD_NOT_READY">Cash not ready</option>
+                <option value="ADDRESS_ISSUE">Address incomplete</option>
+                <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
+                <option value="FUTURE_DELIVERY_REQUESTED">Asked for later date</option>
+                <option value="CUSTOMER_REFUSED">Delivery declined</option>
+              </select>
+              <select id="brand-sim-lang" class="branded-select" aria-label="Simulate customer language">
+                <option value="hinglish">Hinglish</option>
+                <option value="en">English</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="ta">Tamil (தமிழ்)</option>
+              </select>
+            </div>
+            <div id="brand-sim-output" class="brand-sim-output mt-sm" hidden></div>
+          </section>
+
           <section id="brand-watchlist-card" class="card mt-md" hidden>
             <div class="card-head">
               <div>
@@ -1145,6 +1229,7 @@
               </div>
             </div>
             <div id="brand-watch-kpis" class="brand-watch-kpis mt-sm"></div>
+            <div id="brand-reason-roi-box" class="brand-reason-roi-box mt-sm"></div>
             <div id="brand-watch-list" class="brand-watch-list mt-sm"></div>
           </section>
         </section>
@@ -1428,6 +1513,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=33"></script>
+  <script type="module" src="/static/app.js?v=34"></script>
 </body>
 </html>

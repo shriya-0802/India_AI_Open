@@ -4440,3 +4440,192 @@ input[type="checkbox"][switch]:focus-visible {
     display: block !important;
   }
 }
+
+/* ---------- Deliverable Location & Live Route Card ---------- */
+.deliverable-loc-panel {
+  margin-block-start: 14px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #fafbfc 0%, #ffffff 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.loc-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.loc-panel-badges,
+.loc-panel-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.loc-zone-pill,
+.loc-service-pill,
+.loc-eta-pill,
+.loc-coords-pill {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink-secondary);
+}
+
+.loc-service-pill {
+  background: var(--green-tint);
+  border-color: #b7ebd0;
+  color: var(--blinkit-green);
+}
+
+.loc-service-pill.is-warn {
+  background: var(--red-tint);
+  border-color: #fecaca;
+  color: var(--zomato-red);
+}
+
+.loc-eta-pill {
+  background: var(--swiggy-tint);
+  border-color: #fbd3b0;
+  color: var(--swiggy-dark);
+}
+
+.loc-route-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 140px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-strong);
+  background: #ffffff;
+}
+
+.loc-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.loc-node strong {
+  display: block;
+  font-size: 0.81rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loc-node span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loc-node-dot {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.loc-node.is-dest .loc-node-dot {
+  background: var(--swiggy-tint);
+  color: var(--swiggy-dark);
+}
+
+.loc-route-rail {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: #eceff4;
+}
+
+.loc-route-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--swiggy), var(--blinkit-green));
+  transition: inline-size 0.35s ease;
+}
+
+.loc-courier-marker {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 0.95rem;
+  line-height: 1;
+  transition: inset-inline-start 0.35s ease;
+}
+
+.loc-pin-form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.loc-spot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.loc-spot-chip {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.loc-spot-chip.is-selected {
+  border-color: var(--swiggy);
+  background: var(--swiggy-tint);
+  color: var(--swiggy-dark);
+}
+
+.loc-pin-input-row {
+  flex: 1 1 280px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.loc-pin-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 680px) {
+  .loc-route-track {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .loc-route-rail {
+    margin-block: 4px;
+  }
+}

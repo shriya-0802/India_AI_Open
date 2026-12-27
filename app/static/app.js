@@ -237,6 +237,10 @@ function applyRoleExperience(user, animateSwitch = true) {
   if (ovRemindBtn) ovRemindBtn.hidden = isBrand || isCustomer;
   const ovVoiceSweepBtn = document.getElementById("ov-btn-voice-sweep");
   if (ovVoiceSweepBtn) ovVoiceSweepBtn.hidden = !isAdminLead;
+  const agentDeskStrip = document.getElementById("agent-desk-strip");
+  if (agentDeskStrip) agentDeskStrip.hidden = profile.key !== "agent";
+  const leadDispatchPanel = document.getElementById("lead-dispatch-panel");
+  if (leadDispatchPanel) leadDispatchPanel.hidden = !isAdminLead;
   const execCmdPanel = document.getElementById("exec-command-panel");
   if (execCmdPanel) execCmdPanel.hidden = profile.key !== "executive";
   const teamWlCard = document.getElementById("team-workload-card");
@@ -245,12 +249,18 @@ function applyRoleExperience(user, animateSwitch = true) {
   if (claimBtn) claimBtn.hidden = !isStaff || isAdminLead;
   const assignSel = document.getElementById("assign-specialist-select");
   if (assignSel) assignSel.hidden = !isAdminLead;
+  const priorityBtn = document.getElementById("btn-priority-toggle");
+  if (priorityBtn) priorityBtn.hidden = !isStaff;
+  const langSwitchSel = document.getElementById("ops-thread-lang");
+  if (langSwitchSel) langSwitchSel.hidden = !isStaff;
   const triageWrap = document.getElementById("queue-triage-chips");
   if (triageWrap) triageWrap.hidden = !isStaff;
   state.triageFilter = "all";
   state.timelineFilter = "all";
   document.querySelectorAll(".triage-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.triage === "all"));
   document.querySelectorAll(".tl-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.tlSource === "all"));
+  const brandSimCard = document.getElementById("brand-policy-tester");
+  if (brandSimCard) brandSimCard.hidden = !(isBrand || isAdminLead);
   const brandWatchCard = document.getElementById("brand-watchlist-card");
   if (brandWatchCard) brandWatchCard.hidden = !(isBrand || isAdminLead);
   const inboxBrandSel = document.getElementById("filter-brand");
@@ -819,6 +829,70 @@ document.getElementById("btn-exec-save-rto")?.addEventListener("click", async (e
   }
 });
 
+document.getElementById("btn-exec-toggle-autopoll")?.addEventListener("click", (e) => {
+  const isOn = e.currentTarget.getAttribute("aria-pressed") === "true";
+  toggleTmsAutoPoll(!isOn, e.currentTarget);
+});
+
+document.getElementById("btn-exec-retry-outbox")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const res = await apiFetch("/api/tms/outbox/retry", { method: "POST" });
+    state.lastLocalMutationAt = Date.now();
+    await refreshHealthAndMetrics();
+    showToast(
+      res.retried > 0
+        ? `Retried ${res.retried} write-backs: ${res.succeeded} succeeded`
+        : "All remote TMS write-backs are already synced"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("exec-scale-select")?.addEventListener("change", () => {
+  renderExecScaleProjection(state.metrics || {});
+});
+
+document.getElementById("btn-lead-auto-assign")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const fb = document.getElementById("lead-assign-feedback");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Distributing…";
+  try {
+    const brandArg = state.overviewBrand && state.overviewBrand !== "all" ? state.overviewBrand : null;
+    const res = await apiFetch("/api/ops/auto-distribute", {
+      method: "POST",
+      body: JSON.stringify({ brand: brandArg, limit: 12 }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    if (fb) {
+      fb.hidden = false;
+      const distText = Object.entries(res.distribution || {})
+        .map(([name, cnt]) => `${name.split(" ")[0]}: ${cnt}`)
+        .join(" · ");
+      fb.textContent = res.assigned_count > 0
+        ? `Assigned ${res.assigned_count} open holds (${distText})`
+        : "All active holds are already assigned";
+    }
+    showToast(
+      res.assigned_count > 0
+        ? `Balanced ${res.assigned_count} unclaimed orders across desk specialists`
+        : "No unclaimed active orders right now"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+});
+
 document.getElementById("btn-exec-export-brief")?.addEventListener("click", () => {
   const m = state.metrics;
   if (!m) {
@@ -1004,6 +1078,19 @@ function renderOverview(m) {
   renderExecutiveAndTeamCommand(m);
 }
 
+function renderExecScaleProjection(m) {
+  const mult = Number(document.getElementById("exec-scale-select")?.value || 1);
+  const rescuesEl = document.getElementById("exec-proj-rescues");
+  const savingsEl = document.getElementById("exec-proj-savings");
+  const costEl = document.getElementById("exec-proj-cost");
+  const projRescues = Math.round((m?.rescued_count || 0) * mult);
+  const projSavings = Math.round((m?.net_savings_inr || 0) * mult);
+  const avgCost = Number(m?.avg_cost_per_rescued_inr || 0).toFixed(2);
+  if (rescuesEl) rescuesEl.textContent = projRescues.toLocaleString("en-IN");
+  if (savingsEl) savingsEl.textContent = formatSignedInr(projSavings);
+  if (costEl) costEl.textContent = `₹${avgCost}`;
+}
+
 function renderExecutiveAndTeamCommand(m) {
   const cmd = state.commandSummary;
   const unclaimedEl = document.getElementById("exec-unclaimed-val");
@@ -1011,7 +1098,20 @@ function renderExecutiveAndTeamCommand(m) {
   const outboxEl = document.getElementById("exec-outbox-val");
   const rpmEl = document.getElementById("exec-rpm-val");
   const rtoSel = document.getElementById("exec-rto-cost-select");
+  const aiPostureEl = document.getElementById("exec-ai-posture");
+  const execAutoPollBtn = document.getElementById("btn-exec-toggle-autopoll");
+
+  // Agent Shift Scorecard strip (Karan Malhotra)
+  const agentClaimed = document.getElementById("agent-kpi-claimed");
+  const agentRescued = document.getElementById("agent-kpi-rescued");
+  const agentUrgent = document.getElementById("agent-kpi-urgent");
+  const agentUnclaimed = document.getElementById("agent-kpi-unclaimed");
   if (cmd) {
+    if (agentClaimed) agentClaimed.textContent = String(cmd.my_summary?.claimed_total ?? 0);
+    if (agentRescued) agentRescued.textContent = String(cmd.my_summary?.claimed_rescued ?? 0);
+    if (agentUrgent) agentUrgent.textContent = String(cmd.my_summary?.urgent_count ?? 0);
+    if (agentUnclaimed) agentUnclaimed.textContent = String(cmd.sla?.unclaimed_open ?? 0);
+
     if (unclaimedEl) unclaimedEl.textContent = String(cmd.sla?.unclaimed_open ?? 0);
     if (voiceEl) voiceEl.textContent = String(cmd.sla?.voice_eligible_open ?? 0);
     if (outboxEl) {
@@ -1021,6 +1121,15 @@ function renderExecutiveAndTeamCommand(m) {
     if (rpmEl) {
       const rl = cmd.rate_limit || {};
       rpmEl.textContent = `${rl.used ?? 0} / ${rl.limit ?? 29}`;
+    }
+    if (aiPostureEl) {
+      const aiOn = Boolean(cmd.ai_status?.enabled);
+      aiPostureEl.textContent = aiOn ? `Gemini Live · ${cmd.ai_status?.model || "flash-lite"}` : "Guardrail Ready";
+    }
+    if (execAutoPollBtn) {
+      const apOn = Boolean(cmd.auto_poll_tms);
+      execAutoPollBtn.setAttribute("aria-pressed", String(apOn));
+      execAutoPollBtn.textContent = apOn ? "Auto-Poll: On" : "Auto-Poll: Off";
     }
     if (rtoSel && cmd.assumed_rto_cost_inr) {
       const val = String(Math.round(cmd.assumed_rto_cost_inr));
@@ -1032,6 +1141,46 @@ function renderExecutiveAndTeamCommand(m) {
       }
       rtoSel.value = val;
     }
+  }
+  renderExecScaleProjection(m);
+
+  // Lead Dispatch Urgent Watch & Pincode Hotspots (Fatima / Ritu)
+  const urgentWrap = document.getElementById("lead-urgent-list");
+  if (urgentWrap) {
+    const urgents = cmd?.urgent_orders || [];
+    urgentWrap.innerHTML = urgents.length
+      ? urgents
+          .map(
+            (u) => `
+              <button type="button" class="lead-chip-btn is-urgent" data-urgent-id="${esc(u.id)}">
+                <span class="mono-num">${esc(u.awb)}</span> · ${esc(u.customer_name || u.brand)}
+              </button>
+            `
+          )
+          .join("")
+      : `<span class="muted-xs">No urgent escalations flagged right now.</span>`;
+    urgentWrap.querySelectorAll("[data-urgent-id]").forEach((btn) => {
+      btn.addEventListener("click", () => openInboxFiltered({ selectId: btn.dataset.urgentId }));
+    });
+  }
+
+  const hotspotWrap = document.getElementById("lead-hotspot-list");
+  if (hotspotWrap) {
+    const spots = cmd?.pincode_hotspots || [];
+    hotspotWrap.innerHTML = spots.length
+      ? spots
+          .map(
+            (h) => `
+              <button type="button" class="lead-chip-btn" data-hotspot-pin="${esc(h.pincode)}">
+                <span class="mono-num">${esc(h.pincode)}</span> · ${esc(h.city)} (${h.open} open)
+              </button>
+            `
+          )
+          .join("")
+      : `<span class="muted-xs">No high-failure pincode clusters detected.</span>`;
+    hotspotWrap.querySelectorAll("[data-hotspot-pin]").forEach((btn) => {
+      btn.addEventListener("click", () => openInboxFiltered({ search: btn.dataset.hotspotPin }));
+    });
   }
 
   const wlMount = document.getElementById("team-workload-mount");
@@ -1048,7 +1197,7 @@ function renderExecutiveAndTeamCommand(m) {
           const avCls = row.key === "__ai_autopilot__" ? "avatar-green" : row.key === "__unassigned_desk__" ? "avatar-amber" : avatarColorClass(row.name);
           const initials = row.key === "__ai_autopilot__" ? "AI" : row.key === "__unassigned_desk__" ? "DQ" : getInitials(row.name);
           return `
-            <div class="team-wl-row">
+            <button type="button" class="team-wl-row team-wl-row-btn" data-owner-key="${esc(row.key)}">
               <div class="team-wl-left">
                 <span class="avatar-circle avatar-sm ${avCls}" aria-hidden="true">${esc(initials)}</span>
                 <div class="team-wl-meta">
@@ -1061,12 +1210,32 @@ function renderExecutiveAndTeamCommand(m) {
                 <span>${row.active} active</span>
                 ${row.escalated ? `<span class="badge badge-escalated">${row.escalated} desk</span>` : ""}
               </div>
-            </div>
+            </button>
           `;
         })
         .join("")}
     </div>
   `;
+  wlMount.querySelectorAll(".team-wl-row-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const ownerKey = (btn.dataset.ownerKey || "").toLowerCase();
+      if (ownerKey === "__unassigned_desk__") {
+        await openInboxFiltered({ status: "escalated" });
+        return;
+      }
+      if (ownerKey === "__ai_autopilot__") {
+        await openInboxFiltered({ status: "resolved" });
+        return;
+      }
+      const pool = state.overviewConversations?.length ? state.overviewConversations : state.conversations;
+      const firstMatch = (pool || []).find((c) => (c.draft?.assigned_specialist?.email || "").toLowerCase() === ownerKey);
+      if (state.user?.email && state.user.email.toLowerCase() === ownerKey) {
+        state.triageFilter = "mine";
+        document.querySelectorAll(".triage-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.triage === "mine"));
+      }
+      await openInboxFiltered({ selectId: firstMatch?.id || null });
+    });
+  });
 }
 
 // ---------- QUEUE LIST & CONVERSATION INBOX ----------
@@ -1302,9 +1471,21 @@ function renderInboxDetail(detail) {
   const badges = [statusBadge(c), `<span class="badge badge-neutral">${esc(humanLang(c.language))}</span>`];
   const assigned = c.draft?.assigned_specialist;
   if (assigned?.name) badges.push(`<span class="badge badge-neutral">Owner: ${esc(assigned.name)}</span>`);
+  const isUrgent = c.draft?.priority_flag?.level === "urgent";
+  if (isUrgent) badges.push('<span class="badge badge-rto">URGENT</span>');
   if (c.human_takeover) badges.push('<span class="badge badge-escalated">Human handling</span>');
   if (c.opted_out) badges.push('<span class="badge badge-rto">Unsubscribed (STOP)</span>');
   document.getElementById("det-badges").innerHTML = badges.join(" ");
+
+  const prioBtn = document.getElementById("btn-priority-toggle");
+  if (prioBtn) {
+    prioBtn.setAttribute("aria-pressed", String(isUrgent));
+    prioBtn.textContent = isUrgent ? "Urgent ✓" : "Mark Urgent";
+  }
+  const langSwitchSel = document.getElementById("ops-thread-lang");
+  if (langSwitchSel && c.language) {
+    langSwitchSel.value = ["en", "hinglish", "hi", "ta"].includes(c.language) ? c.language : "en";
+  }
 
   const myEmail = (state.user?.email || "").trim().toLowerCase();
   const isMine = Boolean(assigned?.email && assigned.email.toLowerCase() === myEmail);
@@ -1350,6 +1531,7 @@ function renderInboxDetail(detail) {
   const itemSummary = c.items && c.items.length ? c.items.map((it) => `${it.name} ×${it.qty || 1}`).join(", ") : "Standard parcel";
   const prefs = c.draft?.delivery_preferences || null;
   const prefTags = [];
+  if (prefs?.drop_spot && prefs.drop_spot !== "Customer Doorstep") prefTags.push(`Drop: ${prefs.drop_spot}`);
   if (prefs?.leave_at_gate) prefTags.push("Leave at gate");
   if (prefs?.call_before_arrival) prefTags.push("Call first");
   if (prefs?.no_doorbell) prefTags.push("Silent drop");
@@ -1716,6 +1898,77 @@ document.getElementById("assign-specialist-select")?.addEventListener("change", 
     state.lastLocalMutationAt = Date.now();
     await Promise.all([refreshHealthAndMetrics(), loadQueue(), selectConversation(state.selectedId)]);
     showToast(res.assigned_specialist?.name ? `Assigned to ${res.assigned_specialist.name}` : "Order owner cleared");
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("btn-agent-claim-next")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Claiming…";
+  try {
+    const brandVal = document.getElementById("filter-brand")?.value || null;
+    const langVal = document.getElementById("filter-lang")?.value || null;
+    const res = await apiFetch("/api/ops/claim-next", {
+      method: "POST",
+      body: JSON.stringify({
+        brand: brandVal && brandVal !== "all" ? brandVal : null,
+        language: langVal && langVal !== "all" ? langVal : null,
+      }),
+    });
+    if (!res.claimed || !res.conversation?.id) {
+      showToast(res.message || "All open holds already have an owner");
+      return;
+    }
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    await selectConversation(res.conversation.id);
+    showToast(`Claimed next open hold: ${res.conversation.awb}`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+});
+
+document.getElementById("btn-priority-toggle")?.addEventListener("click", async (e) => {
+  if (!state.selectedId) return;
+  const btn = e.currentTarget;
+  const isCurrentlyUrgent = btn.getAttribute("aria-pressed") === "true";
+  const nextLevel = isCurrentlyUrgent ? "normal" : "urgent";
+  btn.disabled = true;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/priority`, {
+      method: "POST",
+      body: JSON.stringify({
+        priority_level: nextLevel,
+        reason: nextLevel === "urgent" ? "Flagged urgent from Partner Inbox" : "Cleared urgent flag",
+      }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue(), selectConversation(state.selectedId)]);
+    showToast(nextLevel === "urgent" ? "Flagged order as URGENT for Desk Lead" : "Cleared urgent priority flag");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("ops-thread-lang")?.addEventListener("change", async (e) => {
+  if (!state.selectedId) return;
+  const lang = e.target.value;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/language`, {
+      method: "POST",
+      body: JSON.stringify({ language: lang }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([loadQueue(), selectConversation(state.selectedId)]);
+    showToast(`Switched conversation & quick macros to ${humanLang(lang)}`);
   } catch (err) {
     showToast(err.message);
   }
@@ -2401,6 +2654,33 @@ function renderBrandWatchlist() {
     <div class="brand-watch-kpi"><span>Freight Saved</span><strong class="mono-num text-green">₹${Math.round(saved).toLocaleString("en-IN")}</strong></div>
   `;
 
+  const roiBox = document.getElementById("brand-reason-roi-box");
+  if (roiBox) {
+    const rtoCost = state.metrics?.assumed_rto_cost_inr || 175;
+    const byReason = {};
+    for (const c of allScoped) {
+      const rc = c.reason_code || "CUSTOMER_NOT_REACHABLE";
+      if (!byReason[rc]) byReason[rc] = { total: 0, rescued: 0 };
+      byReason[rc].total += 1;
+      if (c.status === "resolved") byReason[rc].rescued += 1;
+    }
+    const entries = Object.entries(byReason).sort((a, b) => b[1].total - a[1].total);
+    roiBox.innerHTML = entries.length
+      ? entries
+          .map(([rc, st]) => {
+            const pctVal = Math.round((st.rescued / Math.max(1, st.total)) * 100);
+            const inr = Math.round(st.rescued * rtoCost).toLocaleString("en-IN");
+            return `
+              <div class="brand-reason-roi-tile">
+                <span>${esc(humanIssue(rc))}</span>
+                <strong class="mono-num">${st.rescued}/${st.total} rescued (${pctVal}%) · ₹${inr} saved</strong>
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="brand-reason-roi-tile"><span>Failure Reason ROI</span><strong class="muted-xs">No holds for ${esc(brand)} yet</strong></div>`;
+  }
+
   if (!filtered.length) {
     listWrap.innerHTML = `<p class="muted-xs">No matching shipments for ${esc(brand)} right now.</p>`;
     return;
@@ -2492,12 +2772,61 @@ function renderBrandList() {
   el.querySelectorAll(".brand-nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.selectedBrand = btn.dataset.brand;
+      const simOut = document.getElementById("brand-sim-output");
+      if (simOut) simOut.hidden = true;
       renderBrandList();
       renderBrandEditor();
       renderBrandWatchlist();
     });
   });
 }
+
+async function runBrandPolicySimulator(triggerBtn = null) {
+  const brand = state.user?.role_key === "brand" ? (state.user.entity_brand || state.selectedBrand) : state.selectedBrand;
+  if (!brand) {
+    showToast("Select a brand first to test policy rules");
+    return;
+  }
+  const out = document.getElementById("brand-sim-output");
+  const reasonCode = document.getElementById("brand-sim-reason")?.value || "COD_NOT_READY";
+  const lang = document.getElementById("brand-sim-lang")?.value || "hinglish";
+  const form = document.getElementById("brand-edit-form");
+  const body = { reason_code: reasonCode, language: lang };
+  if (form) {
+    const toneVal = form.querySelector("#brand-tone")?.value;
+    if (toneVal) body.tone = toneVal;
+    body.allowed_actions = [...form.querySelectorAll('input[name="act"]:checked')].map((i) => i.value);
+    const voiceChk = form.querySelector('input[name="voice"]');
+    if (voiceChk) body.voice_fallback_enabled = voiceChk.checked;
+    const daysVal = Number(form.querySelector("#brand-max-days")?.value || 3);
+    if (daysVal) body.max_reattempt_days = daysVal;
+  }
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await apiFetch(`/api/brands/${encodeURIComponent(brand)}/preview-message`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (out) {
+      out.hidden = false;
+      const acts = (res.allowed_actions || []).join(", ") || "none";
+      out.innerHTML = `
+        <div class="ops-note-head mb-xs">
+          <strong>${esc(res.brand)} · ${esc(humanIssue(res.reason_code))} (${esc(humanLang(res.language))})</strong>
+          <span class="badge badge-resolved">${esc(res.tone)} · ${res.max_reattempt_days}d window${res.voice_fallback_enabled ? " · IVR On" : ""}</span>
+        </div>
+        <p>${esc(res.message)}</p>
+        <div class="muted-xs mt-xs">Allowed actions: <strong class="mono-num">${esc(acts)}</strong> · Zero customer PII included</div>
+      `;
+    }
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
+document.getElementById("btn-brand-run-sim")?.addEventListener("click", (e) => runBrandPolicySimulator(e.currentTarget));
 
 function renderBrandEditor() {
   const wrap = document.getElementById("brand-editor-wrap");
@@ -2524,6 +2853,10 @@ function renderBrandEditor() {
       return `<label class="check-pill"><input type="checkbox" class="checkbox-custom" name="lang" value="${l}" ${chk}><span>${humanLang(l)}</span></label>`;
     })
     .join("");
+  const curDays = Number(b.max_reattempt_days || 3);
+  const daysHtml = [1, 2, 3, 4, 5]
+    .map((d) => `<option value="${d}" ${curDays === d ? "selected" : ""}>Up to ${d} working ${d === 1 ? "day" : "days"}</option>`)
+    .join("");
 
   wrap.innerHTML = `
     <form id="brand-edit-form" class="stack-form">
@@ -2541,6 +2874,13 @@ function renderBrandEditor() {
           <option value="youthful" ${b.tone === "youthful" ? "selected" : ""}>Casual &amp; youthful</option>
           <option value="formal" ${b.tone === "formal" ? "selected" : ""}>Crisp &amp; formal</option>
         </select>
+      </div>
+      <div class="form-field">
+        <label for="brand-max-days">Maximum re-attempt window &amp; ops escalation note</label>
+        <div class="brand-sim-controls">
+          <select id="brand-max-days" name="max_reattempt_days" class="branded-select">${daysHtml}</select>
+          <input id="brand-ops-note" name="ops_escalation_note" type="text" class="ops-inline-input" maxlength="160" value="${esc(b.ops_escalation_note || "")}" placeholder="Optional escalation note for Dellivery Desk...">
+        </div>
       </div>
       <div class="form-field">
         <span class="label-row"><strong>Permitted customer actions</strong></span>
@@ -2583,6 +2923,8 @@ function renderBrandEditor() {
     const form = e.currentTarget;
     const submitBtn = form.querySelector('button[type="submit"]');
     const tone = form.querySelector("#brand-tone").value;
+    const max_reattempt_days = Number(form.querySelector("#brand-max-days")?.value || 3);
+    const ops_escalation_note = form.querySelector("#brand-ops-note")?.value.trim() || "";
     const allowed_actions = [...form.querySelectorAll('input[name="act"]:checked')].map((i) => i.value);
     const languages = [...form.querySelectorAll('input[name="lang"]:checked')].map((i) => i.value);
     const voice_fallback_enabled = form.querySelector('input[name="voice"]').checked;
@@ -2590,11 +2932,14 @@ function renderBrandEditor() {
     try {
       const updated = await apiFetch(`/api/brands/${encodeURIComponent(b.brand)}`, {
         method: "PUT",
-        body: JSON.stringify({ tone, allowed_actions, languages, voice_fallback_enabled, max_reattempt_days: 3 }),
+        body: JSON.stringify({ tone, allowed_actions, languages, voice_fallback_enabled, max_reattempt_days, ops_escalation_note }),
       });
       const idx = state.brands.findIndex((x) => x.brand === b.brand);
       if (idx >= 0) state.brands[idx] = updated.brand_config;
       renderBrandList();
+      if (!document.getElementById("brand-sim-output")?.hidden) {
+        await runBrandPolicySimulator();
+      }
       const badge = document.getElementById("brand-saved-msg");
       if (badge) {
         badge.hidden = false;

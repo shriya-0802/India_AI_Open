@@ -555,3 +555,91 @@ def test_customer_wishlist_profile_and_scheduled_checkout():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_customer_deliverable_location_and_pin_isolation():
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDRLOC1",
+                "awb": "DLVLOC01",
+                "brand": "boAt",
+                "reason_code": "ADDRESS_ISSUE",
+                "cod_amount": 899,
+                "customer": {"name": "Ananya Nair", "phone": "9840011223", "preferred_language": "en"},
+                "address": {"line1": "12 Indiranagar 100ft Rd", "city": "Bengaluru", "pincode": "560038"},
+                "items": [{"sku": "SKU1", "name": "boAt Airdopes 141", "qty": 1}],
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                cid = (await client.post("/api/eval/conversations", json={"awb": "DLVLOC01", "tms_api_key": "k"})).json()["conversation_id"]
+
+                # Sign in as Ananya (owner of DLVLOC01)
+                assert (await client.post("/api/auth/demo", json={"email": "ananya@customer.dellivery.in"})).status_code == 200
+                orders_res = await client.get("/api/customer/orders")
+                assert orders_res.status_code == 200
+                order = next(o for o in orders_res.json()["orders"] if o["id"] == cid)
+                assert FORBIDDEN_OPS_FIELDS.isdisjoint(order.keys())
+
+                loc = order["location_info"]
+                assert loc["serviceable"] is True
+                assert "560038" in loc["zone_label"]
+                assert loc["distance_km"] > 0
+                assert loc["eta_minutes"] > 0
+                assert loc["maps_url"].startswith("https://www.google.com/maps")
+                assert loc["drop_spot"] == "Customer Doorstep"
+
+                # Pin custom drop spot + landmark + GPS coordinates
+                r_pin = await client.post(
+                    f"/api/customer/orders/{cid}/location-pin",
+                    json={
+                        "drop_spot": "Main Security Gate",
+                        "landmark": "Opposite Indiranagar Metro Pillar 42",
+                        "latitude": 12.9784,
+                        "longitude": 77.6408,
+                    },
+                )
+                assert r_pin.status_code == 200
+                pinned_order = r_pin.json()["order"]
+                assert FORBIDDEN_OPS_FIELDS.isdisjoint(pinned_order.keys())
+                pinned_loc = pinned_order["location_info"]
+                assert pinned_loc["drop_spot"] == "Main Security Gate"
+                assert pinned_loc["landmark"] == "Opposite Indiranagar Metro Pillar 42"
+                assert pinned_loc["dest_coords"] == {"lat": 12.9784, "lng": 77.6408}
+                assert "12.9784,77.6408" in pinned_loc["maps_url"]
+
+                # Another shopper cannot pin Ananya's order
+                r_other = await client.post(
+                    "/api/auth/signup",
+                    json={
+                        "full_name": "Rohan Kapoor",
+                        "email": "rohan.pin@example.com",
+                        "hub": "Mumbai",
+                        "role": "Customer",
+                        "password": "Password@123",
+                    },
+                )
+                assert r_other.status_code == 201
+                r_forbid = await client.post(
+                    f"/api/customer/orders/{cid}/location-pin",
+                    json={"drop_spot": "Neighbour / Porch", "landmark": "Hack attempt"},
+                )
+                assert r_forbid.status_code == 403
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

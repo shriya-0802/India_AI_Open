@@ -11,7 +11,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=15">
+  <link rel="stylesheet" href="/static/customer.css?v=16">
 </head>
 
 <body>
@@ -451,7 +451,7 @@
               </div>
             </article>
 
-            <!-- DELIVERING TO & QUICK ACTION STRIP -->
+            <!-- DELIVERING TO & DELIVERABLE LOCATION ROUTE CARD -->
             <article class="surface-card address-bar-card">
               <div class="address-summary-row">
                 <div>
@@ -464,6 +464,58 @@
                   <button type="button" id="cust-btn-open-issue" class="btn btn-outline btn-sm">Report Problem</button>
                   <button type="button" id="cust-btn-open-cancel" class="btn btn-ghost-danger btn-sm">Cancel Order</button>
                 </div>
+              </div>
+
+              <div id="cust-location-card" class="deliverable-loc-panel">
+                <div class="loc-panel-top">
+                  <div class="loc-panel-badges">
+                    <span id="det-loc-zone" class="loc-zone-pill">Bengaluru · PIN 560038</span>
+                    <span id="det-loc-service" class="loc-service-pill">Express Zone Active</span>
+                    <span id="det-loc-eta" class="loc-eta-pill mono-num">~3.4 km · 18 mins from hub</span>
+                  </div>
+                  <div class="loc-panel-links">
+                    <span id="det-loc-coords" class="loc-coords-pill mono-num">12.9716°, 77.6412°</span>
+                    <button type="button" id="cust-btn-copy-loc" class="btn btn-outline btn-xs">Copy Location</button>
+                    <a id="cust-btn-maps-link" href="https://maps.google.com" target="_blank" rel="noopener noreferrer"
+                      class="btn btn-outline btn-xs">Open Map ↗</a>
+                  </div>
+                </div>
+
+                <div class="loc-route-track">
+                  <div class="loc-node is-hub">
+                    <span class="loc-node-dot" aria-hidden="true">H</span>
+                    <div>
+                      <strong id="det-loc-hub">Indiranagar Express Hub</strong>
+                      <span id="det-loc-stage" class="muted-xs">Held safely at hub</span>
+                    </div>
+                  </div>
+                  <div class="loc-route-rail" aria-hidden="true">
+                    <div id="det-loc-progress" class="loc-route-fill" style="inline-size: 38%"></div>
+                    <span id="det-loc-pin-dot" class="loc-courier-marker" style="inset-inline-start: 38%">🛵</span>
+                  </div>
+                  <div class="loc-node is-dest">
+                    <span class="loc-node-dot" aria-hidden="true">📍</span>
+                    <div>
+                      <strong id="det-loc-drop-spot">Customer Doorstep</strong>
+                      <span id="det-loc-landmark" class="muted-xs">Final drop location</span>
+                    </div>
+                  </div>
+                </div>
+
+                <form id="cust-loc-pin-form" class="loc-pin-form">
+                  <div class="loc-spot-chips" role="group" aria-label="Pin exact deliverable drop spot">
+                    <button type="button" class="loc-spot-chip" data-drop-spot="Customer Doorstep">Doorstep</button>
+                    <button type="button" class="loc-spot-chip" data-drop-spot="Main Security Gate">Main Gate</button>
+                    <button type="button" class="loc-spot-chip" data-drop-spot="Tower Lobby Reception">Lobby Desk</button>
+                    <button type="button" class="loc-spot-chip" data-drop-spot="Neighbour / Porch">Neighbour</button>
+                  </div>
+                  <div class="loc-pin-input-row">
+                    <label for="cust-loc-landmark-input" class="visually-hidden">Nearby landmark or drop spot note</label>
+                    <input type="text" id="cust-loc-landmark-input" maxlength="110"
+                      placeholder="Add nearby landmark (e.g. Opp. Metro Gate 2, Green Gate)…">
+                    <button type="submit" id="cust-btn-save-loc-pin" class="btn btn-dark btn-xs">Pin Deliverable Location</button>
+                  </div>
+                </form>
               </div>
             </article>
 
@@ -1489,7 +1541,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=17"></script>
+  <script type="module" src="/static/customer.js?v=18"></script>
 </body>
 
 </html>

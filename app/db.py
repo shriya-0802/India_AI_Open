@@ -378,7 +378,7 @@ class Database:
         mapped["id"] = conv_id
         with self.session() as conn:
             if "draft" in updates and isinstance(updates["draft"], dict):
-                preserved_keys = ("internal_notes", "assigned_specialist")
+                preserved_keys = ("internal_notes", "assigned_specialist", "priority_flag")
                 missing_keys = [pk for pk in preserved_keys if pk not in updates["draft"]]
                 if missing_keys:
                     cur_row = conn.execute("SELECT draft_json FROM conversations WHERE id = ?", (conv_id,)).fetchone()

@@ -848,8 +848,53 @@ function renderOrderDetail(order) {
     }
   }
 
-  // Delivery Address, Items, Rider Preferences, Bill Summary & Receipt
+  // Delivery Address, Deliverable Location Route, Items, Rider Preferences & Bill
   document.getElementById("det-addr-line").textContent = order.address_display;
+  const loc = order.location_info || {};
+  const locCard = document.getElementById("cust-location-card");
+  if (locCard) {
+    const zoneEl = document.getElementById("det-loc-zone");
+    const srvEl = document.getElementById("det-loc-service");
+    const etaEl = document.getElementById("det-loc-eta");
+    const coordsEl = document.getElementById("det-loc-coords");
+    const mapsEl = document.getElementById("cust-btn-maps-link");
+    const hubEl = document.getElementById("det-loc-hub");
+    const stageEl = document.getElementById("det-loc-stage");
+    const progEl = document.getElementById("det-loc-progress");
+    const pinDotEl = document.getElementById("det-loc-pin-dot");
+    const dropEl = document.getElementById("det-loc-drop-spot");
+    const lmEl = document.getElementById("det-loc-landmark");
+    const lmInp = document.getElementById("cust-loc-landmark-input");
+
+    if (zoneEl) zoneEl.textContent = loc.zone_label || `${order.city || "Metro"} · PIN ${order.pincode || "—"}`;
+    if (srvEl) {
+      srvEl.textContent = loc.serviceability_label || "Express Zone Active";
+      srvEl.classList.toggle("is-warn", loc.serviceable === false);
+    }
+    if (etaEl) etaEl.textContent = `~${loc.distance_km ?? 3.2} km · ${loc.eta_minutes ?? 18} mins`;
+    if (coordsEl && loc.dest_coords) {
+      coordsEl.textContent = `${loc.dest_coords.lat}°, ${loc.dest_coords.lng}°`;
+    }
+    if (mapsEl && loc.maps_url) mapsEl.href = loc.maps_url;
+    if (hubEl) hubEl.textContent = loc.dispatch_hub || order.hub_label || "Express Hub";
+    if (stageEl) stageEl.textContent = loc.current_stage_location || "Staged at dispatch hub";
+    const pct = Math.max(10, Math.min(95, Number(loc.route_progress_pct || 36)));
+    if (progEl) progEl.style.inlineSize = `${pct}%`;
+    if (pinDotEl) pinDotEl.style.insetInlineStart = `${pct}%`;
+    if (dropEl) dropEl.textContent = loc.drop_spot || "Customer Doorstep";
+    if (lmEl) lmEl.textContent = loc.landmark ? `Near ${loc.landmark}` : (order.address_line1 || "Confirm landmark below");
+    if (lmInp && document.activeElement !== lmInp) lmInp.value = loc.landmark || "";
+
+    const curSpot = loc.drop_spot || "Customer Doorstep";
+    document.querySelectorAll("#cust-loc-pin-form .loc-spot-chip").forEach((chip) => {
+      const matched = curSpot.toLowerCase() === (chip.dataset.dropSpot || "").toLowerCase();
+      chip.classList.toggle("is-selected", matched);
+      chip.disabled = isPausedOrReturned;
+    });
+    const savePinBtn = document.getElementById("cust-btn-save-loc-pin");
+    if (savePinBtn) savePinBtn.disabled = isPausedOrReturned;
+  }
+
   const cbBtn = document.getElementById("cust-btn-callback");
   if (cbBtn) {
     cbBtn.textContent = order.callback_requested ? "Callback Requested ✓" : "Request Callback";
@@ -1118,6 +1163,60 @@ document.getElementById("cust-btn-send-paylink-chat")?.addEventListener("click",
   await sendShopperChat("Please send me my UPI payment link");
   document.getElementById("cust-chat-card")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   showToast("Payment link requested in live chat");
+});
+
+document.getElementById("cust-btn-copy-loc")?.addEventListener("click", async () => {
+  const o = state.selectedOrder;
+  if (!o) return;
+  const loc = o.location_info || {};
+  const txt = `${o.awb} Drop Spot: ${loc.drop_spot || "Doorstep"} · ${o.address_display}${loc.landmark ? ` (Near ${loc.landmark})` : ""} · Hub: ${loc.dispatch_hub || o.hub_label || "Express Hub"}`;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("Copied deliverable location & hub info");
+  } catch {
+    showToast(o.address_display || "Location copied");
+  }
+});
+
+async function saveDeliverableLocationPin(spot, landmark) {
+  if (!state.selectedId) return;
+  const cleanSpot = (spot || "").trim() || "Customer Doorstep";
+  const cleanLm = (landmark || "").trim();
+  const data = await apiFetch(`/api/customer/orders/${encodeURIComponent(state.selectedId)}/location-pin`, {
+    method: "POST",
+    body: JSON.stringify({ drop_spot: cleanSpot, landmark: cleanLm }),
+  });
+  state.lastLocalMutationAt = Date.now();
+  upsertOrderInState(data.order);
+  showToast(`Deliverable location pinned: ${cleanSpot}`);
+}
+
+document.querySelectorAll("#cust-loc-pin-form .loc-spot-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const spot = chip.dataset.dropSpot || "Customer Doorstep";
+    document.querySelectorAll("#cust-loc-pin-form .loc-spot-chip").forEach((c) => c.classList.toggle("is-selected", c === chip));
+    const dropEl = document.getElementById("det-loc-drop-spot");
+    if (dropEl) dropEl.textContent = spot;
+    const lm = document.getElementById("cust-loc-landmark-input")?.value || "";
+    saveDeliverableLocationPin(spot, lm).catch((err) => showToast(err.message));
+  });
+});
+
+document.getElementById("cust-loc-pin-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const btn = document.getElementById("cust-btn-save-loc-pin");
+  const lm = document.getElementById("cust-loc-landmark-input")?.value.trim() || "";
+  const activeChip = document.querySelector("#cust-loc-pin-form .loc-spot-chip.is-selected");
+  const spot = activeChip?.dataset.dropSpot || state.selectedOrder?.location_info?.drop_spot || "Customer Doorstep";
+  if (btn) btn.disabled = true;
+  try {
+    await saveDeliverableLocationPin(spot, lm);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 // Modern Web Guidance Copy Button (Invoker Commands + CommandEvent fallback, accessible role="status")
