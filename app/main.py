@@ -103,6 +103,13 @@ class SeedPilotRequest(BaseModel):
     limit: int = Field(default=18, ge=1, le=100)
 
 
+class ResetDatabaseRequest(BaseModel):
+    seed_pilot: bool = False
+    reset_brands: bool = True
+    preserve_demo_users: bool = True
+    seed_limit: int = Field(default=18, ge=1, le=100)
+
+
 class SandboxTenantRequest(BaseModel):
     name: str = Field(default="dellivery-ops-console", min_length=2)
 
@@ -1869,10 +1876,7 @@ def create_app(
 
     # --- Pilot Seed, Live TMS Sandbox Controls & Pincode Verification ---
 
-    @api.post("/api/conversations/seed-pilot")
-    async def seed_pilot_conversations(request: Request, payload: SeedPilotRequest | None = None):
-        _reject_customer_session(request, reject_brand=True)
-        limit = payload.limit if payload else 18
+    async def _run_seed_pilot(limit: int) -> tuple[int, int]:
         if not PILOT_NDRS_PATH.exists():
             raise HTTPException(status_code=404, detail="Pilot NDR dataset file missing")
 
@@ -1997,9 +2001,57 @@ def create_app(
                     r_dt = datetime.fromisoformat(refreshed["resolved_at"].replace("Z", "+00:00"))
                     c_dt = r_dt - timedelta(seconds=75 + ((i * 29) % 135))
                     db.update_conversation(cid, created_at=c_dt.isoformat().replace("+00:00", "Z"))
+        return created, len(db.list_conversations(limit=500))
 
+    @api.post("/api/conversations/seed-pilot")
+    async def seed_pilot_conversations(request: Request, payload: SeedPilotRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
+        limit = payload.limit if payload else 18
+        created, total = await _run_seed_pilot(limit)
         realtime.broadcast("metrics_updated", {"created": created})
-        return {"created": created, "total": len(db.list_conversations(limit=500))}
+        return {"created": created, "total": total}
+
+    @api.post("/api/admin/reset-db")
+    async def reset_database(request: Request, payload: ResetDatabaseRequest | None = None):
+        """Clear runtime shipments/chats/claims/outbox and restore clean seed state (Ops Lead/Executive)."""
+        user = _reject_customer_session(request, reject_brand=True)
+        if user:
+            role_key = _resolve_role_profile(user.get("role")).get("role_key")
+            if role_key == "agent":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Database reset requires NDR Desk Lead or Executive privileges.",
+                )
+        p = payload or ResetDatabaseRequest()
+        keep_ids: list[str] = []
+        if p.preserve_demo_users:
+            keep_ids.extend(["USR-ANANYA", "USR-BOAT", "USR-KARAN", "USR-FATIMA", "USR-RITU"])
+        if user and user.get("id"):
+            keep_ids.append(str(user["id"]))
+
+        cleared = db.reset_runtime_data(
+            keep_user_ids=keep_ids or None,
+            reset_brand_configs=p.reset_brands,
+        )
+        seed_brand_configs(db)
+        _seed_default_users(db)
+        state["eval_summary"] = None
+
+        seeded_created = 0
+        total = 0
+        if p.seed_pilot:
+            seeded_created, total = await _run_seed_pilot(p.seed_limit)
+        else:
+            total = len(db.list_conversations(limit=500))
+
+        realtime.broadcast("database_reset", {"seed_pilot": p.seed_pilot, "total": total})
+        return {
+            "ok": True,
+            "cleared": cleared,
+            "seeded_created": seeded_created,
+            "total": total,
+            "brand_configs_count": len(db.list_brand_configs()),
+        }
 
     @api.get("/api/pincodes/{pincode}")
     async def check_pincode_endpoint(pincode: str, tms_api_key: str | None = None):

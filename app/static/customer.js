@@ -1107,18 +1107,22 @@ document.getElementById("cust-btn-cancel-confirm").addEventListener("click", asy
 
 // ---------- D2C PRODUCT STOREFRONT & PERSONAL ORDER CHECKOUT ----------
 
-function categoryProductArt(category, color) {
-  const accent = esc(color || "#fc8019");
-  if (category.includes("Audio") || category.includes("Wearable")) {
-    return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><rect x="12" y="16" width="56" height="48" rx="16" fill="${accent}" fill-opacity="0.14"/><path d="M27 42v-4a13 13 0 0 1 26 0v4" stroke="${accent}" stroke-width="3.2" stroke-linecap="round"/><rect x="22" y="38" width="9" height="16" rx="4.5" fill="${accent}"/><rect x="49" y="38" width="9" height="16" rx="4.5" fill="${accent}"/></svg>`;
+function brandEmblemMark(brand, color) {
+  const b = String(brand || "").toLowerCase();
+  const bg = esc(color || "#1c1c1c");
+  let inner = "";
+  if (b.includes("boat")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M10 3l5.5 11H4.5L10 3Z" fill="#e11d48"/><path d="M6 15.5h8" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  } else if (b.includes("mamaearth")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M4.5 14.5C4.5 8.5 9 4.5 15.5 4.5c0 6.5-4 11-10 10h-1Z" fill="#86efac"/><path d="M5 15l7-7" stroke="#166534" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  } else if (b.includes("bewakoof")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><rect x="3" y="6.5" width="5.8" height="4.8" rx="1.6" stroke="#fde047" stroke-width="1.6"/><rect x="11.2" y="6.5" width="5.8" height="4.8" rx="1.6" stroke="#fde047" stroke-width="1.6"/><path d="M8.8 8.8h2.4" stroke="#fde047" stroke-width="1.6"/></svg>`;
+  } else if (b.includes("wakefit")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M13.5 13.8A5.5 5.5 0 0 1 8.2 4.3a5.5 5.5 0 1 0 5.3 9.5Z" fill="#e9d5ff"/></svg>`;
+  } else {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M10 3.2L15.8 9 10 16.8 4.2 9 10 3.2Z" stroke="#fbcfe8" stroke-width="1.6" fill="#f472b6" fill-opacity="0.35"/></svg>`;
   }
-  if (category.includes("Skin") || category.includes("Hair") || category.includes("Beauty")) {
-    return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><circle cx="40" cy="40" r="26" fill="${accent}" fill-opacity="0.14"/><rect x="30" y="30" width="20" height="32" rx="6" fill="${accent}"/><rect x="35" y="18" width="10" height="12" rx="3" fill="${accent}" fill-opacity="0.72"/><rect x="34" y="40" width="12" height="10" rx="2" fill="#fff" fill-opacity="0.85"/></svg>`;
-  }
-  if (category.includes("Home") || category.includes("Sleep")) {
-    return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><rect x="12" y="20" width="56" height="40" rx="14" fill="${accent}" fill-opacity="0.14"/><rect x="20" y="29" width="40" height="22" rx="9" fill="${accent}"/><path d="M28 36c6 3 18 3 24 0" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>`;
-  }
-  return `<svg viewBox="0 0 80 80" width="64" height="64" fill="none" aria-hidden="true"><rect x="12" y="16" width="56" height="48" rx="16" fill="${accent}" fill-opacity="0.14"/><path d="M24 27l8-6h16l8 6-6 9-4-3v25H34V33l-4 3-6-9Z" fill="${accent}"/></svg>`;
+  return `<span class="prod-brand-emblem" style="background:${bg}" aria-hidden="true">${inner}</span>`;
 }
 
 function renderCatalogCategories() {
@@ -1169,20 +1173,22 @@ function renderCatalogGrid() {
         .slice(0, 2)
         .map((h) => `<span class="prod-tag">${esc(h)}</span>`)
         .join("");
+      const imgSrc = esc(p.image_url || "/static/images/prod-boat-audio.jpg");
+      const imgBg = esc(p.image_bg || "#f7f8fb");
       return `
         <li class="product-card">
-          <div class="prod-art-box" style="background:linear-gradient(135deg, ${esc(p.brand_color || "#fc8019")}12, #ffffff)">
-            ${categoryProductArt(p.category || "", p.brand_color)}
+          <div class="prod-art-box" style="background:${imgBg}">
+            <img src="${imgSrc}" alt="${esc(p.name)}" class="prod-studio-img" width="280" height="220" loading="lazy" decoding="async">
             ${p.badge ? `<span class="prod-badge">${esc(p.badge)}</span>` : ""}
           </div>
           <div class="prod-body">
             <div class="prod-brand-line">
-              <span class="prod-brand-dot" style="background:${esc(p.brand_color || "#fc8019")}" aria-hidden="true"></span>
+              ${brandEmblemMark(p.brand, p.brand_color)}
               <span>${esc(p.brand)}</span>
               <span class="prod-rating mono-num">${esc(p.rating)} ★</span>
             </div>
             <h3 class="prod-title">${esc(p.name)}</h3>
-            <p class="prod-desc">${esc(p.description)}</p>
+            <p class="prod-desc">${esc(p.description || p.tagline || "")}</p>
             <div class="prod-tags">${tags}</div>
             <div class="prod-price-row">
               <div>

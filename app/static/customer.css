@@ -3159,13 +3159,44 @@ body[data-cust-mode="shop"] #cust-mobile-bar {
   box-shadow: 0 10px 24px rgba(20, 22, 30, 0.08);
 }
 
+.brand-logo-img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
 .prod-art-box {
   position: relative;
   display: grid;
   place-items: center;
-  min-block-size: 112px;
+  block-size: 174px;
+  padding: 8px;
   background: #fafafa;
   border-block-end: 1px solid #f0f1f6;
+  overflow: hidden;
+}
+
+.prod-studio-img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  transition: transform 0.24s ease;
+}
+
+.product-card:hover .prod-studio-img {
+  transform: scale(1.035);
+}
+
+.prod-brand-emblem {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 6px;
+  flex-shrink: 0;
 }
 
 .prod-badge {

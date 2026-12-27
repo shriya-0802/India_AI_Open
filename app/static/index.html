@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%23fc8019'/%3E%3Cpath d='M10 13.5L18 9l8 4.5v9L18 27l-8-4.5v-9z' stroke='%23ffffff' stroke-width='2.1' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 13.5L18 18l8-4.5M18 18v9' stroke='%23ffffff' stroke-width='1.8' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/styles.css?v=17">
+  <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
+  <link rel="stylesheet" href="/static/styles.css?v=19">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -17,12 +17,8 @@
     <main class="auth-form-col" tabindex="-1">
       <div class="auth-card">
         <header class="auth-brand">
-          <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 36 36" width="36" height="36" fill="none">
-              <rect width="36" height="36" rx="10" fill="#fc8019"/>
-              <path d="M10.5 14L18 9.8l7.5 4.2v8L18 26.2 10.5 22v-8z" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
-              <path d="M10.5 14L18 18.2l7.5-4.2M18 18.2v8" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
-            </svg>
+          <div class="brand-mark">
+            <img src="/static/images/dellivery-logo.jpg" alt="Dellivery logo" class="brand-logo-img" width="38" height="38">
           </div>
           <div class="auth-brand-copy">
             <div class="auth-brand-row">
@@ -302,12 +298,8 @@
     <aside id="left-sidebar" class="left-sidebar" aria-label="Workspace navigation panel">
       <div class="sidebar-header">
         <div class="sidebar-brand">
-          <div class="brand-badge-sm" aria-hidden="true">
-            <svg viewBox="0 0 30 30" width="30" height="30" fill="none">
-              <rect width="30" height="30" rx="8" fill="#fc8019"/>
-              <path d="M8.8 11.8L15 8.2l6.2 3.6v6.4L15 21.8l-6.2-3.6v-6.4z" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round"/>
-              <path d="M8.8 11.8L15 15.4l6.2-3.6M15 15.4v6.4" stroke="#ffffff" stroke-width="1.55" stroke-linejoin="round"/>
-            </svg>
+          <div class="brand-badge-sm">
+            <img src="/static/images/dellivery-logo.jpg" alt="Dellivery logo" class="brand-logo-img" width="30" height="30" fetchpriority="high">
           </div>
           <div class="sidebar-brand-copy">
             <span class="topbar-title">Dellivery</span>
@@ -417,6 +409,9 @@
           <button type="button" id="btn-seed-pilot" class="btn btn-brand btn-sm">
             <svg aria-hidden="true" viewBox="0 0 18 18" width="14" height="14" fill="none"><path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
             Load Sample Orders
+          </button>
+          <button type="button" id="btn-reset-db" class="btn btn-outline-danger btn-sm" title="Clear workspace orders, messages, timelines, and test users" hidden>
+            Reset DB
           </button>
           <button type="button" id="btn-refresh-all" class="btn btn-outline btn-sm">
             <svg aria-hidden="true" viewBox="0 0 18 18" width="13" height="13" fill="none"><path d="M14.5 9a5.5 5.5 0 1 1-1.6-3.9M14.5 3.5v2.6h-2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1165,6 +1160,21 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=20"></script>
+  <dialog id="reset-db-dialog" closedby="any" aria-labelledby="reset-db-title">
+    <h1 id="reset-db-title" class="dialog-title">Reset Workspace Database?</h1>
+    <p class="muted-xs mt-sm">This clears all delivery holds, WhatsApp chat messages, shipment timelines, outbox records, customer claims, and temporary signup accounts while keeping demo partner accounts and your current session signed in.</p>
+    <div class="reset-warning-box mt-sm">
+      <label class="check-pill">
+        <input type="checkbox" id="reset-db-seed-pilot" class="checkbox-custom">
+        <span>Reload 18 multilingual sample deliveries immediately after reset</span>
+      </label>
+    </div>
+    <div class="dialog-footer mt-sm">
+      <button type="button" id="btn-cancel-reset-db" class="btn btn-outline" autofocus>Keep Data</button>
+      <button type="button" id="btn-confirm-reset-db" class="btn btn-danger">Reset Database</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/static/app.js?v=21"></script>
 </body>
 </html>

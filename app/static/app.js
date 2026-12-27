@@ -222,6 +222,9 @@ function applyRoleExperience(user, animateSwitch = true) {
   const newNdrBtn = document.getElementById("btn-sidebar-new-ndr");
   if (newNdrBtn) newNdrBtn.hidden = !isStaff;
 
+  const resetDbBtn = document.getElementById("btn-reset-db");
+  if (resetDbBtn) resetDbBtn.hidden = !isAdminLead;
+
   const custWelcome = document.getElementById("customer-portal-welcome");
   if (custWelcome) custWelcome.hidden = !isCustomer;
   const custHeading = document.getElementById("customer-welcome-heading");
@@ -1713,19 +1716,69 @@ document.getElementById("btn-sidebar-new-ndr")?.addEventListener("click", () => 
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
 
 function attachDialogBackdropDismiss(dlg) {
-  if (!dlg) return;
-  let downOnBackdrop = false;
+  if (!dlg || "closedBy" in HTMLDialogElement.prototype) return;
+  const isOutside = (e) => {
+    const r = dlg.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
   dlg.addEventListener("pointerdown", (e) => {
-    downOnBackdrop = e.target === dlg;
+    downOutside = isOutside(e);
   });
   dlg.addEventListener("pointerup", (e) => {
-    if (downOnBackdrop && e.target === dlg && dlg.open) dlg.close();
-    downOnBackdrop = false;
+    if (downOutside && isOutside(e) && dlg.open) dlg.close();
+    downOutside = false;
   });
 }
 
 attachDialogBackdropDismiss(mobileDrawer);
 attachDialogBackdropDismiss(tmsModal);
+
+const resetDbModal = document.getElementById("reset-db-dialog");
+attachDialogBackdropDismiss(resetDbModal);
+
+document.getElementById("btn-reset-db")?.addEventListener("click", () => {
+  const seedChk = document.getElementById("reset-db-seed-pilot");
+  if (seedChk) seedChk.checked = false;
+  resetDbModal?.showModal();
+});
+
+document.getElementById("btn-cancel-reset-db")?.addEventListener("click", () => {
+  resetDbModal?.close("cancel");
+});
+
+document.getElementById("btn-confirm-reset-db")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const seedPilot = Boolean(document.getElementById("reset-db-seed-pilot")?.checked);
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Resetting…";
+  try {
+    state.lastLocalMutationAt = Date.now();
+    const res = await apiFetch("/api/admin/reset-db", {
+      method: "POST",
+      body: JSON.stringify({ seed_pilot: seedPilot, reset_brands: true, preserve_demo_users: true }),
+    });
+    resetDbModal?.close("reset");
+    state.selectedId = null;
+    state.selectedDetail = null;
+    state.conversations = [];
+    state.brands = [];
+    state.selectedBrand = null;
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    if (state.activeView === "view-brands") await loadBrands();
+    showToast(
+      seedPilot
+        ? `Database reset & reloaded ${res.seeded_created || res.total || 0} sample deliveries`
+        : "Database reset cleanly (0 active deliveries)"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+});
 
 document.getElementById("btn-create-tenant").addEventListener("click", async (e) => {
   const btn = e.currentTarget;

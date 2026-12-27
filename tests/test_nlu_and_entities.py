@@ -322,3 +322,117 @@ def test_brand_partner_entity_isolation_and_pii_masking():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_catalog_product_images_and_brand_logo_assets():
+    async def _run():
+        settings = Settings(database_path=":memory:", llm_provider="none", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            r_login = await client.post("/api/auth/demo", json={"email": "ananya@customer.dellivery.in"})
+            assert r_login.status_code == 200
+
+            r_cat = await client.get("/api/customer/catalog")
+            assert r_cat.status_code == 200
+            products = r_cat.json()["products"]
+            assert len(products) >= 10
+            seen_urls: set[str] = set()
+            for prod in products:
+                assert str(prod.get("image_url") or "").startswith("/static/images/prod-")
+                assert isinstance(prod.get("discount_pct"), int)
+                assert prod["discount_pct"] > 0
+                seen_urls.add(prod["image_url"])
+
+            for asset_path in ["/static/images/dellivery-logo.jpg", *sorted(seen_urls)]:
+                r_img = await client.get(asset_path)
+                assert r_img.status_code == 200, f"Missing static asset {asset_path}"
+                assert len(r_img.content) > 5000
+
+    asyncio.run(_run())
+
+
+def test_database_reset_authorization_and_clean_state():
+    async def _run():
+        settings = Settings(database_path=":memory:", llm_provider="none", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # Create a temporary customer account and place an order
+            r_cust = await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Temp Shopper",
+                    "email": "temp.reset@example.com",
+                    "hub": "Bengaluru",
+                    "role": "Customer",
+                    "password": "Password@123",
+                },
+            )
+            assert r_cust.status_code in (200, 201)
+            await client.post(
+                "/api/customer/shop/orders",
+                json={
+                    "product_id": "PROD-ME-VITC",
+                    "quantity": 1,
+                    "payment_mode": "COD",
+                    "address_line1": "10 Church St Bengaluru",
+                    "landmark": "Near Metro",
+                    "pincode": "560038",
+                },
+            )
+            assert len((await client.get("/api/customer/orders")).json()["orders"]) == 1
+
+            # Customer, Brand Partner, and Ops Specialist must NOT reset DB
+            assert (await client.post("/api/admin/reset-db", json={})).status_code == 403
+            await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})
+            assert (await client.post("/api/admin/reset-db", json={})).status_code == 403
+            await client.post("/api/auth/demo", json={"email": "karan@dellivery.in"})
+            assert (await client.post("/api/admin/reset-db", json={})).status_code == 403
+
+            # NDR Desk Lead CAN modify a brand rule, then reset DB cleanly without losing their session
+            await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})
+            await client.put(
+                "/api/brands/boAt",
+                json={
+                    "tone": "formal",
+                    "allowed_actions": ["reattempt"],
+                    "languages": ["en"],
+                    "voice_fallback_enabled": False,
+                    "max_reattempt_days": 2,
+                    "ops_escalation_note": "Temp override",
+                },
+            )
+            assert (await client.get("/api/conversations")).json()["conversations"] != []
+
+            r_reset = await client.post(
+                "/api/admin/reset-db",
+                json={"seed_pilot": False, "reset_brands": True, "preserve_demo_users": True},
+            )
+            assert r_reset.status_code == 200
+            body = r_reset.json()
+            assert body["ok"] is True
+            assert body["total"] == 0
+            assert body["cleared"]["conversations"] >= 1
+            assert body["cleared"]["users_removed"] >= 1
+
+            # Session stays active, queue is empty, and brand config restored to default
+            assert (await client.get("/api/auth/me")).json()["authenticated"] is True
+            assert (await client.get("/api/conversations")).json()["conversations"] == []
+            boat_cfg = next(b for b in (await client.get("/api/brands")).json()["brands"] if b["brand"] == "boAt")
+            assert boat_cfg["tone"] == "youthful"
+
+            # Temporary user email was wiped cleanly while demo users remain usable
+            r_old_login = await client.post(
+                "/api/auth/login", json={"email": "temp.reset@example.com", "password": "Password@123"}
+            )
+            assert r_old_login.status_code == 401
+
+            # Lead can also reset + immediately seed pilot deliveries
+            await client.post("/api/auth/demo", json={"email": "ritu@dellivery.in"})
+            r_reseed = await client.post(
+                "/api/admin/reset-db",
+                json={"seed_pilot": True, "seed_limit": 6},
+            )
+            assert r_reseed.status_code == 200
+            assert r_reseed.json()["total"] == 6
+
+    asyncio.run(_run())

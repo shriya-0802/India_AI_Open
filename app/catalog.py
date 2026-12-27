@@ -19,6 +19,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Bestseller",
         "tagline": "32dB Active Noise Cancellation · 42H playback",
         "icon_kind": "earbuds",
+        "image_url": "/static/images/prod-boat-audio.jpg",
+        "image_bg": "#f6f7fa",
     },
     {
         "id": "PROD-BOAT-WATCH",
@@ -34,6 +36,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Fast Dispatch",
         "tagline": "1.83\" HD AMOLED · Bluetooth Calling",
         "icon_kind": "watch",
+        "image_url": "/static/images/prod-boat-audio.jpg",
+        "image_bg": "#f6f7fa",
     },
     {
         "id": "PROD-ME-VITC",
@@ -49,6 +53,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Daily Glow",
         "tagline": "With Turmeric & Niacinamide · 30ml Dermat Tested",
         "icon_kind": "serum",
+        "image_url": "/static/images/prod-mamaearth-care.jpg",
+        "image_bg": "#faf7f0",
     },
     {
         "id": "PROD-ME-ONION",
@@ -64,6 +70,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Value Pack",
         "tagline": "Onion Oil + Plant Keratin Shampoo Duo",
         "icon_kind": "bottle",
+        "image_url": "/static/images/prod-mamaearth-care.jpg",
+        "image_bg": "#faf7f0",
     },
     {
         "id": "PROD-BWK-TEE",
@@ -79,6 +87,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "100% Cotton",
         "tagline": "240 GSM Combed Cotton · Graphic Jet Black",
         "icon_kind": "shirt",
+        "image_url": "/static/images/prod-bewakoof-apparel.jpg",
+        "image_bg": "#f4f6fa",
     },
     {
         "id": "PROD-BWK-CARGO",
@@ -94,6 +104,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Street Fit",
         "tagline": "6-Pocket Twill Stretch · Olive Smoke",
         "icon_kind": "pants",
+        "image_url": "/static/images/prod-bewakoof-apparel.jpg",
+        "image_bg": "#f4f6fa",
     },
     {
         "id": "PROD-WKF-PILLOW",
@@ -109,6 +121,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Top Rated",
         "tagline": "Ergonomic Neck Support · Breathable Knit Cover",
         "icon_kind": "pillow",
+        "image_url": "/static/images/prod-wakefit-sleep.jpg",
+        "image_bg": "#f7f6fc",
     },
     {
         "id": "PROD-WKF-PROTECT",
@@ -124,6 +138,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Queen Fit",
         "tagline": "Hypoallergenic Bamboo Terry Surface",
         "icon_kind": "home",
+        "image_url": "/static/images/prod-wakefit-sleep.jpg",
+        "image_bg": "#f7f6fc",
     },
     {
         "id": "PROD-SUGAR-LIP",
@@ -139,6 +155,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Smudge-Proof",
         "tagline": "12H Transferproof Velvety Matte · Crimson Vibe",
         "icon_kind": "beauty",
+        "image_url": "/static/images/prod-sugar-beauty.jpg",
+        "image_bg": "#fcf7f9",
     },
     {
         "id": "PROD-SUGAR-KAJAL",
@@ -154,6 +172,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Waterproof",
         "tagline": "Ultra-Black Creamy Twist Pencil",
         "icon_kind": "beauty",
+        "image_url": "/static/images/prod-sugar-beauty.jpg",
+        "image_bg": "#fcf7f9",
     },
 ]
 
@@ -170,7 +190,13 @@ def list_catalog(*, category: str | None = None, query: str | None = None) -> li
             continue
         if q and not any(q in str(prod.get(f) or "").lower() for f in ("name", "brand", "category", "tagline")):
             continue
-        out.append(dict(prod))
+        item = dict(prod)
+        mrp = float(item.get("mrp_inr") or 0)
+        price = float(item.get("price_inr") or 0)
+        item["discount_pct"] = round(((mrp - price) / mrp) * 100) if mrp > price > 0 else 0
+        item["description"] = item.get("tagline", "")
+        item["highlights"] = [item.get("category", ""), item.get("eta_label", "")]
+        out.append(item)
     return out
 
 
