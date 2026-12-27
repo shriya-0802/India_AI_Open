@@ -335,7 +335,7 @@ def test_catalog_product_images_and_brand_logo_assets():
             r_cat = await client.get("/api/customer/catalog")
             assert r_cat.status_code == 200
             products = r_cat.json()["products"]
-            assert len(products) >= 10
+            assert len(products) >= 18
             seen_urls: set[str] = set()
             for prod in products:
                 assert str(prod.get("image_url") or "").startswith("/static/images/prod-")

@@ -1123,6 +1123,16 @@ function brandEmblemMark(brand, color) {
     inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><rect x="3" y="6.5" width="5.8" height="4.8" rx="1.6" stroke="#fde047" stroke-width="1.6"/><rect x="11.2" y="6.5" width="5.8" height="4.8" rx="1.6" stroke="#fde047" stroke-width="1.6"/><path d="M8.8 8.8h2.4" stroke="#fde047" stroke-width="1.6"/></svg>`;
   } else if (b.includes("wakefit")) {
     inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M13.5 13.8A5.5 5.5 0 0 1 8.2 4.3a5.5 5.5 0 1 0 5.3 9.5Z" fill="#e9d5ff"/></svg>`;
+  } else if (b.includes("plum")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><circle cx="10" cy="11" r="5" fill="#bbf7d0"/><path d="M10 4c2 0 3.5 1 4 2.5-2 .5-3.5-.5-4-2.5Z" fill="#fff"/></svg>`;
+  } else if (b.includes("bombay")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M6 5h8v3.5l-3 2V15H9v-4.5l-3-2V5Z" fill="#fde68a"/></svg>`;
+  } else if (b.includes("souled")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M11 2.8L5.5 11H10l-1 6.2L14.5 9H10l1-6.2Z" fill="#fef08a"/></svg>`;
+  } else if (b.includes("snitch")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M5 7h10l-3 6H5l3-6Z" stroke="#99f6e4" stroke-width="1.6"/></svg>`;
+  } else if (b.includes("lenskart")) {
+    inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><circle cx="6.2" cy="10" r="3" stroke="#bae6fd" stroke-width="1.7"/><circle cx="13.8" cy="10" r="3" stroke="#bae6fd" stroke-width="1.7"/><path d="M9.2 10h1.6" stroke="#bae6fd" stroke-width="1.6"/></svg>`;
   } else {
     inner = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true"><path d="M10 3.2L15.8 9 10 16.8 4.2 9 10 3.2Z" stroke="#fbcfe8" stroke-width="1.6" fill="#f472b6" fill-opacity="0.35"/></svg>`;
   }
