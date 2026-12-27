@@ -11,7 +11,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=11">
+  <link rel="stylesheet" href="/static/customer.css?v=12">
 </head>
 
 <body>
@@ -198,7 +198,10 @@
             <span id="cust-user-initials" class="avatar-badge sm" aria-hidden="true">AN</span>
             <span id="cust-user-name">Ananya</span>
           </div>
-          <button type="button" id="cust-btn-logout" class="btn btn-ghost btn-xs">Sign out</button>
+          <div class="rail-user-actions">
+            <button type="button" id="cust-btn-logout" class="btn btn-ghost btn-xs">Sign out</button>
+            <button type="button" id="cust-btn-delete-account" class="btn btn-link-danger btn-xs" title="Delete account">Delete</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -971,7 +974,29 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=11"></script>
+  <dialog id="cust-delete-account-dialog" class="checkout-dialog" closedby="any" aria-labelledby="cust-del-acc-title">
+    <form id="cust-delete-account-form" class="dialog-inner checkout-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow-tag">ACCOUNT &amp; PRIVACY</p>
+          <h1 id="cust-del-acc-title" class="dialog-h1">Delete your account?</h1>
+        </div>
+        <button type="button" class="dialog-close-btn" data-close-dialog="cust-delete-account-dialog" aria-label="Close delete account confirmation">✕</button>
+      </header>
+      <p class="dialog-sub">This permanently deletes your profile, signs you out across sessions, and clears personal storefront order data.</p>
+      <div class="field">
+        <label for="cust-del-pw">Confirm password (optional for instant demo login)</label>
+        <input type="password" id="cust-del-pw" autocomplete="current-password" placeholder="Enter your password or leave blank">
+      </div>
+      <p id="cust-del-acc-err" class="form-error-note" role="alert" hidden></p>
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-outline" data-close-dialog="cust-delete-account-dialog" autofocus>Keep Account</button>
+        <button type="submit" id="cust-btn-confirm-delete-account" class="btn btn-danger">Delete Account</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/static/customer.js?v=12"></script>
 </body>
 
 </html>

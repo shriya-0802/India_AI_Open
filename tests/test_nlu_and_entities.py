@@ -436,3 +436,97 @@ def test_database_reset_authorization_and_clean_state():
             assert r_reseed.json()["total"] == 6
 
     asyncio.run(_run())
+
+
+def test_delete_account_revokes_session_cleans_data_and_blocks_relogin():
+    async def _run():
+        settings = Settings(database_path=":memory:", llm_provider="none", enable_background_poller=False)
+        app = create_app(settings=settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # Unauthenticated delete fails with 401
+            r_unauth = await client.delete("/api/auth/account")
+            assert r_unauth.status_code == 401
+
+            # Customer signs up and places a personal storefront order
+            r_signup = await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Meera Kapoor",
+                    "email": "meera.del@example.com",
+                    "hub": "Mumbai",
+                    "role": "Customer",
+                    "password": "Password@123",
+                },
+            )
+            assert r_signup.status_code == 201
+            r_order = await client.post(
+                "/api/customer/shop/orders",
+                json={
+                    "product_id": "PROD-SUGAR-LIP",
+                    "quantity": 1,
+                    "payment_mode": "COD",
+                    "address_line1": "15 Bandra West Mumbai",
+                    "landmark": "Near Pali Hill",
+                    "pincode": "400050",
+                },
+            )
+            assert r_order.status_code == 201
+
+            # Wrong optional password rejects deletion cleanly
+            r_wrong_pw = await client.request(
+                "DELETE",
+                "/api/auth/account",
+                json={"password": "WrongPassword!"},
+            )
+            assert r_wrong_pw.status_code == 403
+            assert (await client.get("/api/auth/me")).json()["authenticated"] is True
+
+            # Deleting with valid password revokes session, cleans personal storefront order, and blocks relogin
+            r_del = await client.request(
+                "DELETE",
+                "/api/auth/account",
+                json={"password": "Password@123"},
+            )
+            assert r_del.status_code == 200
+            del_body = r_del.json()
+            assert del_body["ok"] is True
+            assert del_body["cleared"]["users_deleted"] == 1
+            assert del_body["cleared"]["shop_orders_deleted"] == 1
+            assert (await client.get("/api/auth/me")).json()["authenticated"] is False
+
+            r_login_after = await client.post(
+                "/api/auth/login",
+                json={"email": "meera.del@example.com", "password": "Password@123"},
+            )
+            assert r_login_after.status_code == 401
+
+            # Same name signing up fresh sees 0 residual storefront orders
+            await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Meera Kapoor",
+                    "email": "meera.new@example.com",
+                    "hub": "Mumbai",
+                    "role": "Customer",
+                    "password": "Password@123",
+                },
+            )
+            assert (await client.get("/api/customer/orders")).json()["orders"] == []
+
+            # Partner/Ops account deletion also works cleanly with empty body
+            await client.post(
+                "/api/auth/signup",
+                json={
+                    "full_name": "Temp Partner",
+                    "email": "partner.del@example.com",
+                    "hub": "Wakefit",
+                    "role": "Brand Partner",
+                    "password": "Password@123",
+                },
+            )
+            r_del_partner = await client.delete("/api/auth/account")
+            assert r_del_partner.status_code == 200
+            assert r_del_partner.json()["ok"] is True
+            assert (await client.get("/api/auth/me")).json()["authenticated"] is False
+
+    asyncio.run(_run())

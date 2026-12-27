@@ -216,6 +216,10 @@ class DemoLoginRequest(BaseModel):
     email: str = Field(default="fatima@dellivery.in")
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str | None = None
+
+
 class AIConfigRequest(BaseModel):
     api_key: str | None = None
     provider: str = Field(default="gemini", max_length=32)
@@ -2951,6 +2955,20 @@ def create_app(
         if token:
             db.delete_session(token)
         resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE_NAME)
+        return resp
+
+    @api.delete("/api/auth/account")
+    async def auth_delete_account(request: Request, payload: DeleteAccountRequest | None = Body(default=None)):
+        """Permanently delete the currently authenticated user account and revoke its sessions."""
+        user = _require_session_user(request)
+        if payload and payload.password:
+            if not _verify_password(payload.password, user["password_hash"]):
+                raise HTTPException(status_code=403, detail="Incorrect password. Account was not deleted.")
+        summary = db.delete_user_account(user["id"])
+        if summary.get("shop_orders_deleted") or summary.get("parcels_anonymized"):
+            realtime.broadcast("account_deleted", {"deleted_user_id": user["id"]})
+        resp = JSONResponse({"ok": True, "deleted_user_id": user["id"], "cleared": summary})
         resp.delete_cookie(SESSION_COOKIE_NAME)
         return resp
 

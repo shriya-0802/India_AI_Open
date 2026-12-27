@@ -1780,6 +1780,60 @@ document.getElementById("btn-confirm-reset-db")?.addEventListener("click", async
   }
 });
 
+const opsDelAccountModal = document.getElementById("ops-delete-account-dialog");
+attachDialogBackdropDismiss(opsDelAccountModal);
+
+document.getElementById("btn-delete-account")?.addEventListener("click", () => {
+  const pwInput = document.getElementById("ops-del-pw");
+  const errEl = document.getElementById("ops-del-acc-err");
+  if (pwInput) pwInput.value = "";
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  opsDelAccountModal?.showModal();
+});
+
+document.getElementById("btn-cancel-delete-account")?.addEventListener("click", () => {
+  opsDelAccountModal?.close("cancel");
+});
+
+document.getElementById("ops-delete-account-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("btn-confirm-delete-account");
+  const errEl = document.getElementById("ops-del-acc-err");
+  const pwVal = document.getElementById("ops-del-pw")?.value || "";
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Deleting…";
+  }
+  try {
+    await apiFetch("/api/auth/account", {
+      method: "DELETE",
+      body: JSON.stringify(pwVal ? { password: pwVal } : {}),
+    });
+    opsDelAccountModal?.close("deleted");
+    runWithViewTransition(() => exitWorkspace(), document.getElementById("login-email"));
+    showToast("Your account has been permanently deleted.");
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } else {
+      showToast(err.message);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Delete Account";
+    }
+  }
+});
+
 document.getElementById("btn-create-tenant").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;

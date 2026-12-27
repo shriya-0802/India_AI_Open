@@ -698,6 +698,55 @@ class Database:
         with self.session() as conn:
             conn.execute("DELETE FROM user_sessions WHERE token = ?", (token,))
 
+    def delete_user_account(self, user_id: str) -> dict[str, int]:
+        """Permanently delete a user account, sessions, claims, and personal storefront orders."""
+        with self.session() as conn:
+            claimed_rows = conn.execute(
+                "SELECT conversation_id FROM customer_parcel_claims WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+            claimed_ids = [str(r[0]) for r in claimed_rows]
+
+            shop_deleted = 0
+            parcels_anonymized = 0
+            for cid in claimed_ids:
+                conv_row = conn.execute(
+                    "SELECT id, tms_base_url FROM conversations WHERE id = ?",
+                    (cid,),
+                ).fetchone()
+                if not conv_row:
+                    continue
+                if str(conv_row["tms_base_url"] or "") == "local://shop" or cid.startswith("CONV-SHOP-"):
+                    conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+                    shop_deleted += 1
+                else:
+                    conn.execute(
+                        """
+                        UPDATE conversations
+                        SET customer_name = 'Deleted User',
+                            customer_phone = NULL,
+                            address_line1 = 'Deleted by customer'
+                        WHERE id = ?
+                        """,
+                        (cid,),
+                    )
+                    parcels_anonymized += 1
+
+            sess_row = conn.execute(
+                "SELECT COUNT(*) FROM user_sessions WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            sessions_revoked = int(sess_row[0]) if sess_row else 0
+            conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM customer_parcel_claims WHERE user_id = ?", (user_id,))
+            cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            return {
+                "users_deleted": int(cur.rowcount or 0),
+                "sessions_revoked": sessions_revoked,
+                "shop_orders_deleted": shop_deleted,
+                "parcels_anonymized": parcels_anonymized,
+            }
+
     # --- Customer-Scoped Parcel Access ---
 
     def claim_customer_parcel(self, user_id: str, conversation_id: str) -> None:

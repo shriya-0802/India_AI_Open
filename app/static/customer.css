@@ -3419,6 +3419,34 @@ body[data-cust-mode="shop"] #cust-mobile-bar {
   }
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.rail-user-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-link-danger {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b42318;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-link-danger:hover {
+  background: #fff1f0;
+  border-color: #fecdca;
+}
+
 @media print {
   .top-nav,
   .cust-left-rail,

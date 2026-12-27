@@ -189,8 +189,12 @@ function exitCustomerPortal() {
   disconnectRealtimeStream();
   state.user = null;
   state.orders = [];
+  state.catalog = [];
   state.selectedId = null;
   state.selectedOrder = null;
+  delete document.body.dataset.custMode;
+  const shopPanel = document.getElementById("cust-shop-panel");
+  if (shopPanel) shopPanel.hidden = true;
   const mobBar = document.getElementById("cust-mobile-bar");
   if (mobBar) mobBar.hidden = true;
   document.getElementById("cust-app-shell").hidden = true;
@@ -1719,6 +1723,56 @@ document.getElementById("cust-prefs-form")?.addEventListener("submit", async (e)
 
 document.getElementById("cust-btn-print-receipt")?.addEventListener("click", () => {
   window.print();
+});
+
+// ---------- ACCOUNT DELETION ----------
+
+const custDelAccDialog = document.getElementById("cust-delete-account-dialog");
+document.getElementById("cust-btn-delete-account")?.addEventListener("click", () => {
+  const pwInput = document.getElementById("cust-del-pw");
+  const errEl = document.getElementById("cust-del-acc-err");
+  if (pwInput) pwInput.value = "";
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  custDelAccDialog?.showModal();
+});
+
+document.getElementById("cust-delete-account-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("cust-btn-confirm-delete-account");
+  const errEl = document.getElementById("cust-del-acc-err");
+  const pwVal = document.getElementById("cust-del-pw")?.value || "";
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Deleting…";
+  }
+  try {
+    await apiFetch("/api/auth/account", {
+      method: "DELETE",
+      body: JSON.stringify(pwVal ? { password: pwVal } : {}),
+    });
+    custDelAccDialog?.close("deleted");
+    exitCustomerPortal();
+    showToast("Your account has been permanently deleted.");
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } else {
+      showToast(err.message);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Delete Account";
+    }
+  }
 });
 
 // ---------- REAL-TIME SSE UPDATES (SHARED ACROSS TABS) ----------

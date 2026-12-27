@@ -326,6 +326,14 @@ code {
   color: var(--zomato);
 }
 
+.btn-icon-ghost.btn-icon-danger {
+  color: #b42318;
+}
+.btn-icon-ghost.btn-icon-danger:hover {
+  background: #fee4e2;
+  color: #912018;
+}
+
 .text-btn {
   border: none;
   background: transparent;
