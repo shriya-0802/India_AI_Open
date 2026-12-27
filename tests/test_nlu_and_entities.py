@@ -343,6 +343,8 @@ def test_catalog_product_images_and_brand_logo_assets():
                 assert prod["discount_pct"] > 0
                 seen_urls.add(prod["image_url"])
 
+            assert len(seen_urls) == len(products), f"Expected unique image per product, got {seen_urls}"
+
             for asset_path in ["/static/images/dellivery-logo.jpg", *sorted(seen_urls)]:
                 r_img = await client.get(asset_path)
                 assert r_img.status_code == 200, f"Missing static asset {asset_path}"

@@ -3169,18 +3169,21 @@ body[data-cust-mode="shop"] #cust-mobile-bar {
 
 .prod-art-box {
   position: relative;
-  display: grid;
-  place-items: center;
-  block-size: 174px;
-  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 188px;
+  padding: 10px;
   background: #fafafa;
   border-block-end: 1px solid #f0f1f6;
   overflow: hidden;
 }
 
 .prod-studio-img {
-  inline-size: 100%;
-  block-size: 100%;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  width: auto;
+  height: auto;
   object-fit: contain;
   border-radius: 10px;
   transition: transform 0.24s ease;

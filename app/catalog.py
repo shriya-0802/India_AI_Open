@@ -19,8 +19,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Bestseller",
         "tagline": "32dB Active Noise Cancellation · 42H playback",
         "icon_kind": "earbuds",
-        "image_url": "/static/images/prod-boat-audio.jpg",
-        "image_bg": "#f6f7fa",
+        "image_url": "/static/images/prod-boat-airdopes.jpg",
+        "image_bg": "#f2f3f5",
     },
     {
         "id": "PROD-BOAT-WATCH",
@@ -36,8 +36,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Fast Dispatch",
         "tagline": "1.83\" HD AMOLED · Bluetooth Calling",
         "icon_kind": "watch",
-        "image_url": "/static/images/prod-boat-audio.jpg",
-        "image_bg": "#f6f7fa",
+        "image_url": "/static/images/prod-boat-watch.jpg",
+        "image_bg": "#f7f8fa",
     },
     {
         "id": "PROD-ME-VITC",
@@ -53,8 +53,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Daily Glow",
         "tagline": "With Turmeric & Niacinamide · 30ml Dermat Tested",
         "icon_kind": "serum",
-        "image_url": "/static/images/prod-mamaearth-care.jpg",
-        "image_bg": "#faf7f0",
+        "image_url": "/static/images/prod-me-serum.jpg",
+        "image_bg": "#faf6ee",
     },
     {
         "id": "PROD-ME-ONION",
@@ -70,8 +70,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Value Pack",
         "tagline": "Onion Oil + Plant Keratin Shampoo Duo",
         "icon_kind": "bottle",
-        "image_url": "/static/images/prod-mamaearth-care.jpg",
-        "image_bg": "#faf7f0",
+        "image_url": "/static/images/prod-me-onion-kit.jpg",
+        "image_bg": "#ece7de",
     },
     {
         "id": "PROD-BWK-TEE",
@@ -87,8 +87,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "100% Cotton",
         "tagline": "240 GSM Combed Cotton · Graphic Jet Black",
         "icon_kind": "shirt",
-        "image_url": "/static/images/prod-bewakoof-apparel.jpg",
-        "image_bg": "#f4f6fa",
+        "image_url": "/static/images/prod-bwk-tee.jpg",
+        "image_bg": "#efefef",
     },
     {
         "id": "PROD-BWK-CARGO",
@@ -104,8 +104,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Street Fit",
         "tagline": "6-Pocket Twill Stretch · Olive Smoke",
         "icon_kind": "pants",
-        "image_url": "/static/images/prod-bewakoof-apparel.jpg",
-        "image_bg": "#f4f6fa",
+        "image_url": "/static/images/prod-bwk-cargos.jpg",
+        "image_bg": "#efefef",
     },
     {
         "id": "PROD-WKF-PILLOW",
@@ -121,8 +121,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Top Rated",
         "tagline": "Ergonomic Neck Support · Breathable Knit Cover",
         "icon_kind": "pillow",
-        "image_url": "/static/images/prod-wakefit-sleep.jpg",
-        "image_bg": "#f7f6fc",
+        "image_url": "/static/images/prod-wkf-pillow.jpg",
+        "image_bg": "#f5f4f8",
     },
     {
         "id": "PROD-WKF-PROTECT",
@@ -138,7 +138,7 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Queen Fit",
         "tagline": "Hypoallergenic Bamboo Terry Surface",
         "icon_kind": "home",
-        "image_url": "/static/images/prod-wakefit-sleep.jpg",
+        "image_url": "/static/images/prod-wkf-protector.jpg",
         "image_bg": "#f7f6fc",
     },
     {
@@ -155,8 +155,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Smudge-Proof",
         "tagline": "12H Transferproof Velvety Matte · Crimson Vibe",
         "icon_kind": "beauty",
-        "image_url": "/static/images/prod-sugar-beauty.jpg",
-        "image_bg": "#fcf7f9",
+        "image_url": "/static/images/prod-sugar-lipstick.jpg",
+        "image_bg": "#eee4e3",
     },
     {
         "id": "PROD-SUGAR-KAJAL",
@@ -172,8 +172,8 @@ PRODUCTS: list[dict[str, Any]] = [
         "badge": "Waterproof",
         "tagline": "Ultra-Black Creamy Twist Pencil",
         "icon_kind": "beauty",
-        "image_url": "/static/images/prod-sugar-beauty.jpg",
-        "image_bg": "#fcf7f9",
+        "image_url": "/static/images/prod-sugar-kajal.jpg",
+        "image_bg": "#fbf2f1",
     },
 ]
 

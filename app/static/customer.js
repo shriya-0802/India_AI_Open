@@ -1177,7 +1177,7 @@ function renderCatalogGrid() {
         .slice(0, 2)
         .map((h) => `<span class="prod-tag">${esc(h)}</span>`)
         .join("");
-      const imgSrc = esc(p.image_url || "/static/images/prod-boat-audio.jpg");
+      const imgSrc = esc(p.image_url || "/static/images/prod-boat-airdopes.jpg");
       const imgBg = esc(p.image_bg || "#f7f8fb");
       return `
         <li class="product-card">
