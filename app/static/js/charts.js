@@ -1,6 +1,6 @@
 /** Swiggy / Zomato / Blinkit style daylight charts, hub route map, status stepper, and merchant cards. */
 
-import { esc, formatSignedInr, humanIssue, humanLang } from "./api.js?v=17";
+import { esc, formatSignedInr, humanIssue, humanLang, statusBadge } from "./api.js?v=19";
 
 const STAGE_ICONS = {
   check: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -69,28 +69,32 @@ export function updateOverviewRing(rescuedPct) {
   }
 }
 
-/** Render segmented outcome bars + channel split in Swiggy/Blinkit/Zomato colors. */
-export function renderOutcomeBreakdown(container, metrics) {
+/** Render proportional outcome rows (clickable to filter inbox) + channel mix bar. */
+export function renderOutcomeBreakdown(container, metrics, onStatusPick = null) {
   if (!container || !metrics) return;
   const total = Math.max(1, metrics.total_conversations);
   const rows = [
     {
+      status: "resolved",
       label: "Rescued deliveries (Slot / Address / UPI)",
       count: metrics.rescued_count,
       cls: "fill-green",
     },
     {
-      label: "Active threads (Awaiting confirmation)",
+      status: "open",
+      label: "Awaiting shopper reply / confirmation",
       count: metrics.open_count + metrics.awaiting_confirmation_count,
       cls: "fill-orange",
     },
     {
+      status: "escalated",
       label: "Assigned to Partner Care Desk",
       count: metrics.escalated_count,
       cls: "fill-amber",
     },
     {
-      label: "Confirmed returns (RTO) & unsubscribed",
+      status: "rto_confirmed",
+      label: "Returning to store (RTO) & unsubscribed",
       count: metrics.rto_count + metrics.opted_out_count,
       cls: "fill-red",
     },
@@ -106,13 +110,13 @@ export function renderOutcomeBreakdown(container, metrics) {
       .map((r) => {
         const share = Math.round((r.count / total) * 100);
         return `
-          <div>
+          <button type="button" class="dist-btn-row" data-outcome-status="${esc(r.status)}">
             <div class="dist-row-head">
               <span>${esc(r.label)}</span>
               <strong class="mono-num">${r.count} (${share}%)</strong>
             </div>
             <div class="dist-track"><div class="dist-fill ${r.cls}" style="inline-size:${share}%"></div></div>
-          </div>
+          </button>
         `;
       })
       .join("") +
@@ -129,48 +133,48 @@ export function renderOutcomeBreakdown(container, metrics) {
         </div>
       </div>
     `;
+
+  if (typeof onStatusPick === "function") {
+    container.querySelectorAll("[data-outcome-status]").forEach((btn) => {
+      btn.addEventListener("click", () => onStatusPick(btn.dataset.outcomeStatus));
+    });
+  }
 }
 
-/** Render warm daylight Swiggy-orange funnel spline + Freight Settlement receipt. */
+/** Render honest step-down stage funnel + real Freight Settlement ledger. */
 export function renderRecoveryTrajectory(container, metrics) {
   if (!container || !metrics) return;
-  const total = Math.max(1, metrics.total_conversations || 0);
+  const total = metrics.total_conversations || 0;
+  const denom = Math.max(1, total);
   const rescued = metrics.rescued_count || 0;
-  const pct = Math.round((rescued / total) * 100);
+  const reached = total;
+  const engaged = Math.min(total, rescued + (metrics.awaiting_confirmation_count || 0) + (metrics.escalated_count || 0));
 
-  const lift = rescued > 0 ? 1 : 0;
-  const pts = [
-    { x: 12, y: 94 },
-    { x: 112, y: lift ? 74 : 94 },
-    { x: 214, y: lift ? 54 : 94 },
-    { x: 316, y: lift ? 36 : 94 },
-    { x: 408, y: lift ? 20 : 94 },
+  const stages = [
+    { label: "1. Missed on 1st attempt", count: total, tone: "is-slate" },
+    { label: "2. Shopper contacted (Chat / IVR)", count: reached, tone: "is-orange" },
+    { label: "3. Responded or in review", count: engaged, tone: "is-amber" },
+    { label: "4. Confirmed for re-delivery", count: rescued, tone: "is-green" },
   ];
 
-  const pathD = `M ${pts[0].x} ${pts[0].y} C 60 ${pts[0].y}, 68 ${pts[1].y}, ${pts[1].x} ${pts[1].y} S 164 ${pts[2].y}, ${pts[2].x} ${pts[2].y} S 266 ${pts[3].y}, ${pts[3].x} ${pts[3].y} L ${pts[4].x} ${pts[4].y}`;
-  const areaD = `${pathD} L ${pts[4].x} 112 L ${pts[0].x} 112 Z`;
-
   container.innerHTML = `
-    <div class="trajectory-frame">
-      <svg viewBox="0 0 420 116" preserveAspectRatio="none" class="trajectory-svg" aria-hidden="true">
-        <defs>
-          <linearGradient id="trajArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#fc8019" stop-opacity="0.22"/>
-            <stop offset="100%" stop-color="#fc8019" stop-opacity="0.01"/>
-          </linearGradient>
-        </defs>
-        <line x1="0" y1="28" x2="420" y2="28" stroke="#ececf1" stroke-dasharray="4 4" stroke-width="1"/>
-        <line x1="0" y1="68" x2="420" y2="68" stroke="#ececf1" stroke-dasharray="4 4" stroke-width="1"/>
-        <path d="${areaD}" fill="url(#trajArea)"/>
-        <path d="${pathD}" fill="none" stroke="#fc8019" stroke-width="2.8" stroke-linecap="round" class="traj-line-anim"/>
-        ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#ffffff" stroke="#fc8019" stroke-width="2.5"/>`).join("")}
-      </svg>
-      <div class="trajectory-axis-labels">
-        <span>Delivery Hold</span>
-        <span>Contacted</span>
-        <span>Verified</span>
-        <span>Dispatched (${pct}%)</span>
-      </div>
+    <div class="funnel-stage-list">
+      ${stages
+        .map((st) => {
+          const pct = total ? Math.round((st.count / denom) * 100) : 0;
+          return `
+            <div class="funnel-stage-row">
+              <div class="funnel-stage-head">
+                <span>${esc(st.label)}</span>
+                <strong class="mono-num">${st.count} (${pct}%)</strong>
+              </div>
+              <div class="funnel-bar-track">
+                <div class="funnel-bar-fill ${st.tone}" style="inline-size:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
     </div>
     <div class="roi-mini-grid">
       <div class="roi-mini-tile">
@@ -178,7 +182,7 @@ export function renderRecoveryTrajectory(container, metrics) {
         <strong class="mono-num text-green">${formatSignedInr(metrics.gross_rto_savings_inr)}</strong>
       </div>
       <div class="roi-mini-tile">
-        <span class="muted-xs">Chat &amp; Call Cost</span>
+        <span class="muted-xs">Chat &amp; Call Spend</span>
         <strong class="mono-num">${formatSignedInr(metrics.total_cost_inr)}</strong>
       </div>
       <div class="roi-mini-tile roi-mini-accent">
@@ -189,98 +193,106 @@ export function renderRecoveryTrajectory(container, metrics) {
   `;
 }
 
-/** Render warm Swiggy-style daylight Indian Hub Dispatch Corridor map card. */
-export function renderHubNetworkCard(container, metrics) {
+/** Render live Desk Attention priority queue clickable directly into Inbox. */
+export function renderDeskAttentionCard(container, conversations, avatarClassFn, initialsFn, onPickConv) {
   if (!container) return;
-  const rescued = metrics?.rescued_count ?? 0;
+  const rank = { escalated: 0, awaiting_confirmation: 1, open: 2 };
+  const pending = (conversations || [])
+    .filter((c) => c.status === "escalated" || c.status === "awaiting_confirmation" || c.status === "open" || c.handed_to_ops)
+    .sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3))
+    .slice(0, 5);
+
+  if (!pending.length) {
+    container.innerHTML = `<div class="desk-clear-note">No escalations or pending holds in queue right now.</div>`;
+    return;
+  }
+
   container.innerHTML = `
-    <div class="hub-map-shell">
-      <svg viewBox="0 0 420 198" class="hub-network-svg" role="img" aria-label="Indian city delivery hub dispatch corridors">
-        <rect width="420" height="198" rx="14" fill="#f6f3ea"/>
-        <rect x="20" y="18" width="96" height="54" rx="12" fill="#e1f2e6"/>
-        <rect x="296" y="114" width="106" height="62" rx="12" fill="#e1f2e6"/>
-        <rect x="134" y="20" width="82" height="36" rx="8" fill="#ece7d9"/>
-        <rect x="34" y="128" width="110" height="44" rx="8" fill="#ece7d9"/>
-        <!-- Highway Corridor Lines -->
-        <path d="M0 98 H420 M196 0 V198 M312 0 V198" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
-        <path d="M0 54 H260" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
-        <!-- Active Regional Hub Corridors -->
-        <path class="hub-arc" d="M196 50 Q 134 78, 118 112" fill="none" stroke="#fc8019" stroke-width="2.4" stroke-dasharray="6 5"/>
-        <path class="hub-arc" d="M196 50 Q 250 88, 226 146" fill="none" stroke="#0c831f" stroke-width="2.4" stroke-dasharray="6 5"/>
-        <path class="hub-arc" d="M196 50 Q 272 108, 308 156" fill="none" stroke="#fc8019" stroke-width="2.2" stroke-dasharray="6 5"/>
-        <path class="hub-arc" d="M196 50 Q 262 46, 336 68" fill="none" stroke="#1c1c1c" stroke-width="2" stroke-dasharray="6 5"/>
-        <!-- City Pins -->
-        <g transform="translate(196,50)">
-          <circle r="13" fill="#fc8019" fill-opacity="0.22" class="hub-pulse"/>
-          <circle r="6" fill="#fc8019"/>
-        </g>
-        <g transform="translate(118,112)"><circle r="5.5" fill="#1c1c1c"/></g>
-        <g transform="translate(226,146)"><circle r="6" fill="#0c831f"/></g>
-        <g transform="translate(308,156)"><circle r="5.5" fill="#fc8019"/></g>
-        <g transform="translate(336,68)"><circle r="5" fill="#1c1c1c"/></g>
-        <!-- Crisp Pill Labels -->
-        <rect x="206" y="39" width="84" height="20" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
-        <text x="248" y="52" text-anchor="middle" fill="#1c1c1c" font-size="9.5" font-weight="700">Gurugram HQ</text>
-        <rect x="52" y="102" width="58" height="20" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
-        <text x="81" y="115" text-anchor="middle" fill="#1c1c1c" font-size="9.5" font-weight="700">Mumbai</text>
-        <rect x="236" y="136" width="66" height="20" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
-        <text x="269" y="149" text-anchor="middle" fill="#0c831f" font-size="9.5" font-weight="700">Bengaluru</text>
-      </svg>
-      <div class="hub-pills-row">
-        <span class="hub-chip"><i class="hub-dot" style="background:#fc8019"></i>Gurugram · Delhi NCR</span>
-        <span class="hub-chip"><i class="hub-dot" style="background:#1c1c1c"></i>Mumbai · Pune</span>
-        <span class="hub-chip"><i class="hub-dot" style="background:#0c831f"></i>Bengaluru · Chennai</span>
-        <span class="hub-chip mono-num">${rescued} rescued live</span>
-      </div>
+    <ul class="attention-queue-list" role="list">
+      ${pending
+        .map((c) => {
+          const name = c.customer_name || "Customer";
+          const city = c.city || c.pincode || "";
+          return `
+            <li>
+              <button type="button" class="attention-row-btn" data-att-id="${esc(c.id)}">
+                <span class="avatar-circle avatar-sm ${avatarClassFn(name + c.brand)}" aria-hidden="true">${esc(initialsFn(name))}</span>
+                <span class="attention-row-main">
+                  <span class="attention-row-top">
+                    <strong>${esc(name)}</strong>
+                    <span class="muted-xs">${esc(c.brand)}${city ? ` · ${esc(city)}` : ""}</span>
+                  </span>
+                  <span class="attention-row-sub">${esc(humanIssue(c.reason_code))} · ₹${Math.round(c.cod_amount || 0)} COD</span>
+                </span>
+                <span class="attention-row-right">
+                  ${statusBadge(c)}
+                  <span class="att-arrow" aria-hidden="true">Open →</span>
+                </span>
+              </button>
+            </li>
+          `;
+        })
+        .join("")}
+    </ul>
+  `;
+
+  if (typeof onPickConv === "function") {
+    container.querySelectorAll("[data-att-id]").forEach((btn) => {
+      btn.addEventListener("click", () => onPickConv(btn.dataset.attId));
+    });
+  }
+}
+
+/** Render real regional dispatch breakdown aggregated directly from live orders. */
+export function renderHubNetworkCard(container, metrics, conversations = []) {
+  if (!container) return;
+  const byCity = {};
+  for (const c of conversations || []) {
+    const city = String(c.city || "").trim() || "Metro Hub";
+    const row = (byCity[city] ||= { city, total: 0, rescued: 0, open: 0, escalated: 0 });
+    row.total += 1;
+    if (c.status === "resolved") row.rescued += 1;
+    else if (c.status === "escalated" || c.handed_to_ops) row.escalated += 1;
+    else if (c.status === "open" || c.status === "awaiting_confirmation") row.open += 1;
+  }
+  const rows = Object.values(byCity)
+    .sort((a, b) => b.total - a.total || b.rescued - a.rescued)
+    .slice(0, 6);
+
+  if (!rows.length) {
+    container.innerHTML = `<p class="muted-xs">Load sample orders or connect your TMS key to inspect hub recovery splits.</p>`;
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="hub-city-list">
+      ${rows
+        .map((r) => {
+          const pct = r.total ? Math.round((r.rescued / r.total) * 100) : 0;
+          return `
+            <div class="hub-city-row">
+              <div class="hub-city-meta">
+                <strong>${esc(r.city)} Hub</strong>
+                <span class="muted-xs mono-num">${r.rescued}/${r.total} rescued · ${r.open} open${r.escalated ? ` · ${r.escalated} desk` : ""}</span>
+              </div>
+              <div class="hub-city-bar-col">
+                <div class="dist-track"><div class="dist-fill fill-green" style="inline-size:${pct}%"></div></div>
+              </div>
+              <span class="hub-city-pct mono-num">${pct}%</span>
+            </div>
+          `;
+        })
+        .join("")}
     </div>
   `;
 }
 
-/** Render crisp Swiggy/Zomato stacked bar breakdown by language or failure reason. */
-export function renderStackedComparisonList(containerEl, dataMap, isLang = true) {
-  if (!containerEl) return;
-  const entries = Object.entries(dataMap || {});
-  if (entries.length === 0) {
-    containerEl.innerHTML = '<p class="muted-xs">Load sample orders from the top bar to view conversion stats.</p>';
-    return;
-  }
-
-  const maxTotal = Math.max(1, ...entries.map(([, v]) => v.total || 0));
-
-  containerEl.innerHTML = entries
-    .map(([key, v]) => {
-      const label = isLang ? humanLang(key) : humanIssue(key);
-      const total = v.total || 0;
-      const rescued = v.rescued || 0;
-      const escalated = v.escalated || 0;
-      const rto = v.rto || 0;
-      const active = Math.max(0, total - rescued - escalated - rto);
-
-      const scale = (n) => ((n / maxTotal) * 100).toFixed(1);
-      const rescuePct = total ? Math.round((rescued / total) * 100) : 0;
-
-      return `
-        <div class="stacked-viz-row" title="${esc(label)}: ${rescued} rescued, ${active} active, ${escalated} escalated, ${rto} RTO">
-          <div class="stacked-viz-label">${esc(label)}</div>
-          <div class="stacked-track">
-            ${rescued ? `<div class="seg-fill seg-green" style="inline-size:${scale(rescued)}%"></div>` : ""}
-            ${active ? `<div class="seg-fill seg-orange" style="inline-size:${scale(active)}%"></div>` : ""}
-            ${escalated ? `<div class="seg-fill seg-amber" style="inline-size:${scale(escalated)}%"></div>` : ""}
-            ${rto ? `<div class="seg-fill seg-red" style="inline-size:${scale(rto)}%"></div>` : ""}
-          </div>
-          <div class="stacked-viz-val mono-num">${rescued}/${total} <span class="muted-xs">(${rescuePct}%)</span></div>
-        </div>
-      `;
-    })
-    .join("");
-}
-
-/** Render clean merchant partner leaderboard cards. */
-export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, initialsFn, assumedRto = 175) {
+/** Render uniform, clickable Partner Brand Recovery cards. */
+export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, initialsFn, assumedRto = 175, onPickBrand = null) {
   if (!containerEl) return;
   const entries = Object.entries(byBrand || {}).sort((a, b) => (b[1].rescued || 0) - (a[1].rescued || 0) || (b[1].total || 0) - (a[1].total || 0));
   if (entries.length === 0) {
-    containerEl.innerHTML = '<p class="muted-xs">Load sample orders to compare merchant partner performance.</p>';
+    containerEl.innerHTML = '<p class="muted-xs">Load sample orders to compare partner brand performance.</p>';
     return;
   }
 
@@ -288,25 +300,33 @@ export function renderBrandLeaderboard(containerEl, byBrand, avatarClassFn, init
     .map(([brand, v]) => {
       const pct = v.total ? Math.round((v.rescued / v.total) * 100) : 0;
       const saved = (v.rescued || 0) * assumedRto;
+      const active = Math.max(0, (v.total || 0) - (v.rescued || 0) - (v.rto || 0) - (v.escalated || 0));
+      const fillCls = pct >= 60 ? "fill-green" : pct > 0 ? "fill-orange" : "fill-amber";
       return `
-        <article class="brand-perf-card">
+        <button type="button" class="brand-perf-card brand-perf-btn" data-brand-filter="${esc(brand)}">
           <div class="brand-perf-top">
-            <span class="avatar-circle avatar-square ${avatarClassFn(brand)}" aria-hidden="true">${esc(initialsFn(brand))}</span>
-            <div class="brand-perf-meta">
-              <strong>${esc(brand)}</strong>
-              <span class="muted-xs">${v.rescued}/${v.total} orders rescued</span>
+            <div class="brand-perf-brand-left">
+              <span class="avatar-circle avatar-square ${avatarClassFn(brand)}" aria-hidden="true">${esc(initialsFn(brand))}</span>
+              <strong class="brand-perf-name">${esc(brand)}</strong>
             </div>
             <span class="mono-num brand-perf-pct">${pct}%</span>
           </div>
-          <div class="dist-track"><div class="dist-fill fill-green" style="inline-size:${pct}%"></div></div>
+          <div class="brand-perf-counts muted-xs">${v.rescued} rescued · ${active + (v.escalated || 0)} active · ${v.rto || 0} RTO</div>
+          <div class="dist-track"><div class="dist-fill ${fillCls}" style="inline-size:${pct}%"></div></div>
           <div class="brand-perf-foot muted-xs">
             <span>Saved: <strong class="text-green mono-num">₹${saved.toLocaleString("en-IN")}</strong></span>
-            <span>RTO: <strong class="mono-num">${v.rto || 0}</strong></span>
+            <span class="att-arrow">Filter orders →</span>
           </div>
-        </article>
+        </button>
       `;
     })
     .join("");
+
+  if (typeof onPickBrand === "function") {
+    containerEl.querySelectorAll("[data-brand-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => onPickBrand(btn.dataset.brandFilter));
+    });
+  }
 }
 
 /** Render clean Blinkit/Swiggy zone location pin status card for Pincode Check. */

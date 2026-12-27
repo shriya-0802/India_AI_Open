@@ -100,7 +100,7 @@ export const VIEW_META = {
   },
   "view-overview": {
     title: "Partner Business Summary",
-    subtitle: "Order rescue rate, regional hub dispatch coverage, language conversion, and freight savings",
+    subtitle: "Shift recovery rate, live escalations, language breakdown, and freight savings",
   },
   "view-whatsapp": {
     title: "Shopper View Simulator",

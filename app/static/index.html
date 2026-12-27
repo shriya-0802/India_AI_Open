@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=20">
+  <link rel="stylesheet" href="/static/styles.css?v=21">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -633,98 +633,68 @@
 
         <!-- VIEW 2: PARTNER BUSINESS SUMMARY -->
         <section id="view-overview" class="app-view view-scroll" hidden>
-          <div class="overview-banner">
-            <div class="overview-banner-text">
-              <span class="banner-eyebrow">PARTNER RECOVERY LEDGER · LAST-MILE COD</span>
-              <h2>Save ₹150–₹200 per delivery by rescuing COD orders before dispatch lock</h2>
-              <p>Track shopper response rate, multilingual conversion across English, Hinglish, Hindi &amp; Tamil, and net reverse-freight avoided across 2,000 D2C partner brands.</p>
-              <div class="banner-ring-pill">
-                <div class="ring-inline" aria-label="Rescue rate indicator">
-                  <svg class="ring-svg" viewBox="0 0 96 96" width="68" height="68">
-                    <circle cx="48" cy="48" r="40" fill="none" stroke="#e9eaee" stroke-width="8"/>
-                    <circle id="overview-ring-arc" cx="48" cy="48" r="40" fill="none" stroke="#fc8019" stroke-width="8" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33" transform="rotate(-90 48 48)"/>
-                  </svg>
-                  <div class="ring-center">
-                    <strong id="overview-ring-pct" class="mono-num">0%</strong>
-                  </div>
-                </div>
-                <div>
-                  <strong class="ring-caption-title">Current NDR Rescue Rate</strong>
-                  <p class="muted-xs">Percentage of missed COD orders converted into scheduled drop-offs or UPI paid.</p>
-                </div>
+          <div class="shift-brief-card">
+            <div class="shift-brief-main">
+              <span id="ov-shift-meta" class="shift-meta-eyebrow">Gurugram NDR Desk · Live Shift</span>
+              <h2 id="ov-greeting">Good afternoon, Fatima</h2>
+              <p id="ov-shift-summary" class="shift-summary-copy">Loading today’s COD recovery queue and regional hub performance…</p>
+              <div class="shift-quick-actions">
+                <button type="button" id="ov-btn-open-queue" class="btn btn-brand btn-sm">Open Needs-Reply Queue</button>
+                <button type="button" id="ov-btn-escalated-queue" class="btn btn-outline btn-sm">Team Follow-ups</button>
               </div>
             </div>
-            <div class="overview-banner-visual">
-              <img
-                src="/static/images/delivery-journey.jpg"
-                alt="Dellivery van, parcel box, message bubble, and location pin"
-                class="banner-illus-img"
-                width="640"
-                height="360"
-                fetchpriority="low"
-                loading="lazy"
-              >
-              <div class="photo-corner-pill">
-                <span class="pulse-green" aria-hidden="true"></span>
-                <span>4 Languages · Real-Time TMS Sync</span>
+            <div class="shift-target-panel" aria-label="Rescue rate today">
+              <div class="ring-inline">
+                <svg class="ring-svg" viewBox="0 0 96 96" width="68" height="68" aria-hidden="true">
+                  <circle cx="48" cy="48" r="40" fill="none" stroke="#e9eaee" stroke-width="8"/>
+                  <circle id="overview-ring-arc" cx="48" cy="48" r="40" fill="none" stroke="#fc8019" stroke-width="8" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33" transform="rotate(-90 48 48)"/>
+                </svg>
+                <div class="ring-center">
+                  <strong id="overview-ring-pct" class="mono-num">0%</strong>
+                </div>
+              </div>
+              <div class="shift-target-copy">
+                <strong class="ring-caption-title">Recovered Today</strong>
+                <p id="ov-ring-sub" class="muted-xs">0 rescued · 0 waiting reply · 0 desk</p>
               </div>
             </div>
           </div>
 
           <div class="kpi-row">
-            <article class="kpi-tile kpi-orange">
+            <article class="kpi-tile">
               <div class="kpi-head-row">
-                <span class="kpi-name">Customers Reached</span>
-                <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><circle cx="7" cy="6.2" r="2.7" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 14.5a4.5 4.5 0 0 1 9 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                </span>
+                <span class="kpi-name">Orders Contacted</span>
+                <span class="kpi-pill-tag mono-num" id="kpi-open-pill">0 open</span>
               </div>
-              <div class="kpi-num-spark">
-                <strong class="kpi-num mono-num" id="kpi-contacted">0</strong>
-                <svg class="kpi-sparkline spark-orange" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 20 C 16 18, 22 12, 34 14 S 54 6, 68 9 T 86 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </div>
+              <strong class="kpi-num mono-num" id="kpi-contacted">0</strong>
               <span class="kpi-foot" id="kpi-open-sub">0 waiting reply · 0 confirming</span>
             </article>
 
-            <article class="kpi-tile kpi-green">
+            <article class="kpi-tile">
               <div class="kpi-head-row">
                 <span class="kpi-name">Deliveries Rescued</span>
-                <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M6.2 9.2l2 2 3.8-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </span>
+                <span class="kpi-pill-tag is-green mono-num" id="kpi-rescued-pill">Target 60%</span>
               </div>
-              <div class="kpi-num-spark">
-                <strong class="kpi-num mono-num" id="kpi-rescued">0%</strong>
-                <svg class="kpi-sparkline spark-green" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 22 C 18 20, 32 16, 44 12 S 68 7, 86 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </div>
+              <strong class="kpi-num mono-num" id="kpi-rescued">0%</strong>
+              <div class="kpi-mini-bar" aria-hidden="true"><div id="kpi-rescued-bar" class="kpi-mini-bar-fill"></div></div>
               <span class="kpi-foot" id="kpi-rescued-sub">0 rescued via chat or IVR</span>
             </article>
 
-            <article class="kpi-tile kpi-dark">
+            <article class="kpi-tile">
               <div class="kpi-head-row">
-                <span class="kpi-name">Median Resolution Time</span>
-                <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M9 5.5V9l2.4 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                </span>
+                <span class="kpi-name">Median Turnaround</span>
+                <span class="kpi-pill-tag mono-num" id="kpi-sla-pill">First to closed</span>
               </div>
-              <div class="kpi-num-spark">
-                <strong class="kpi-num mono-num" id="kpi-ttr">0s</strong>
-                <svg class="kpi-sparkline spark-dark" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 6 C 20 8, 34 15, 48 16 S 70 19, 86 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </div>
+              <strong class="kpi-num mono-num" id="kpi-ttr">0s</strong>
               <span class="kpi-foot" id="kpi-resolved-sub">0% closed · Avg 0s</span>
             </article>
 
-            <article class="kpi-tile kpi-amber">
+            <article class="kpi-tile">
               <div class="kpi-head-row">
                 <span class="kpi-name">Net Freight Saved</span>
-                <span class="kpi-icon-badge" aria-hidden="true">
-                  <svg viewBox="0 0 18 18" width="16" height="16" fill="none"><path d="M5.5 4.5h7M5.5 7.5h7M8.5 4.5a3 3 0 0 1 0 6H5.5l5.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </span>
+                <span class="kpi-pill-tag is-green mono-num" id="kpi-rto-unit">₹175 / RTO</span>
               </div>
-              <div class="kpi-num-spark">
-                <strong class="kpi-num mono-num" id="kpi-savings">₹0</strong>
-                <svg class="kpi-sparkline spark-amber" viewBox="0 0 88 26" width="88" height="26" aria-hidden="true"><path d="M2 21 C 22 21, 34 14, 52 10 S 70 6, 86 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </div>
+              <strong class="kpi-num mono-num" id="kpi-savings">₹0</strong>
               <span class="kpi-foot" id="kpi-cost-sub">₹0.00 cost / rescue vs ₹175 RTO</span>
             </article>
           </div>
@@ -734,7 +704,7 @@
               <div class="card-head">
                 <div>
                   <h2>Delivery Outcome Breakdown</h2>
-                  <p class="muted-xs">Live split across rescued orders, active threads, and returns.</p>
+                  <p class="muted-xs">Click any status bar to filter those threads in Orders Inbox.</p>
                 </div>
               </div>
               <div class="dist-bars" id="dist-bars"></div>
@@ -743,8 +713,8 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2>Recovery Trajectory &amp; ROI</h2>
-                  <p class="muted-xs">Funnel conversion from first COD hold to confirmed delivery.</p>
+                  <h2>Conversion Funnel &amp; Freight Ledger</h2>
+                  <p class="muted-xs">Stage-by-stage drop-off from COD hold to confirmed delivery.</p>
                 </div>
               </div>
               <div id="trajectory-mount" class="mt-sm"></div>
@@ -755,80 +725,80 @@
             <section class="card">
               <div class="card-head">
                 <div>
-                  <h2>Indian Hub Dispatch Network</h2>
-                  <p class="muted-xs">Live city hub nodes routing verified addresses &amp; UPI confirmations.</p>
+                  <h2>Needs Desk Attention</h2>
+                  <p class="muted-xs">Priority escalations and open threads waiting on your hub team.</p>
+                </div>
+                <button type="button" id="ov-btn-view-all-inbox" class="btn btn-outline btn-xs">View Inbox →</button>
+              </div>
+              <div id="desk-attention-mount" class="mt-sm"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>City Hub Activity</h2>
+                  <p class="muted-xs">Live delivery recovery split across regional dispatch hubs.</p>
                 </div>
               </div>
               <div id="hub-network-mount" class="mt-sm"></div>
-            </section>
-
-            <section class="card desk-photo-card">
-              <div class="card-head">
-                <div>
-                  <h2>Gurugram Partner Specialist Desk</h2>
-                  <p class="muted-xs">Ops leads step in seamlessly when a thread requires human escalation.</p>
-                </div>
-              </div>
-              <div class="desk-photo-frame mt-sm">
-                <img
-                  src="/static/images/ops-team.jpg"
-                  alt="Partner operations specialist at Gurugram desk coordinating courier re-attempts"
-                  class="desk-photo-img"
-                  width="640"
-                  height="360"
-                  loading="lazy"
-                >
-                <div class="desk-photo-caption">
-                  <span class="badge badge-resolved">Zero Cold Calls</span>
-                  <span>Shoppers confirm via WhatsApp or IVR before ops steps in.</span>
-                </div>
-              </div>
             </section>
           </div>
 
           <div class="analytics-two-col mt-md">
             <section class="card">
-              <h2>Performance by Customer Language</h2>
-              <p class="muted-xs">Rescued share across English, Hinglish, हिन्दी &amp; தமிழ்.</p>
-              <div class="chart-legend" aria-hidden="true">
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#0c831f"></i>Rescued</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#fc8019"></i>In progress</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#d97706"></i>Team help</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#e23744"></i>RTO</span>
+              <div class="card-head">
+                <div>
+                  <h2 id="lang-table-caption">Performance by Customer Language</h2>
+                  <p class="muted-xs">Conversion and active threads across English, Hinglish, हिन्दी &amp; தமிழ்.</p>
+                </div>
               </div>
-              <div id="chart-by-lang" class="stacked-viz" role="region" aria-label="Language performance bars"></div>
-              <table class="data-table">
-                <thead>
-                  <tr><th>Language</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
-                </thead>
-                <tbody id="table-by-lang"></tbody>
-              </table>
+              <div tabindex="0" role="region" aria-labelledby="lang-table-caption" class="table-wrapper mt-sm">
+                <table class="data-table responsive-metric-table" style="--label-1:'Language';--label-2:'Mix';--label-3:'Rescued';--label-4:'Desk';--label-5:'RTO'">
+                  <caption class="visually-hidden">Performance by customer language</caption>
+                  <thead>
+                    <tr>
+                      <th>Language</th>
+                      <th>Recovery Mix</th>
+                      <th class="num-col">Rescued</th>
+                      <th class="num-col">Desk</th>
+                      <th class="num-col">RTO</th>
+                    </tr>
+                  </thead>
+                  <tbody id="table-by-lang"></tbody>
+                </table>
+              </div>
             </section>
 
             <section class="card">
-              <h2>Breakdown by Failure Reason</h2>
-              <p class="muted-xs">Recovery conversion across all 5 COD exception types.</p>
-              <div class="chart-legend" aria-hidden="true">
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#0c831f"></i>Rescued</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#fc8019"></i>In progress</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#d97706"></i>Team help</span>
-                <span class="chart-legend-item"><i class="legend-swatch" style="background:#e23744"></i>RTO</span>
+              <div class="card-head">
+                <div>
+                  <h2 id="reason-table-caption">Breakdown by Delivery Issue</h2>
+                  <p class="muted-xs">Resolution split across all 5 COD exception reasons.</p>
+                </div>
               </div>
-              <div id="chart-by-reason" class="stacked-viz" role="region" aria-label="Failure reason performance bars"></div>
-              <table class="data-table">
-                <thead>
-                  <tr><th>Delivery Issue</th><th>Total</th><th>Rescued</th><th>Return (RTO)</th><th>Team Help</th></tr>
-                </thead>
-                <tbody id="table-by-reason"></tbody>
-              </table>
+              <div tabindex="0" role="region" aria-labelledby="reason-table-caption" class="table-wrapper mt-sm">
+                <table class="data-table responsive-metric-table" style="--label-1:'Issue';--label-2:'Mix';--label-3:'Rescued';--label-4:'Desk';--label-5:'RTO'">
+                  <caption class="visually-hidden">Breakdown by delivery issue</caption>
+                  <thead>
+                    <tr>
+                      <th>Delivery Issue</th>
+                      <th>Recovery Mix</th>
+                      <th class="num-col">Rescued</th>
+                      <th class="num-col">Desk</th>
+                      <th class="num-col">RTO</th>
+                    </tr>
+                  </thead>
+                  <tbody id="table-by-reason"></tbody>
+                </table>
+              </div>
             </section>
           </div>
 
           <section class="card mt-md">
             <div class="card-head">
               <div>
-                <h2>Partner Brand Recovery Leaderboard</h2>
-                <p class="muted-xs">Live rescue share and avoided reverse-freight per D2C brand.</p>
+                <h2>Partner Brand Recovery</h2>
+                <p class="muted-xs">Rescue rate and reverse freight avoided per D2C brand — click any brand to inspect orders.</p>
               </div>
             </div>
             <div id="brand-perf-grid" class="brand-perf-grid mt-sm"></div>
@@ -1194,6 +1164,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=22"></script>
+  <script type="module" src="/static/app.js?v=23"></script>
 </body>
 </html>

@@ -25,18 +25,18 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=18";
+} from "./js/api.js?v=19";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
+  renderDeskAttentionCard,
   renderHubNetworkCard,
   renderOutcomeBreakdown,
   renderPincodeRadarGraphic,
   renderRecoveryTrajectory,
-  renderStackedComparisonList,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=17";
+} from "./js/charts.js?v=18";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -49,6 +49,7 @@ const state = {
   activeView: "view-inbox",
   composeMode: "ops",
   conversations: [],
+  overviewConversations: [],
   selectedId: null,
   selectedDetail: null,
   metrics: null,
@@ -474,8 +475,17 @@ function updateAiStatusUI(aiStatus) {
 }
 
 async function refreshHealthAndMetrics() {
-  const [health, metrics] = await Promise.all([apiFetch("/api/health"), apiFetch("/api/metrics")]);
+  const [health, metrics, convRes] = await Promise.all([
+    apiFetch("/api/health"),
+    apiFetch("/api/metrics"),
+    apiFetch("/api/conversations?limit=200").catch(() => null),
+  ]);
   state.metrics = metrics;
+  if (convRes?.conversations) {
+    state.overviewConversations = convRes.conversations;
+  } else if ((metrics?.total_conversations || 0) === 0) {
+    state.overviewConversations = [];
+  }
 
   const dot = document.getElementById("tms-dot");
   const pill = document.getElementById("health-pill");
@@ -508,58 +518,158 @@ async function refreshHealthAndMetrics() {
   renderOverview(metrics);
 }
 
+async function openInboxFiltered({ status = "all", reason = "all", lang = "all", needsHuman = false, search = "", selectId = null } = {}) {
+  const fSearch = document.getElementById("filter-search");
+  const fStatus = document.getElementById("filter-status");
+  const fReason = document.getElementById("filter-reason");
+  const fLang = document.getElementById("filter-lang");
+  const fHuman = document.getElementById("filter-needs-human");
+  if (fSearch) fSearch.value = search;
+  if (fStatus) fStatus.value = status;
+  if (fReason) fReason.value = reason;
+  if (fLang) fLang.value = lang;
+  if (fHuman) fHuman.checked = Boolean(needsHuman);
+  switchView("view-inbox");
+  await loadQueue().catch((err) => showToast(err.message));
+  if (selectId) {
+    await selectConversation(selectId).catch((err) => showToast(err.message));
+  }
+}
+
+document.getElementById("ov-btn-open-queue")?.addEventListener("click", () => openInboxFiltered({ status: "open" }));
+document.getElementById("ov-btn-escalated-queue")?.addEventListener("click", () => openInboxFiltered({ needsHuman: true }));
+document.getElementById("ov-btn-view-all-inbox")?.addEventListener("click", () => openInboxFiltered({}));
+
 function renderOverview(m) {
+  const firstName = (state.user?.full_name || "Fatima").trim().split(/\s+/)[0];
+  const hour = new Date().getHours();
+  const salutation = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const greetEl = document.getElementById("ov-greeting");
+  if (greetEl) {
+    greetEl.textContent = state.user?.role_key === "brand"
+      ? `${salutation}, ${firstName} · ${state.user?.entity_brand || "Brand Desk"}`
+      : `${salutation}, ${firstName}`;
+  }
+  const metaEl = document.getElementById("ov-shift-meta");
+  if (metaEl) {
+    const hub = state.user?.hub || "Gurugram NDR Desk";
+    metaEl.textContent = `${hub} · ${new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}`;
+  }
+  const sumEl = document.getElementById("ov-shift-summary");
+  if (sumEl) {
+    const total = m.total_conversations || 0;
+    const activeCount = (m.open_count || 0) + (m.awaiting_confirmation_count || 0);
+    sumEl.textContent = total
+      ? `${m.rescued_count || 0} of ${total} missed COD deliveries recovered so far — ${activeCount} awaiting customer confirmation and ${m.escalated_count || 0} queued for team follow-up.`
+      : "No active COD delivery holds right now — load sample orders or connect your TMS key to begin today's shift.";
+  }
+
   animateCounter(document.getElementById("kpi-contacted"), m.contacted || 0, (v) => String(Math.round(v)));
+  const openTotal = (m.open_count || 0) + (m.awaiting_confirmation_count || 0);
+  const openPill = document.getElementById("kpi-open-pill");
+  if (openPill) openPill.textContent = `${openTotal} open`;
   document.getElementById("kpi-open-sub").textContent = `${m.open_count} waiting reply · ${m.awaiting_confirmation_count} confirming`;
+
   animateCounter(
     document.getElementById("kpi-rescued"),
     m.rescued_pct || 0,
     (v) => `${(Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, "")}%`
   );
+  const rescuedBar = document.getElementById("kpi-rescued-bar");
+  if (rescuedBar) rescuedBar.style.inlineSize = `${Math.min(100, Math.max(0, Number(m.rescued_pct || 0)))}%`;
+  const rescuedPill = document.getElementById("kpi-rescued-pill");
+  if (rescuedPill) rescuedPill.textContent = `${m.rescued_count || 0} recovered`;
   document.getElementById("kpi-rescued-sub").textContent = `${m.rescued_count} rescued via chat or IVR`;
+
   animateCounter(document.getElementById("kpi-ttr"), m.median_time_to_resolve_sec || 0, (v) => formatDuration(Math.round(v)));
+  const slaPill = document.getElementById("kpi-sla-pill");
+  if (slaPill) {
+    slaPill.textContent = (m.median_time_to_resolve_sec || 0) <= 300 ? "Within 5m SLA" : "Needs attention";
+  }
   document.getElementById("kpi-resolved-sub").textContent = `${m.resolved_pct}% closed · Avg ${formatDuration(m.avg_time_to_resolve_sec)}`;
+
   animateCounter(document.getElementById("kpi-savings"), m.net_savings_inr || 0, (v) => formatSignedInr(Math.round(v)));
+  const unitPill = document.getElementById("kpi-rto-unit");
+  if (unitPill) unitPill.textContent = `₹${m.assumed_rto_cost_inr || 175} / RTO`;
   document.getElementById("kpi-cost-sub").textContent = `₹${m.avg_cost_per_rescued_inr} cost / rescue vs ₹${m.assumed_rto_cost_inr} RTO`;
 
   updateOverviewRing(m.rescued_pct);
-  renderHubNetworkCard(document.getElementById("hub-network-mount"), m);
-  renderOutcomeBreakdown(document.getElementById("dist-bars"), m);
+  const ringSub = document.getElementById("ov-ring-sub");
+  if (ringSub) {
+    ringSub.textContent = `${m.rescued_count || 0} rescued · ${openTotal} active · ${m.escalated_count || 0} desk · ${m.rto_count || 0} RTO`;
+  }
+
+  const overviewRows = (m.total_conversations || 0) === 0
+    ? []
+    : (state.overviewConversations?.length ? state.overviewConversations : state.conversations);
+  renderOutcomeBreakdown(document.getElementById("dist-bars"), m, (st) => openInboxFiltered({ status: st }));
   renderRecoveryTrajectory(document.getElementById("trajectory-mount"), m);
-  renderStackedComparisonList(document.getElementById("chart-by-lang"), m.by_language, true);
-  renderStackedComparisonList(document.getElementById("chart-by-reason"), m.by_reason, false);
+  renderDeskAttentionCard(
+    document.getElementById("desk-attention-mount"),
+    overviewRows,
+    avatarColorClass,
+    getInitials,
+    (cid) => openInboxFiltered({ selectId: cid })
+  );
+  renderHubNetworkCard(document.getElementById("hub-network-mount"), m, overviewRows);
   renderBrandLeaderboard(
     document.getElementById("brand-perf-grid"),
     m.by_brand,
     avatarColorClass,
     getInitials,
-    m.assumed_rto_cost_inr || 175
+    m.assumed_rto_cost_inr || 175,
+    (brand) => openInboxFiltered({ search: brand })
   );
 
-  const renderTable = (elId, map, labelFn) => {
+  const renderMetricTable = (elId, map, labelFn, filterType) => {
     const el = document.getElementById(elId);
-    const entries = Object.entries(map || {});
+    const entries = Object.entries(map || {}).sort((a, b) => (b[1].total || 0) - (a[1].total || 0));
     if (entries.length === 0) {
       el.innerHTML = '<tr><td colspan="5" class="muted-xs">Load sample deliveries from the header to view analytics.</td></tr>';
       return;
     }
     el.innerHTML = entries
-      .map(
-        ([k, v]) => `
-          <tr>
-            <td><strong>${esc(labelFn(k))}</strong></td>
-            <td class="mono-num">${v.total}</td>
-            <td class="mono-num">${v.rescued}</td>
-            <td class="mono-num">${v.rto}</td>
-            <td class="mono-num">${v.escalated}</td>
+      .map(([k, v]) => {
+        const total = Math.max(1, v.total || 0);
+        const rescued = v.rescued || 0;
+        const escalated = v.escalated || 0;
+        const rto = v.rto || 0;
+        const active = Math.max(0, total - rescued - escalated - rto);
+        const pct = (n) => ((n / total) * 100).toFixed(1);
+        const rescueShare = Math.round((rescued / total) * 100);
+        return `
+          <tr class="clickable-metric-row" data-metric-kind="${esc(filterType)}" data-metric-key="${esc(k)}" title="Click to view these orders in Inbox">
+            <th scope="row">${esc(labelFn(k))}</th>
+            <td>
+              <div class="table-mix-cell">
+                <div class="stacked-track">
+                  ${rescued ? `<div class="seg-fill seg-green" style="inline-size:${pct(rescued)}%"></div>` : ""}
+                  ${active ? `<div class="seg-fill seg-orange" style="inline-size:${pct(active)}%"></div>` : ""}
+                  ${escalated ? `<div class="seg-fill seg-amber" style="inline-size:${pct(escalated)}%"></div>` : ""}
+                  ${rto ? `<div class="seg-fill seg-red" style="inline-size:${pct(rto)}%"></div>` : ""}
+                </div>
+                <span class="mono-num muted-xs">${rescueShare}%</span>
+              </div>
+            </td>
+            <td class="num-col mono-num"><strong>${rescued}</strong>/${v.total}</td>
+            <td class="num-col mono-num">${escalated}</td>
+            <td class="num-col mono-num">${rto}</td>
           </tr>
-        `
-      )
+        `;
+      })
       .join("");
+
+    el.querySelectorAll("[data-metric-key]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const key = tr.dataset.metricKey;
+        if (tr.dataset.metricKind === "lang") openInboxFiltered({ lang: key });
+        else openInboxFiltered({ reason: key });
+      });
+    });
   };
 
-  renderTable("table-by-lang", m.by_language, humanLang);
-  renderTable("table-by-reason", m.by_reason, humanIssue);
+  renderMetricTable("table-by-lang", m.by_language, humanLang, "lang");
+  renderMetricTable("table-by-reason", m.by_reason, humanIssue, "reason");
 }
 
 // ---------- QUEUE LIST & CONVERSATION INBOX ----------
@@ -603,6 +713,7 @@ async function loadQueue() {
   state.conversations = data.conversations || [];
   renderQueueList();
   renderWhatsAppChannelList();
+  if (state.metrics) renderOverview(state.metrics);
 
   const scopedCust = syncCustomerPortalKpis();
 
