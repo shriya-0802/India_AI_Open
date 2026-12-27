@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=21">
+  <link rel="stylesheet" href="/static/styles.css?v=23">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
-  <div id="toast-region" role="region" aria-label="Notifications" class="toast-stack"></div>
+  <div id="toast-region" role="region" aria-label="Notifications" class="toast-stack" popover="manual"></div>
 
   <!-- PARTNER LOGIN & SIGN UP -->
   <div id="auth-screen" class="auth-layout">
@@ -452,13 +452,16 @@
                   <option value="FUTURE_DELIVERY_REQUESTED">Later date</option>
                 </select>
               </div>
-              <div class="filter-row-full">
+              <div class="filter-row-two">
                 <select id="filter-lang" class="branded-select" aria-label="Filter by language">
-                  <option value="all">All languages (EN, Hinglish, हिन्दी, தமிழ்)</option>
+                  <option value="all">All languages</option>
                   <option value="en">English</option>
                   <option value="hinglish">Hinglish</option>
                   <option value="hi">Hindi (हिन्दी)</option>
                   <option value="ta">Tamil (தமிழ்)</option>
+                </select>
+                <select id="filter-brand" class="branded-select" aria-label="Filter by partner brand">
+                  <option value="all">All brands</option>
                 </select>
               </div>
               <div class="queue-subbar">
@@ -466,7 +469,10 @@
                   <input type="checkbox" id="filter-needs-human" class="checkbox-custom">
                   <span>Team follow-ups only</span>
                 </label>
-                <span class="queue-counter mono-num" id="queue-count">0 orders</span>
+                <div class="queue-subbar-right">
+                  <button type="button" id="btn-clear-filters" class="text-btn" hidden>Reset filters</button>
+                  <span class="queue-counter mono-num" id="queue-count">0 orders</span>
+                </div>
               </div>
             </div>
 
@@ -576,9 +582,39 @@
               <div class="detail-block">
                 <div class="detail-block-head">
                   <h3>Order &amp; Address</h3>
-                  <button type="button" id="btn-sync-tms" class="text-btn">Refresh TMS</button>
+                  <div class="detail-head-actions">
+                    <button type="button" id="btn-copy-awb" class="text-btn" title="Copy tracking AWB">Copy AWB</button>
+                    <button type="button" id="btn-ops-edit-addr" class="text-btn" aria-expanded="false">Edit Address</button>
+                    <button type="button" id="btn-sync-tms" class="text-btn">Refresh TMS</button>
+                  </div>
                 </div>
                 <dl class="info-list" id="prop-grid"></dl>
+
+                <form id="ops-address-edit-form" class="ops-inline-addr-card" hidden>
+                  <div class="form-field">
+                    <label for="ops-addr-line1">Corrected street / flat address</label>
+                    <input type="text" id="ops-addr-line1" required minlength="5" maxlength="200" placeholder="Flat 304, Oakwood Towers, Sector 21">
+                  </div>
+                  <div class="two-col">
+                    <div class="form-field">
+                      <label for="ops-addr-landmark">Landmark</label>
+                      <input type="text" id="ops-addr-landmark" maxlength="100" placeholder="Near Metro Gate 2">
+                    </div>
+                    <div class="form-field">
+                      <label for="ops-addr-city">City</label>
+                      <input type="text" id="ops-addr-city" maxlength="60" placeholder="Bengaluru">
+                    </div>
+                  </div>
+                  <div class="pincode-input-row">
+                    <input type="text" id="ops-addr-pin" required pattern="\d{6}" inputmode="numeric" maxlength="6" placeholder="6-digit PIN">
+                    <button type="button" id="btn-ops-addr-pin-check" class="btn btn-xs btn-outline">Verify PIN</button>
+                  </div>
+                  <p id="ops-addr-feedback" class="muted-xs" hidden></p>
+                  <div class="inline-actions mt-sm">
+                    <button type="submit" id="btn-ops-save-addr" class="btn btn-xs btn-brand">Save &amp; Sync Address</button>
+                    <button type="button" id="btn-ops-cancel-addr" class="btn btn-xs btn-ghost">Cancel</button>
+                  </div>
+                </form>
               </div>
 
               <div class="detail-block">
@@ -595,9 +631,9 @@
                   <div class="custom-slot-row">
                     <select id="ops-date-select" class="branded-select" aria-label="Delivery working date"></select>
                     <select id="ops-slot-select" class="branded-select" aria-label="Time slot">
-                      <option value="morning">9 AM–1 PM</option>
-                      <option value="afternoon">1 PM–5 PM</option>
-                      <option value="evening">5 PM–9 PM</option>
+                      <option value="morning">9–1 PM</option>
+                      <option value="afternoon">1–5 PM</option>
+                      <option value="evening">5–9 PM</option>
                     </select>
                     <button type="submit" id="btn-ops-custom-schedule" class="btn btn-sm btn-brand">Set</button>
                   </div>
@@ -624,6 +660,17 @@
               </div>
 
               <div class="detail-block">
+                <h3>Internal Shift Notes</h3>
+                <p class="help-xs">Private desk handover remarks (never visible to customers).</p>
+                <ul id="ops-notes-list" class="ops-notes-list" role="list"></ul>
+                <form id="ops-note-form" class="ops-note-form">
+                  <label for="ops-note-input" class="visually-hidden">Add internal shift handover note</label>
+                  <input type="text" id="ops-note-input" maxlength="240" placeholder="Add private shift note…">
+                  <button type="submit" id="btn-ops-save-note" class="btn btn-xs btn-outline">Save Note</button>
+                </form>
+              </div>
+
+              <div class="detail-block">
                 <h3>Shipment Activity History</h3>
                 <ol id="det-timeline" class="activity-timeline"></ol>
               </div>
@@ -635,12 +682,20 @@
         <section id="view-overview" class="app-view view-scroll" hidden>
           <div class="shift-brief-card">
             <div class="shift-brief-main">
-              <span id="ov-shift-meta" class="shift-meta-eyebrow">Gurugram NDR Desk · Live Shift</span>
+              <div class="shift-eyebrow-row">
+                <span id="ov-shift-meta" class="shift-meta-eyebrow">Gurugram NDR Desk · Live Shift</span>
+                <label for="ov-brand-filter" class="visually-hidden">Filter overview metrics by partner brand</label>
+                <select id="ov-brand-filter" class="branded-select ov-brand-select" aria-label="Filter business summary by brand">
+                  <option value="all">All Partner Brands</option>
+                </select>
+              </div>
               <h2 id="ov-greeting">Good afternoon, Fatima</h2>
               <p id="ov-shift-summary" class="shift-summary-copy">Loading today’s COD recovery queue and regional hub performance…</p>
               <div class="shift-quick-actions">
                 <button type="button" id="ov-btn-open-queue" class="btn btn-brand btn-sm">Open Needs-Reply Queue</button>
                 <button type="button" id="ov-btn-escalated-queue" class="btn btn-outline btn-sm">Team Follow-ups</button>
+                <button type="button" id="ov-btn-remind-pending" class="btn btn-outline btn-sm">Remind Unanswered</button>
+                <button type="button" id="ov-btn-copy-shift" class="btn btn-outline btn-sm">Copy Shift Handover</button>
               </div>
             </div>
             <div class="shift-target-panel" aria-label="Rescue rate today">
@@ -1050,9 +1105,10 @@
       </div>
       <div class="form-field mt-sm">
         <label for="modal-tms-key">Active TMS API key</label>
-        <div class="tms-key-row">
+        <div class="tms-key-row tms-key-row-3">
           <input type="text" id="modal-tms-key" placeholder="Paste or create tms_... key" autocomplete="off">
           <button type="button" id="btn-save-tms-key" class="btn btn-outline">Save &amp; Verify Key</button>
+          <button type="button" id="btn-copy-tms-key" class="btn btn-ghost btn-sm" title="Copy key from input">Copy</button>
         </div>
         <span id="tms-key-status" class="muted-xs">Checking TMS connection status…</span>
       </div>
@@ -1164,6 +1220,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=23"></script>
+  <script type="module" src="/static/app.js?v=26"></script>
 </body>
 </html>

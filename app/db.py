@@ -377,6 +377,17 @@ class Database:
         assignments = ", ".join(f"{k} = :{k}" for k in mapped.keys())
         mapped["id"] = conv_id
         with self.session() as conn:
+            if "draft" in updates and isinstance(updates["draft"], dict) and "internal_notes" not in updates["draft"]:
+                cur_row = conn.execute("SELECT draft_json FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+                if cur_row and cur_row["draft_json"]:
+                    try:
+                        prev_draft = json.loads(cur_row["draft_json"])
+                    except Exception:
+                        prev_draft = {}
+                    if isinstance(prev_draft, dict) and prev_draft.get("internal_notes"):
+                        merged_draft = dict(updates["draft"])
+                        merged_draft["internal_notes"] = prev_draft["internal_notes"]
+                        mapped["draft_json"] = json.dumps(merged_draft, ensure_ascii=False)
             conn.execute(f"UPDATE conversations SET {assignments} WHERE id = :id", mapped)
         return self.get_conversation(conv_id)
 

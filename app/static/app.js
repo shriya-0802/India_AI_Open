@@ -8,6 +8,7 @@ import {
   apiFetch,
   attachImeSafeEnter,
   avatarColorClass,
+  copyTextToClipboard,
   createSharedRealtimeClient,
   esc,
   formatDuration,
@@ -25,7 +26,7 @@ import {
   showToast,
   speakTextWithBrowserSpeech,
   statusBadge,
-} from "./js/api.js?v=19";
+} from "./js/api.js?v=21";
 import {
   renderAccuracyGaugeSvg,
   renderBrandLeaderboard,
@@ -36,7 +37,7 @@ import {
   renderRecoveryTrajectory,
   renderStageTracker,
   updateOverviewRing,
-} from "./js/charts.js?v=18";
+} from "./js/charts.js?v=20";
 
 const EYE_OPEN_SVG =
   '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5Z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -50,6 +51,8 @@ const state = {
   composeMode: "ops",
   conversations: [],
   overviewConversations: [],
+  overviewBrand: "all",
+  availableBrands: [],
   selectedId: null,
   selectedDetail: null,
   metrics: null,
@@ -217,6 +220,14 @@ function applyRoleExperience(user, animateSwitch = true) {
   const seedBtn = document.getElementById("btn-seed-pilot");
   if (seedBtn) seedBtn.hidden = !isStaff;
 
+  const ovBrandSel = document.getElementById("ov-brand-filter");
+  if (ovBrandSel) ovBrandSel.hidden = isBrand || isCustomer;
+  const ovRemindBtn = document.getElementById("ov-btn-remind-pending");
+  if (ovRemindBtn) ovRemindBtn.hidden = isBrand || isCustomer;
+  const inboxBrandSel = document.getElementById("filter-brand");
+  if (inboxBrandSel) inboxBrandSel.hidden = isBrand || isCustomer;
+  state.overviewBrand = "all";
+
   const exportBtn = document.getElementById("btn-export-csv");
   if (exportBtn) exportBtn.hidden = !isStaff;
 
@@ -284,6 +295,9 @@ function exitWorkspace() {
   state.selectedId = null;
   state.selectedDetail = null;
   state.conversations = [];
+  state.overviewConversations = [];
+  state.overviewBrand = "all";
+  state.availableBrands = [];
   state.metrics = null;
   state.brands = [];
   state.selectedBrand = null;
@@ -474,13 +488,44 @@ function updateAiStatusUI(aiStatus) {
   }
 }
 
+function syncBrandDropdownOptions(metricsByBrand = {}) {
+  const discovered = Object.keys(metricsByBrand || {}).filter(Boolean);
+  const combined = [...new Set([...(state.availableBrands || []), ...discovered])].sort((a, b) => a.localeCompare(b));
+  state.availableBrands = combined;
+
+  const syncSelect = (selId, currentVal, allLabel) => {
+    const sel = document.getElementById(selId);
+    if (!sel) return;
+    const targetVal = combined.includes(currentVal) ? currentVal : "all";
+    sel.innerHTML = [
+      `<option value="all">${allLabel}</option>`,
+      ...combined.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`),
+    ].join("");
+    sel.value = targetVal;
+  };
+
+  syncSelect("ov-brand-filter", state.overviewBrand || "all", "All Partner Brands");
+  const curInboxBrand = document.getElementById("filter-brand")?.value || "all";
+  syncSelect("filter-brand", curInboxBrand, "All brands");
+}
+
 async function refreshHealthAndMetrics() {
+  const brandScope = state.user?.role_key !== "brand" && state.overviewBrand && state.overviewBrand !== "all"
+    ? state.overviewBrand
+    : "";
+  const metricsUrl = brandScope ? `/api/metrics?brand=${encodeURIComponent(brandScope)}` : "/api/metrics";
+  const convUrl = brandScope ? `/api/conversations?limit=200&brand=${encodeURIComponent(brandScope)}` : "/api/conversations?limit=200";
   const [health, metrics, convRes] = await Promise.all([
     apiFetch("/api/health"),
-    apiFetch("/api/metrics"),
-    apiFetch("/api/conversations?limit=200").catch(() => null),
+    apiFetch(metricsUrl),
+    apiFetch(convUrl).catch(() => null),
   ]);
   state.metrics = metrics;
+  syncBrandDropdownOptions(metrics.by_brand);
+  if ((metrics?.total_conversations || 0) === 0 && !brandScope) {
+    state.availableBrands = [];
+    syncBrandDropdownOptions({});
+  }
   if (convRes?.conversations) {
     state.overviewConversations = convRes.conversations;
   } else if ((metrics?.total_conversations || 0) === 0) {
@@ -518,19 +563,21 @@ async function refreshHealthAndMetrics() {
   renderOverview(metrics);
 }
 
-async function openInboxFiltered({ status = "all", reason = "all", lang = "all", needsHuman = false, search = "", selectId = null } = {}) {
+async function openInboxFiltered({ status = "all", reason = "all", lang = "all", brand = "all", needsHuman = false, search = "", selectId = null } = {}) {
   const fSearch = document.getElementById("filter-search");
   const fStatus = document.getElementById("filter-status");
   const fReason = document.getElementById("filter-reason");
   const fLang = document.getElementById("filter-lang");
+  const fBrand = document.getElementById("filter-brand");
   const fHuman = document.getElementById("filter-needs-human");
   if (fSearch) fSearch.value = search;
   if (fStatus) fStatus.value = status;
   if (fReason) fReason.value = reason;
   if (fLang) fLang.value = lang;
+  if (fBrand) fBrand.value = state.availableBrands.includes(brand) ? brand : "all";
   if (fHuman) fHuman.checked = Boolean(needsHuman);
   switchView("view-inbox");
-  await loadQueue().catch((err) => showToast(err.message));
+  await loadQueue({ fromFilter: !selectId }).catch((err) => showToast(err.message));
   if (selectId) {
     await selectConversation(selectId).catch((err) => showToast(err.message));
   }
@@ -539,6 +586,62 @@ async function openInboxFiltered({ status = "all", reason = "all", lang = "all",
 document.getElementById("ov-btn-open-queue")?.addEventListener("click", () => openInboxFiltered({ status: "open" }));
 document.getElementById("ov-btn-escalated-queue")?.addEventListener("click", () => openInboxFiltered({ needsHuman: true }));
 document.getElementById("ov-btn-view-all-inbox")?.addEventListener("click", () => openInboxFiltered({}));
+
+document.getElementById("ov-brand-filter")?.addEventListener("change", (e) => {
+  state.overviewBrand = e.target.value || "all";
+  refreshHealthAndMetrics().catch((err) => showToast(err.message));
+});
+
+document.getElementById("ov-btn-remind-pending")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Reminding…";
+  try {
+    const brandArg = state.overviewBrand && state.overviewBrand !== "all" ? state.overviewBrand : null;
+    const res = await apiFetch("/api/conversations/remind-pending", {
+      method: "POST",
+      body: JSON.stringify({ brand: brandArg, limit: 25 }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    showToast(
+      res.sent_count > 0
+        ? `Sent 1 reminder to ${res.sent_count} waiting customer${res.sent_count === 1 ? "" : "s"}`
+        : "No unanswered open orders eligible for a reminder right now"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+});
+
+document.getElementById("ov-btn-copy-shift")?.addEventListener("click", async () => {
+  const m = state.metrics;
+  if (!m) {
+    showToast("Load sample deliveries first to build shift report");
+    return;
+  }
+  const hub = state.user?.hub || "Gurugram NDR Desk";
+  const who = state.user?.full_name || "Fatima Khan";
+  const scope = state.overviewBrand && state.overviewBrand !== "all" ? ` (${state.overviewBrand})` : "";
+  const pendingRows = (state.overviewConversations || [])
+    .filter((c) => ["escalated", "open", "awaiting_confirmation"].includes(c.status) || c.handed_to_ops)
+    .slice(0, 5)
+    .map((c) => `- ${c.awb} (${c.brand} · ${c.customer_name || "Customer"}): ${c.status}`)
+    .join("\n");
+  const summary = [
+    `Dellivery COD Recovery Shift Report${scope}`,
+    `Lead: ${who} · ${hub}`,
+    `Contacted: ${m.contacted} | Rescued: ${m.rescued_count} (${m.rescued_pct}%) | Team Follow-up: ${m.escalated_count} | RTO: ${m.rto_count}`,
+    `Net Freight Saved: ₹${Math.round(m.net_savings_inr || 0)} (Spend ₹${Math.round(m.total_cost_inr || 0)} vs ₹${m.assumed_rto_cost_inr || 175}/RTO)`,
+    pendingRows ? `Priority Open Threads:\n${pendingRows}` : "Priority Open Threads: None",
+  ].join("\n");
+  const ok = await copyTextToClipboard(summary);
+  showToast(ok ? "Copied shift handover summary to clipboard" : "Could not access clipboard");
+});
 
 function renderOverview(m) {
   const firstName = (state.user?.full_name || "Fatima").trim().split(/\s+/)[0];
@@ -611,14 +714,19 @@ function renderOverview(m) {
     getInitials,
     (cid) => openInboxFiltered({ selectId: cid })
   );
-  renderHubNetworkCard(document.getElementById("hub-network-mount"), m, overviewRows);
+  renderHubNetworkCard(
+    document.getElementById("hub-network-mount"),
+    m,
+    overviewRows,
+    (city) => openInboxFiltered({ search: city })
+  );
   renderBrandLeaderboard(
     document.getElementById("brand-perf-grid"),
     m.by_brand,
     avatarColorClass,
     getInitials,
     m.assumed_rto_cost_inr || 175,
-    (brand) => openInboxFiltered({ search: brand })
+    (brand) => openInboxFiltered({ brand })
   );
 
   const renderMetricTable = (elId, map, labelFn, filterType) => {
@@ -695,19 +803,26 @@ function syncCustomerPortalKpis() {
   return scopedCust;
 }
 
-async function loadQueue() {
+async function loadQueue({ fromFilter = false } = {}) {
   const params = new URLSearchParams();
   const q = document.getElementById("filter-search").value.trim();
   const status = document.getElementById("filter-status").value;
   const reason = document.getElementById("filter-reason").value;
   const lang = document.getElementById("filter-lang").value;
+  const brand = document.getElementById("filter-brand")?.value || "all";
   const needsHuman = document.getElementById("filter-needs-human").checked;
 
   if (q) params.set("search", q);
   if (status !== "all") params.set("status", status);
   if (reason !== "all") params.set("reason_code", reason);
   if (lang !== "all") params.set("language", lang);
+  if (brand !== "all") params.set("brand", brand);
   if (needsHuman) params.set("needs_human", "true");
+
+  const clearBtn = document.getElementById("btn-clear-filters");
+  if (clearBtn) {
+    clearBtn.hidden = !(q || status !== "all" || reason !== "all" || lang !== "all" || brand !== "all" || needsHuman);
+  }
 
   const data = await apiFetch(`/api/conversations?${params.toString()}`);
   state.conversations = data.conversations || [];
@@ -720,9 +835,13 @@ async function loadQueue() {
   const pickList = state.roleProfile?.key === "customer" ? scopedCust : state.conversations;
   if (!state.selectedId && pickList.length > 0) {
     await selectConversation(pickList[0].id);
-  } else if (state.selectedId && !pickList.some((c) => c.id === state.selectedId) && pickList.length > 0) {
-    await selectConversation(pickList[0].id);
-  } else if (pickList.length === 0) {
+  } else if (fromFilter && state.selectedId && !pickList.some((c) => c.id === state.selectedId)) {
+    if (pickList.length > 0) {
+      await selectConversation(pickList[0].id);
+    } else {
+      showEmptyInboxSelection();
+    }
+  } else if (!state.selectedId && pickList.length === 0) {
     showEmptyInboxSelection();
   }
 }
@@ -941,9 +1060,55 @@ function renderInboxDetail(detail) {
   const inlinePinBtn = document.getElementById("btn-inline-pin-verify");
   if (inlinePinBtn && c.pincode) {
     inlinePinBtn.addEventListener("click", async () => {
-      const r = await apiFetch(`/api/pincodes/${encodeURIComponent(c.pincode)}`);
-      showToast(`Pincode ${r.pincode}: ${r.serviceable ? "Serviceable" : "Not serviceable"} (${r.source})`);
+      inlinePinBtn.disabled = true;
+      try {
+        const r = await apiFetch(`/api/pincodes/${encodeURIComponent(c.pincode)}`);
+        showToast(`Pincode ${r.pincode}: ${r.serviceable ? "Serviceable" : "Not serviceable"} (${r.source})`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        inlinePinBtn.disabled = false;
+      }
     });
+  }
+
+  // Sync inline address edit form values whenever thread changes
+  const addrForm = document.getElementById("ops-address-edit-form");
+  const addrToggle = document.getElementById("btn-ops-edit-addr");
+  if (addrForm) addrForm.hidden = true;
+  if (addrToggle) addrToggle.setAttribute("aria-expanded", "false");
+  const addrLine = document.getElementById("ops-addr-line1");
+  const addrLm = document.getElementById("ops-addr-landmark");
+  const addrCity = document.getElementById("ops-addr-city");
+  const addrPin = document.getElementById("ops-addr-pin");
+  const addrFb = document.getElementById("ops-addr-feedback");
+  if (addrLine) addrLine.value = c.address_line1 || "";
+  if (addrLm) addrLm.value = c.draft?.landmark || "";
+  if (addrCity) addrCity.value = c.city || "";
+  if (addrPin) addrPin.value = c.pincode || "";
+  if (addrFb) addrFb.hidden = true;
+
+  // Render internal desk handover notes (private to Ops team)
+  const notesList = document.getElementById("ops-notes-list");
+  if (notesList) {
+    const notes = c.draft?.internal_notes || [];
+    notesList.innerHTML = notes.length
+      ? notes
+          .slice()
+          .reverse()
+          .map(
+            (n) => `
+              <li class="ops-note-item">
+                <div class="ops-note-head">
+                  <strong>${esc(n.author || "Partner Desk")}</strong>
+                  <span class="muted-xs mono-num">${esc(formatTime(n.created_at))}</span>
+                </div>
+                <p>${esc(n.note)}</p>
+              </li>
+            `
+          )
+          .join("")
+      : `<li class="ops-note-empty muted-xs">No shift notes yet for this order.</li>`;
   }
 
   const voicePanel = document.getElementById("voice-panel");
@@ -1047,10 +1212,25 @@ function renderWhatsAppView(detail) {
 
 // ---------- ACTIONS & COMPOSER HANDLERS ----------
 
-async function seedPilotDeliveries() {
-  const res = await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) });
-  await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
-  showToast(res.created > 0 ? `Loaded ${res.created} sample deliveries across 4 languages` : "Sample deliveries already loaded");
+async function seedPilotDeliveries(e) {
+  const btn = e?.currentTarget instanceof HTMLElement ? e.currentTarget : document.getElementById("btn-seed-pilot");
+  const prevText = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Loading…";
+  }
+  try {
+    const res = await apiFetch("/api/conversations/seed-pilot", { method: "POST", body: JSON.stringify({ limit: 18 }) });
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    showToast(res.created > 0 ? `Loaded ${res.created} sample deliveries across 4 languages` : "Sample deliveries already loaded");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
+  }
 }
 
 async function launchSimulatedChat(reason, lang) {
@@ -1076,22 +1256,53 @@ async function launchSimulatedChat(reason, lang) {
   return awb;
 }
 
-["filter-search", "filter-status", "filter-reason", "filter-lang", "filter-needs-human"].forEach((id) => {
+["filter-search", "filter-status", "filter-reason", "filter-lang", "filter-brand", "filter-needs-human"].forEach((id) => {
   const el = document.getElementById(id);
-  el.addEventListener(id === "filter-search" ? "input" : "change", () => loadQueue());
+  if (!el) return;
+  el.addEventListener(id === "filter-search" ? "input" : "change", () => {
+    loadQueue({ fromFilter: true }).catch((err) => showToast(err.message));
+  });
+});
+
+document.getElementById("btn-clear-filters")?.addEventListener("click", () => {
+  const s = document.getElementById("filter-search");
+  if (s) s.value = "";
+  ["filter-status", "filter-reason", "filter-lang", "filter-brand"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "all";
+  });
+  const chk = document.getElementById("filter-needs-human");
+  if (chk) chk.checked = false;
+  loadQueue({ fromFilter: true }).catch((err) => showToast(err.message));
 });
 
 document.getElementById("btn-seed-pilot").addEventListener("click", seedPilotDeliveries);
 document.getElementById("btn-empty-seed").addEventListener("click", seedPilotDeliveries);
-document.getElementById("btn-empty-sim").addEventListener("click", async () => {
-  await launchSimulatedChat("CUSTOMER_NOT_REACHABLE", "hinglish");
-  showToast("Started fresh customer conversation");
+document.getElementById("btn-empty-sim").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await launchSimulatedChat("CUSTOMER_NOT_REACHABLE", "hinglish");
+    showToast("Started fresh customer conversation");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
-document.getElementById("btn-refresh-all").addEventListener("click", async () => {
-  await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
-  if (state.selectedId) await selectConversation(state.selectedId);
-  showToast("Inbox refreshed");
+document.getElementById("btn-refresh-all").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    if (state.selectedId) await selectConversation(state.selectedId);
+    showToast("Inbox refreshed");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 const composerInput = document.getElementById("inbox-composer-input");
@@ -1324,10 +1535,133 @@ document.getElementById("btn-customer-voice-header")?.addEventListener("click", 
   triggerAndPlayVoiceCall("portal");
 });
 
-document.getElementById("btn-sync-tms").addEventListener("click", async () => {
+document.getElementById("btn-sync-tms").addEventListener("click", async (e) => {
   if (!state.selectedId) return;
-  await selectConversation(state.selectedId, true);
-  showToast("Delivery history refreshed from TMS");
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await selectConversation(state.selectedId, true);
+    showToast("Delivery history refreshed from TMS");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("btn-copy-awb")?.addEventListener("click", async () => {
+  const awb = state.selectedDetail?.conversation?.awb;
+  if (!awb) return;
+  const ok = await copyTextToClipboard(awb);
+  showToast(ok ? `Copied AWB ${awb}` : "Could not access clipboard");
+});
+
+document.getElementById("btn-ops-edit-addr")?.addEventListener("click", () => {
+  const form = document.getElementById("ops-address-edit-form");
+  const btn = document.getElementById("btn-ops-edit-addr");
+  if (!form) return;
+  form.hidden = !form.hidden;
+  btn?.setAttribute("aria-expanded", String(!form.hidden));
+  if (!form.hidden) document.getElementById("ops-addr-line1")?.focus();
+});
+
+document.getElementById("btn-ops-cancel-addr")?.addEventListener("click", () => {
+  const form = document.getElementById("ops-address-edit-form");
+  const btn = document.getElementById("btn-ops-edit-addr");
+  if (form) form.hidden = true;
+  btn?.setAttribute("aria-expanded", "false");
+});
+
+document.getElementById("btn-ops-addr-pin-check")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const pin = (document.getElementById("ops-addr-pin")?.value || "").trim();
+  const fb = document.getElementById("ops-addr-feedback");
+  if (!/^\d{6}$/.test(pin)) {
+    if (fb) {
+      fb.hidden = false;
+      fb.textContent = "Enter a valid 6-digit pincode first.";
+    }
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const r = await apiFetch(`/api/pincodes/${encodeURIComponent(pin)}`);
+    if (fb) {
+      fb.hidden = false;
+      fb.textContent = r.serviceable
+        ? `✓ PIN ${r.pincode} serviceable (${r.city || "Express Hub"})`
+        : `✕ PIN ${r.pincode} unavailable (${r.source})`;
+    }
+  } catch (err) {
+    if (fb) {
+      fb.hidden = false;
+      fb.textContent = err.message;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("ops-address-edit-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const btn = document.getElementById("btn-ops-save-addr");
+  const prev = btn?.textContent || "Save & Sync Address";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Syncing…";
+  }
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-action`, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "address_update",
+        line1: document.getElementById("ops-addr-line1")?.value.trim() || "",
+        landmark: document.getElementById("ops-addr-landmark")?.value.trim() || "",
+        city: document.getElementById("ops-addr-city")?.value.trim() || "",
+        pincode: document.getElementById("ops-addr-pin")?.value.trim() || "",
+      }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), selectConversation(state.selectedId)]);
+    showToast("Updated delivery address & synced to TMS");
+  } catch (err) {
+    const fb = document.getElementById("ops-addr-feedback");
+    if (fb) {
+      fb.hidden = false;
+      fb.textContent = err.message;
+    }
+    showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  }
+});
+
+document.getElementById("ops-note-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.selectedId) return;
+  const input = document.getElementById("ops-note-input");
+  const btn = document.getElementById("btn-ops-save-note");
+  const note = input?.value.trim() || "";
+  if (!note) return;
+  if (btn) btn.disabled = true;
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(state.selectedId)}/ops-note`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    if (input) input.value = "";
+    await selectConversation(state.selectedId);
+    showToast("Saved internal shift note");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 document.getElementById("btn-speak-voice").addEventListener("click", () => {
@@ -1536,8 +1870,16 @@ document.querySelectorAll(".wa-chip").forEach((btn) => {
 
 document.getElementById("wa-quickstart-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const awb = await launchSimulatedChat(document.getElementById("qs-reason").value, document.getElementById("qs-lang").value);
-  showToast(`Started WhatsApp simulation (${awb})`);
+  const btn = e.currentTarget.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
+  try {
+    const awb = await launchSimulatedChat(document.getElementById("qs-reason").value, document.getElementById("qs-lang").value);
+    showToast(`Started WhatsApp simulation (${awb})`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 document.getElementById("btn-toggle-wa-state").addEventListener("click", (e) => {
@@ -1677,81 +2019,103 @@ function renderBrandEditor() {
   document.getElementById("brand-edit-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
+    const submitBtn = form.querySelector('button[type="submit"]');
     const tone = form.querySelector("#brand-tone").value;
     const allowed_actions = [...form.querySelectorAll('input[name="act"]:checked')].map((i) => i.value);
     const languages = [...form.querySelectorAll('input[name="lang"]:checked')].map((i) => i.value);
     const voice_fallback_enabled = form.querySelector('input[name="voice"]').checked;
-    const updated = await apiFetch(`/api/brands/${encodeURIComponent(b.brand)}`, {
-      method: "PUT",
-      body: JSON.stringify({ tone, allowed_actions, languages, voice_fallback_enabled, max_reattempt_days: 3 }),
-    });
-    const idx = state.brands.findIndex((x) => x.brand === b.brand);
-    if (idx >= 0) state.brands[idx] = updated.brand_config;
-    renderBrandList();
-    const badge = document.getElementById("brand-saved-msg");
-    badge.hidden = false;
-    showToast(`Saved rules for ${b.brand}`);
-    setTimeout(() => {
-      badge.hidden = true;
-    }, 2200);
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const updated = await apiFetch(`/api/brands/${encodeURIComponent(b.brand)}`, {
+        method: "PUT",
+        body: JSON.stringify({ tone, allowed_actions, languages, voice_fallback_enabled, max_reattempt_days: 3 }),
+      });
+      const idx = state.brands.findIndex((x) => x.brand === b.brand);
+      if (idx >= 0) state.brands[idx] = updated.brand_config;
+      renderBrandList();
+      const badge = document.getElementById("brand-saved-msg");
+      if (badge) {
+        badge.hidden = false;
+        setTimeout(() => {
+          badge.hidden = true;
+        }, 2200);
+      }
+      showToast(`Saved rules for ${b.brand}`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 }
 
 // ---------- QUALITY BENCHMARK & PINCODE CHECK ----------
 
-document.getElementById("btn-run-eval").addEventListener("click", async () => {
+document.getElementById("btn-run-eval").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prevLabel = btn.textContent;
   const box = document.getElementById("eval-metrics-box");
+  btn.disabled = true;
+  btn.textContent = "Running Audit…";
   box.innerHTML = '<p class="muted-xs">Testing all 300 customer conversations…</p>';
-  const rep = await apiFetch("/api/eval/summary?refresh=true");
+  try {
+    const rep = await apiFetch("/api/eval/summary?refresh=true");
 
-  const actionRows = Object.entries(rep.by_action || {})
-    .map(([a, s]) => {
-      const pct = s.total ? Math.round((s.passed / s.total) * 100) : 0;
-      return `
-        <tr>
-          <td><strong>${esc(humanEvalAction(a))}</strong></td>
-          <td>
-            <div class="eval-bar-cell">
-              <span class="micro-bar" aria-hidden="true"><span class="micro-bar-fill" style="inline-size:${pct}%"></span></span>
-              <span class="mono-num">${s.passed} / ${s.total}</span>
-            </div>
-          </td>
-          <td class="mono-num">${pct}%</td>
-        </tr>
-      `;
-    })
-    .join("");
-  const langRows = Object.entries(rep.by_language || {})
-    .map(([l, s]) => {
-      const pct = s.total ? Math.round((s.passed / s.total) * 100) : 0;
-      return `
-        <tr>
-          <td><strong>${esc(humanLang(l))}</strong></td>
-          <td>
-            <div class="eval-bar-cell">
-              <span class="micro-bar" aria-hidden="true"><span class="micro-bar-fill" style="inline-size:${pct}%"></span></span>
-              <span class="mono-num">${s.passed} / ${s.total}</span>
-            </div>
-          </td>
-          <td class="mono-num">${pct}%</td>
-        </tr>
-      `;
-    })
-    .join("");
+    const actionRows = Object.entries(rep.by_action || {})
+      .map(([a, s]) => {
+        const pct = s.total ? Math.round((s.passed / s.total) * 100) : 0;
+        return `
+          <tr>
+            <td><strong>${esc(humanEvalAction(a))}</strong></td>
+            <td>
+              <div class="eval-bar-cell">
+                <span class="micro-bar" aria-hidden="true"><span class="micro-bar-fill" style="inline-size:${pct}%"></span></span>
+                <span class="mono-num">${s.passed} / ${s.total}</span>
+              </div>
+            </td>
+            <td class="mono-num">${pct}%</td>
+          </tr>
+        `;
+      })
+      .join("");
+    const langRows = Object.entries(rep.by_language || {})
+      .map(([l, s]) => {
+        const pct = s.total ? Math.round((s.passed / s.total) * 100) : 0;
+        return `
+          <tr>
+            <td><strong>${esc(humanLang(l))}</strong></td>
+            <td>
+              <div class="eval-bar-cell">
+                <span class="micro-bar" aria-hidden="true"><span class="micro-bar-fill" style="inline-size:${pct}%"></span></span>
+                <span class="mono-num">${s.passed} / ${s.total}</span>
+              </div>
+            </td>
+            <td class="mono-num">${pct}%</td>
+          </tr>
+        `;
+      })
+      .join("");
 
-  box.innerHTML = `
-    <div class="eval-summary-hero">
-      ${renderAccuracyGaugeSvg(rep.passed, rep.total)}
-      <div class="kpi-row eval-kpi-row">
-        <div class="kpi-tile kpi-tile-emerald"><span class="kpi-name">Passed</span><strong class="kpi-num mono-num">${rep.passed}/${rep.total}</strong></div>
-        <div class="kpi-tile"><span class="kpi-name">Safety Violations</span><strong class="kpi-num mono-num">${rep.safety_violations}</strong></div>
-        <div class="kpi-tile kpi-tile-warm"><span class="kpi-name">Cost / Rescued</span><strong class="kpi-num mono-num">₹${rep.avg_cost_per_rescued_inr}</strong><span class="kpi-foot">Net saved ₹${Math.round(rep.net_savings_inr).toLocaleString("en-IN")}</span></div>
+    box.innerHTML = `
+      <div class="eval-summary-hero">
+        ${renderAccuracyGaugeSvg(rep.passed, rep.total)}
+        <div class="kpi-row eval-kpi-row">
+          <div class="kpi-tile kpi-tile-emerald"><span class="kpi-name">Passed</span><strong class="kpi-num mono-num">${rep.passed}/${rep.total}</strong></div>
+          <div class="kpi-tile"><span class="kpi-name">Safety Violations</span><strong class="kpi-num mono-num">${rep.safety_violations}</strong></div>
+          <div class="kpi-tile kpi-tile-warm"><span class="kpi-name">Cost / Rescued</span><strong class="kpi-num mono-num">₹${rep.avg_cost_per_rescued_inr}</strong><span class="kpi-foot">Net saved ₹${Math.round(rep.net_savings_inr).toLocaleString("en-IN")}</span></div>
+        </div>
       </div>
-    </div>
-    <table class="data-table"><thead><tr><th>Outcome Type</th><th>Passed</th><th>Accuracy</th></tr></thead><tbody>${actionRows}</tbody></table>
-    <table class="data-table"><thead><tr><th>Language</th><th>Passed</th><th>Accuracy</th></tr></thead><tbody>${langRows}</tbody></table>
-  `;
-  showToast(`300-conversation benchmark complete: ${rep.accuracy_pct}% accuracy`);
+      <table class="data-table"><thead><tr><th>Outcome Type</th><th>Passed</th><th>Accuracy</th></tr></thead><tbody>${actionRows}</tbody></table>
+      <table class="data-table"><thead><tr><th>Language</th><th>Passed</th><th>Accuracy</th></tr></thead><tbody>${langRows}</tbody></table>
+    `;
+    showToast(`300-conversation benchmark complete: ${rep.accuracy_pct}% accuracy`);
+  } catch (err) {
+    box.innerHTML = `<div class="inline-alert inline-alert-error" role="alert">${esc(err.message)}</div>`;
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
 });
 
 const pincodeForm = document.getElementById("pincode-form");
@@ -1801,13 +2165,21 @@ pincodeForm.addEventListener("submit", async (e) => {
   if (!pincodeInput.checkValidity()) {
     pincodeInput.focus();
   }
-  await checkPincode(pincodeInput.value);
+  try {
+    await checkPincode(pincodeInput.value);
+  } catch (err) {
+    showToast(err.message);
+  }
 });
 
 document.querySelectorAll(".pin-sample-chip").forEach((btn) => {
   btn.addEventListener("click", async () => {
     pincodeInput.value = btn.dataset.pin;
-    await checkPincode(btn.dataset.pin);
+    try {
+      await checkPincode(btn.dataset.pin);
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 });
 
@@ -1820,11 +2192,23 @@ document.getElementById("btn-open-tms-modal").addEventListener("click", async ()
   await refreshHealthAndMetrics().catch(() => {});
   tmsModal.showModal();
 });
-document.getElementById("btn-sidebar-new-ndr")?.addEventListener("click", () => {
+document.getElementById("btn-sidebar-new-ndr")?.addEventListener("click", async () => {
+  const fb = document.getElementById("tms-key-feedback");
+  if (fb) fb.hidden = true;
+  await refreshHealthAndMetrics().catch(() => {});
   tmsModal.showModal();
   document.getElementById("sb-name")?.focus();
 });
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
+document.getElementById("btn-copy-tms-key")?.addEventListener("click", async () => {
+  const raw = document.getElementById("modal-tms-key")?.value.trim();
+  if (!raw) {
+    showToast("Paste or click Create Sandbox Key first to copy");
+    return;
+  }
+  const ok = await copyTextToClipboard(raw);
+  showToast(ok ? "Copied TMS API key to clipboard" : "Could not access clipboard");
+});
 
 function attachDialogBackdropDismiss(dlg) {
   if (!dlg || "closedBy" in HTMLDialogElement.prototype) return;
@@ -1874,6 +2258,9 @@ document.getElementById("btn-confirm-reset-db")?.addEventListener("click", async
     state.selectedId = null;
     state.selectedDetail = null;
     state.conversations = [];
+    state.overviewConversations = [];
+    state.overviewBrand = "all";
+    state.availableBrands = [];
     state.brands = [];
     state.selectedBrand = null;
     await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
@@ -2005,7 +2392,11 @@ document.getElementById("btn-save-tms-key")?.addEventListener("click", async (e)
   }
 });
 
-document.getElementById("btn-poll-tms").addEventListener("click", async () => {
+document.getElementById("btn-poll-tms").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Pulling…";
   const key = document.getElementById("modal-tms-key").value.trim() || undefined;
   try {
     const res = await apiFetch("/api/tms/poll", { method: "POST", body: JSON.stringify({ tms_api_key: key, max_pages: 2 }) });
@@ -2013,11 +2404,20 @@ document.getElementById("btn-poll-tms").addEventListener("click", async () => {
     showToast(`Pulled ${res.fetched} NDRs (${res.created} new)`);
   } catch (err) {
     showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
   }
 });
 
 document.getElementById("sandbox-ndr-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const btn = e.currentTarget.querySelector('button[type="submit"]');
+  const prev = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Creating…";
+  }
   try {
     const res = await apiFetch("/api/tms/sandbox-ndr", {
       method: "POST",
@@ -2035,6 +2435,11 @@ document.getElementById("sandbox-ndr-form").addEventListener("submit", async (e)
     showToast(`Created live test delivery ${res.conversation.awb}`);
   } catch (err) {
     showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
   }
 });
 

@@ -1,6 +1,6 @@
 /** Swiggy / Zomato / Blinkit style daylight charts, hub route map, status stepper, and merchant cards. */
 
-import { esc, formatSignedInr, humanIssue, humanLang, statusBadge } from "./api.js?v=19";
+import { esc, formatSignedInr, humanIssue, humanLang, statusBadge } from "./api.js?v=21";
 
 const STAGE_ICONS = {
   check: '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -243,8 +243,8 @@ export function renderDeskAttentionCard(container, conversations, avatarClassFn,
   }
 }
 
-/** Render real regional dispatch breakdown aggregated directly from live orders. */
-export function renderHubNetworkCard(container, metrics, conversations = []) {
+/** Render real clickable regional dispatch breakdown aggregated from live orders. */
+export function renderHubNetworkCard(container, metrics, conversations = [], onPickCity = null) {
   if (!container) return;
   const byCity = {};
   for (const c of conversations || []) {
@@ -270,7 +270,7 @@ export function renderHubNetworkCard(container, metrics, conversations = []) {
         .map((r) => {
           const pct = r.total ? Math.round((r.rescued / r.total) * 100) : 0;
           return `
-            <div class="hub-city-row">
+            <button type="button" class="hub-city-row hub-city-btn" data-city-filter="${esc(r.city)}">
               <div class="hub-city-meta">
                 <strong>${esc(r.city)} Hub</strong>
                 <span class="muted-xs mono-num">${r.rescued}/${r.total} rescued · ${r.open} open${r.escalated ? ` · ${r.escalated} desk` : ""}</span>
@@ -279,12 +279,18 @@ export function renderHubNetworkCard(container, metrics, conversations = []) {
                 <div class="dist-track"><div class="dist-fill fill-green" style="inline-size:${pct}%"></div></div>
               </div>
               <span class="hub-city-pct mono-num">${pct}%</span>
-            </div>
+            </button>
           `;
         })
         .join("")}
     </div>
   `;
+
+  if (typeof onPickCity === "function") {
+    container.querySelectorAll("[data-city-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => onPickCity(btn.dataset.cityFilter));
+    });
+  }
 }
 
 /** Render uniform, clickable Partner Brand Recovery cards. */

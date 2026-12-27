@@ -217,3 +217,104 @@ def test_saturday_quick_actions_manual_reminder_and_realtime_stream():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_ops_internal_notes_brand_metrics_and_bulk_remind_pending():
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        for idx, (awb, brand, name) in enumerate([
+            ("DLVOPS01", "boAt", "Ananya"),
+            ("DLVOPS02", "boAt", "Rohan"),
+            ("DLVOPS03", "Bewakoof", "Vikram"),
+        ]):
+            sandbox.seed_ndr(
+                {
+                    "ndr_id": f"NDROPS{idx}",
+                    "awb": awb,
+                    "brand": brand,
+                    "reason_code": "CUSTOMER_NOT_REACHABLE",
+                    "customer": {"name": name, "phone": f"981112223{idx}", "preferred_language": "en"},
+                    "address": {"line1": "10 MG Road", "city": "Bengaluru", "pincode": "560001"},
+                }
+            )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                c1 = (await client.post("/api/eval/conversations", json={"awb": "DLVOPS01", "tms_api_key": "k"})).json()["conversation_id"]
+                c2 = (await client.post("/api/eval/conversations", json={"awb": "DLVOPS02", "tms_api_key": "k"})).json()["conversation_id"]
+                c3 = (await client.post("/api/eval/conversations", json={"awb": "DLVOPS03", "tms_api_key": "k"})).json()["conversation_id"]
+
+                # Sign in as Fatima Khan (NDR Desk Lead)
+                r_fatima = await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})
+                assert r_fatima.status_code == 200
+
+                # Brand-scoped metrics filter
+                m_all = (await client.get("/api/metrics")).json()
+                assert m_all["total_conversations"] == 3
+                m_boat = (await client.get("/api/metrics?brand=boAt")).json()
+                assert m_boat["total_conversations"] == 2
+                assert list(m_boat["by_brand"].keys()) == ["boAt"]
+
+                # Add internal shift handover note (private to Ops)
+                r_note = await client.post(
+                    f"/api/conversations/{c1}/ops-note",
+                    json={"note": "Shopper requested callback after 6 PM IST."},
+                )
+                assert r_note.status_code == 200
+                note_data = r_note.json()
+                assert note_data["note"]["author"] == "Fatima Khan"
+                assert len(note_data["conversation"]["draft"]["internal_notes"]) == 1
+                assert any(ev["event"] == "OPS_INTERNAL_NOTE" for ev in note_data["timeline"])
+
+                # Put c2 under human takeover so bulk reminder leaves it untouched
+                await client.post(f"/api/conversations/{c2}/takeover")
+                r_bulk = await client.post("/api/conversations/remind-pending", json={"brand": "boAt", "limit": 10})
+                assert r_bulk.status_code == 200
+                bulk_data = r_bulk.json()
+                assert bulk_data["sent_count"] == 1
+                assert bulk_data["sent_awbs"] == ["DLVOPS01"]
+                assert (await client.get(f"/api/conversations/{c2}")).json()["conversation"]["reminder_sent"] is False
+
+                # Re-running remind-pending skips already-reminded c1
+                r_bulk2 = await client.post("/api/conversations/remind-pending", json={"brand": "boAt", "limit": 10})
+                assert r_bulk2.status_code == 200
+                assert r_bulk2.json()["sent_count"] == 0
+                assert r_bulk2.json()["skipped_count"] >= 1
+
+                # Bewakoof c3 untouched until reminded directly
+                r_bulk_bwk = await client.post("/api/conversations/remind-pending", json={"brand": "Bewakoof", "limit": 10})
+                assert r_bulk_bwk.status_code == 200
+                assert r_bulk_bwk.json()["sent_awbs"] == ["DLVOPS03"]
+                assert c3
+
+                # Customer replying & confirming a slot (which clears agent draft={}) MUST preserve private internal_notes
+                await client.post(f"/api/conversations/{c1}/customer-message", json={"text": "Deliver tomorrow morning please"})
+                await client.post(f"/api/conversations/{c1}/customer-message", json={"text": "Yes, correct"})
+                c1_after = (await client.get(f"/api/conversations/{c1}")).json()["conversation"]
+                assert c1_after["status"] == "resolved"
+                assert len(c1_after["draft"]["internal_notes"]) == 1
+                assert c1_after["draft"]["internal_notes"][0]["note"] == "Shopper requested callback after 6 PM IST."
+
+                # Brand partner (boAt) cannot write ops notes, trigger bulk reminders, or read private ops notes
+                r_brand = await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})
+                assert r_brand.status_code == 200
+                assert (await client.post(f"/api/conversations/{c1}/ops-note", json={"note": "Unauthorized note"})).status_code == 403
+                assert (await client.post("/api/conversations/remind-pending", json={})).status_code == 403
+                r_detail_brand = (await client.get(f"/api/conversations/{c1}")).json()
+                assert "internal_notes" not in (r_detail_brand["conversation"].get("draft") or {})
+                assert all(ev["event"] != "OPS_INTERNAL_NOTE" for ev in r_detail_brand["timeline"])
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

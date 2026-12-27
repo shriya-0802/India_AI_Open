@@ -90,6 +90,15 @@ class OpsActionRequest(BaseModel):
     reason: str | None = None
 
 
+class OpsInternalNoteRequest(BaseModel):
+    note: str = Field(..., min_length=2, max_length=280)
+
+
+class RemindPendingRequest(BaseModel):
+    brand: str | None = Field(default=None, max_length=80)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
 class BrandConfigUpdateRequest(BaseModel):
     tone: str = Field(..., pattern="^(friendly|formal|youthful)$")
     allowed_actions: list[str]
@@ -468,6 +477,8 @@ def _sanitize_conversation(conv: dict[str, Any], *, mask_for_brand: bool = False
     if mask_for_brand:
         out["address_line1"] = f"{out.get('city') or 'Metro'} · PIN {out.get('pincode') or '******'}"
         out["customer_name"] = mask_pii(out.get("customer_name") or "Shopper", customer_name=out.get("customer_name"))
+        if isinstance(out.get("draft"), dict) and "internal_notes" in out["draft"]:
+            out["draft"] = {k: v for k, v in out["draft"].items() if k != "internal_notes"}
     return out
 
 
@@ -1244,10 +1255,11 @@ def create_app(
     # --- Ops Console & Customer Web Simulator APIs ---
 
     @api.get("/api/metrics")
-    async def get_metrics(request: Request):
+    async def get_metrics(request: Request, brand: str | None = None):
         user = _reject_customer_session(request)
         brand_scope = _resolve_entity_brand(user)
-        return _compute_metrics(db, cfg, brand_filter=brand_scope)
+        requested_brand = brand.strip() if brand and brand.strip() and brand.strip().lower() != "all" else None
+        return _compute_metrics(db, cfg, brand_filter=brand_scope or requested_brand)
 
     @api.get("/api/conversations")
     async def list_conversations(
@@ -1323,10 +1335,14 @@ def create_app(
         else:
             msgs_out = raw_msgs
 
+        timeline_out = db.get_timeline(conv["awb"])
+        if brand_scope:
+            timeline_out = [ev for ev in timeline_out if ev.get("event") != "OPS_INTERNAL_NOTE"]
+
         return {
             "conversation": _sanitize_conversation(conv, mask_for_brand=bool(brand_scope)),
             "messages": msgs_out,
-            "timeline": db.get_timeline(conv["awb"]),
+            "timeline": timeline_out,
             "voice_calls": db.list_voice_calls(conversation_id),
             "brand_config": get_effective_brand_config(db, conv["brand"]),
             "tms_shipment": tms_shipment,
@@ -1733,6 +1749,64 @@ def create_app(
             "messages": db.get_messages(conversation_id),
             "timeline": db.get_timeline(conv["awb"]),
         }
+
+    @api.post("/api/conversations/{conversation_id}/ops-note")
+    async def add_ops_internal_note(request: Request, conversation_id: str, payload: OpsInternalNoteRequest):
+        user = _reject_customer_session(request, reject_brand=True)
+        conv = db.get_conversation(conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        clean_note = payload.note.strip()
+        if not clean_note:
+            raise HTTPException(status_code=422, detail="Shift note cannot be empty")
+        draft = dict(conv.get("draft") or {})
+        notes = list(draft.get("internal_notes") or [])
+        entry = {
+            "id": f"NOTE-{uuid.uuid4().hex[:8].upper()}",
+            "author": str(user.get("full_name") or "Partner Desk"),
+            "author_role": str(user.get("role") or "Desk Lead"),
+            "note": clean_note,
+            "created_at": now_utc_iso(),
+        }
+        notes.append(entry)
+        draft["internal_notes"] = notes[-25:]
+        updated = db.update_conversation(conversation_id, draft=draft) or conv
+        db.add_timeline_event(
+            awb=conv["awb"],
+            conversation_id=conversation_id,
+            source="ops",
+            event="OPS_INTERNAL_NOTE",
+            detail=f"{entry['author']}: {clean_note[:100]}",
+        )
+        realtime.broadcast("conversation_updated", {"conversation_id": conversation_id, "awb": conv["awb"], "action": "ops_note"})
+        return {
+            "note": entry,
+            "conversation": _sanitize_conversation(updated),
+            "messages": db.get_messages(conversation_id),
+            "timeline": db.get_timeline(conv["awb"]),
+        }
+
+    @api.post("/api/conversations/remind-pending")
+    async def remind_pending_conversations(request: Request, payload: RemindPendingRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
+        p = payload or RemindPendingRequest()
+        brand_filter = p.brand.strip() if p.brand and p.brand.strip() and p.brand.strip().lower() != "all" else None
+        open_rows = db.list_conversations(status="open", brand=brand_filter, limit=200)
+        sent_awbs: list[str] = []
+        skipped = 0
+        for row in open_rows:
+            if len(sent_awbs) >= p.limit:
+                break
+            if row.get("reminder_sent") or row.get("opted_out") or row.get("human_takeover"):
+                skipped += 1
+                continue
+            msg = orchestrator.send_single_reminder(row["id"], allow_during_takeover=False)
+            if msg:
+                sent_awbs.append(str(row.get("awb") or row["id"]))
+            else:
+                skipped += 1
+        realtime.broadcast("metrics_updated", {"action": "bulk_reminder", "sent": len(sent_awbs)})
+        return {"sent_count": len(sent_awbs), "skipped_count": skipped, "sent_awbs": sent_awbs}
 
     @api.post("/api/conversations/{conversation_id}/reminder")
     async def send_reminder_endpoint(request: Request, conversation_id: str):

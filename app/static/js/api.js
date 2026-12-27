@@ -96,7 +96,7 @@ export function resolveRoleProfile(user) {
 export const VIEW_META = {
   "view-inbox": {
     title: "Delivery Orders Inbox",
-    subtitle: "Resolve missed Cash on Delivery orders across 4 Indian languages with instant dispatch sync",
+    subtitle: "Resolve missed COD orders across 4 languages with live dispatch sync",
   },
   "view-overview": {
     title: "Partner Business Summary",
@@ -298,6 +298,14 @@ export function runWithViewTransition(updateFn, focusTarget = null) {
 }
 
 export function announce(msg) {
+  if (typeof document.ariaNotify === "function") {
+    try {
+      document.ariaNotify(String(msg || ""));
+      return;
+    } catch {
+      // Fall back to live region
+    }
+  }
   const announcer = document.getElementById("live-announcer");
   if (!announcer) return;
   announcer.textContent = "";
@@ -306,18 +314,82 @@ export function announce(msg) {
   }, 60);
 }
 
+if (typeof HTMLElement !== "undefined" && !Object.hasOwn(HTMLElement.prototype, "popover")) {
+  import("https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js").catch(() => {});
+}
+
+export async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back to execCommand below
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.insetInlineStart = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+let _toastModalObsBound = false;
+
+function _closeToastRegionIfEmpty(toastRegion) {
+  if (!toastRegion || toastRegion.children.length > 0) return;
+  toastRegion.classList.remove("is-visible");
+  if (typeof toastRegion.hidePopover === "function") {
+    try {
+      toastRegion.hidePopover();
+    } catch {
+      // Ignore if already closed
+    }
+  }
+}
+
+function _bindToastModalObserver(toastRegion) {
+  if (_toastModalObsBound || typeof MutationObserver === "undefined") return;
+  _toastModalObsBound = true;
+  const obs = new MutationObserver(() => {
+    if (document.querySelector("dialog[open]") && toastRegion) {
+      toastRegion.replaceChildren();
+      _closeToastRegionIfEmpty(toastRegion);
+    }
+  });
+  document.querySelectorAll("dialog").forEach((dlg) => {
+    obs.observe(dlg, { attributes: true, attributeFilter: ["open"] });
+  });
+}
+
 export function showToast(message) {
+  const cleanMsg = String(message || "").trim();
+  if (!cleanMsg) return;
   const toastRegion = document.getElementById("toast-region");
   if (!toastRegion) return;
+  _bindToastModalObserver(toastRegion);
+  announce(cleanMsg);
+  if (document.querySelector("dialog[open]")) return;
 
   while (toastRegion.children.length >= 2) {
     toastRegion.firstElementChild?.remove();
   }
 
+  const priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const item = document.createElement("div");
   item.className = "toast-item";
   const textSpan = document.createElement("span");
-  textSpan.textContent = message;
+  textSpan.className = "toast-text";
+  textSpan.textContent = cleanMsg;
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
@@ -326,22 +398,45 @@ export function showToast(message) {
   closeBtn.textContent = "✕";
 
   let closed = false;
-  const closeToast = () => {
+  const closeToast = (restoreFocus = false) => {
     if (closed) return;
     closed = true;
+    const wasFocused = item.contains(document.activeElement);
+    const nextSibling = item.nextElementSibling || item.previousElementSibling;
     item.classList.add("is-closing");
-    setTimeout(() => item.remove(), 220);
+    setTimeout(() => {
+      item.remove();
+      _closeToastRegionIfEmpty(toastRegion);
+      if (restoreFocus && wasFocused) {
+        const nextBtn = nextSibling?.querySelector(".toast-close");
+        if (nextBtn) nextBtn.focus();
+        else if (priorFocus && document.contains(priorFocus)) priorFocus.focus();
+      }
+    }, 180);
   };
-  closeBtn.addEventListener("click", closeToast);
+  closeBtn.addEventListener("click", () => closeToast(true));
 
   item.append(textSpan, closeBtn);
   toastRegion.appendChild(item);
-  announce(message);
+  toastRegion.classList.add("is-visible");
+  if (typeof toastRegion.showPopover === "function" && !toastRegion.matches(":popover-open")) {
+    try {
+      toastRegion.showPopover();
+    } catch {
+      // Fall back to .is-visible class
+    }
+  }
 
-  let timer = setTimeout(closeToast, 3600);
+  let timer = setTimeout(() => closeToast(false), 3600);
+  item.addEventListener("mouseenter", () => clearTimeout(timer));
+  item.addEventListener("mouseleave", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => closeToast(false), 2200);
+  });
   item.addEventListener("focusin", () => clearTimeout(timer));
   item.addEventListener("focusout", () => {
-    timer = setTimeout(closeToast, 2200);
+    clearTimeout(timer);
+    timer = setTimeout(() => closeToast(false), 2200);
   });
 }
 
