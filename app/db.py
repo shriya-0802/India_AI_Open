@@ -564,6 +564,34 @@ class Database:
                 ),
             )
 
+    def list_outbox(self, *, awb: str | None = None, limit: int = 25) -> list[dict[str, Any]]:
+        with self.session() as conn:
+            if awb and awb.strip():
+                rows = conn.execute(
+                    "SELECT * FROM idempotent_outbox WHERE awb = ? ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+                    (awb.strip(), limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM idempotent_outbox ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [self._row_to_outbox(r) for r in rows]
+
+    def get_outbox_stats(self) -> dict[str, int]:
+        with self.session() as conn:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM idempotent_outbox GROUP BY status"
+            ).fetchall()
+        counts = {str(r["status"]): int(r["cnt"]) for r in rows}
+        total = sum(counts.values())
+        return {
+            "total": total,
+            "succeeded": counts.get("succeeded", 0),
+            "pending": counts.get("pending", 0),
+            "failed": counts.get("failed", 0),
+        }
+
     # --- Brand Configs ---
 
     def get_brand_config(self, brand: str) -> dict[str, Any] | None:

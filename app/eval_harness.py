@@ -155,6 +155,13 @@ class MockTMSSandbox:
                 return self._error(404, "NOT_FOUND", "Shipment not found")
             return self._ok(self.shipments[awb])
 
+        if path == "/v1/webhooks" and method == "POST":
+            try:
+                body = json.loads(request.content.decode("utf-8") or "{}")
+            except Exception:
+                body = {}
+            return self._ok({"registered": True, "url": body.get("url", ""), "events": ["ndr.created"]})
+
         # Write routes: POST /v1/shipments/{awb}/{action}
         m = re.match(r"^/v1/shipments/([^/]+)/(reattempt|address|payment-mode|rto|opt-out)$", path)
         if m and method == "POST":

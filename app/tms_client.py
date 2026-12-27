@@ -66,6 +66,24 @@ class PerKeyRateLimiter:
                 if wait_for > 0:
                     await asyncio.sleep(wait_for)
 
+    def stats(self, api_key: str) -> dict[str, Any]:
+        """Return current sliding-window request usage without blocking."""
+        bucket_key = api_key or "_anon"
+        bucket = self._buckets.get(bucket_key)
+        now = time.monotonic()
+        used = 0
+        if bucket:
+            while bucket and (now - bucket[0]) >= self.window_seconds:
+                bucket.popleft()
+            used = len(bucket)
+        limit = max(0, int(self.max_rpm))
+        return {
+            "used": used,
+            "limit": limit,
+            "remaining": max(0, limit - used) if limit > 0 else None,
+            "window_seconds": int(self.window_seconds),
+        }
+
 
 class TMSClient:
     """Async TMS API client with rate limiting, retries/backoff, pagination, and outbox idempotency."""

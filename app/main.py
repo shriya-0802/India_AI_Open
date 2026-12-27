@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import secrets
 import statistics
+import time
 from typing import Any, Callable
 import uuid
 
@@ -139,8 +140,31 @@ class SandboxNDRRequest(BaseModel):
 
 class PollRequest(BaseModel):
     tms_api_key: str | None = None
-    max_pages: int = Field(default=2, ge=1, le=10)
-    status: str = "open"
+    max_pages: int = Field(default=2, ge=1, le=20)
+    per_page: int = Field(default=50, ge=5, le=100)
+    status: str = Field(default="open", pattern="^(open|closed)$")
+
+
+class TMSAutoPollRequest(BaseModel):
+    enabled: bool
+    interval_seconds: int | None = Field(default=None, ge=10, le=300)
+    persist_to_env: bool = False
+
+
+class TMSClearConfigRequest(BaseModel):
+    persist_to_env: bool = False
+
+
+class TMSWebhookRegisterRequest(BaseModel):
+    url: str = Field(..., min_length=7, max_length=256)
+    tms_api_key: str | None = None
+
+
+class TMSWebhookTestRequest(BaseModel):
+    brand: str = Field(default="boAt", max_length=80)
+    reason_code: str = "CUSTOMER_NOT_REACHABLE"
+    language: str | None = "hinglish"
+    customer_name: str = "Riya Sharma"
 
 
 class VoiceGatherRequest(BaseModel):
@@ -965,7 +989,7 @@ def create_app(
     if client.db is None:
         client.db = db
 
-    local_tms = LocalTMSRegistry(db=db, pilot_ndrs_path=PILOT_NDRS_PATH)
+    local_tms = LocalTMSRegistry(db=db, pilot_ndrs_path=PILOT_NDRS_PATH, today_fn=today_fn)
 
     def _resolve_tms_client(api_key: str | None = None, base_url: str | None = None) -> TMSClient:
         if client._external_client is None and local_tms.is_local_key(api_key):
@@ -1116,27 +1140,47 @@ def create_app(
             today=orchestrator._today_ist(),
         )
 
-    @api.get("/api/health")
-    async def health():
+    def _parse_last_poll_summary() -> dict[str, Any] | None:
+        raw = db.get_poller_state("last_poll_summary")
+        if not raw:
+            return None
+        try:
+            obj = json.loads(raw)
+            return obj if isinstance(obj, dict) else None
+        except json.JSONDecodeError:
+            return None
+
+    def _build_health_payload() -> dict[str, Any]:
         ai_stat = llm_client.status()
+        active_key = state["active_tms_key"]
         return {
             "status": "ok",
             "tms_base_url": client.base_url,
             "eval_hooks_enabled": cfg.enable_eval_hooks,
-            "has_tms_api_key": bool(state["active_tms_key"]),
-            "tms_key_masked": _mask_tms_key(state["active_tms_key"]),
+            "has_tms_api_key": bool(active_key),
+            "tms_key_masked": _mask_tms_key(active_key),
             "tms_mode": (
                 "local_sandbox"
-                if local_tms.is_local_key(state["active_tms_key"])
-                else ("live_sandbox" if state["active_tms_key"] else "unconfigured")
+                if local_tms.is_local_key(active_key)
+                else ("live_sandbox" if active_key else "unconfigured")
             ),
+            "auto_poll_tms": bool(cfg.auto_poll_tms),
+            "poll_interval_seconds": int(cfg.poll_interval_seconds),
+            "background_poller_running": bool(poller._task and not poller._task.done()),
+            "last_poll_at": db.get_poller_state("last_poll_at"),
+            "last_poll_summary": _parse_last_poll_summary(),
+            "outbox_stats": db.get_outbox_stats(),
+            "rate_limit": rate_limiter.stats(active_key or ""),
             "llm_provider": ai_stat["provider"],
             "llm_enabled": ai_stat["enabled"],
             "llm_model": ai_stat["model"] if ai_stat["enabled"] else None,
             "tts_model": ai_stat["tts_model"] if ai_stat["enabled"] else None,
             "ai_status": ai_stat,
-            "last_poll_at": db.get_poller_state("last_poll_at"),
         }
+
+    @api.get("/api/health")
+    async def health():
+        return _build_health_payload()
 
     # --- Runtime Gemini / AI Configuration & Agent Drafting ---
 
@@ -2403,6 +2447,173 @@ def create_app(
             "timeline": db.get_timeline(conv["awb"]),
         }
 
+    @api.get("/api/tms/status")
+    async def get_tms_diagnostics(request: Request):
+        _reject_customer_session(request, reject_brand=True)
+        payload = _build_health_payload()
+        payload["recent_outbox"] = db.list_outbox(limit=12)
+        payload["webhook_endpoint"] = str(request.base_url).rstrip("/") + "/api/webhooks/tms"
+        return payload
+
+    @api.post("/api/tms/ping")
+    async def ping_tms_connection(request: Request):
+        _reject_customer_session(request, reject_brand=True)
+        key = (state["active_tms_key"] or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Configure or create a TMS API key first")
+        t0 = time.monotonic()
+        try:
+            if client._external_client is None and not local_tms.is_local_key(key):
+                ping_client = TMSClient(
+                    base_url=client.base_url,
+                    api_key=key,
+                    rate_limiter=rate_limiter,
+                    max_retries=2,
+                    base_backoff=0.1,
+                    timeout_seconds=4.5,
+                )
+            else:
+                ping_client = _resolve_tms_client(key, client.base_url)
+            res = await ping_client.list_ndrs(status="open", page=1, per_page=1, api_key=key)
+            pin = await ping_client.check_pincode("560038", api_key=key)
+            latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+            return {
+                "ok": True,
+                "latency_ms": latency_ms,
+                "tms_mode": "local_sandbox" if local_tms.is_local_key(key) else "live_sandbox",
+                "tms_base_url": client.base_url,
+                "total_open_ndrs": int(res.get("total", len(res.get("data", [])))),
+                "pincode_probe": pin,
+                "rate_limit": rate_limiter.stats(key),
+            }
+        except TMSError as exc:
+            latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+            return {
+                "ok": False,
+                "latency_ms": latency_ms,
+                "tms_mode": "local_sandbox" if local_tms.is_local_key(key) else "live_sandbox",
+                "tms_base_url": client.base_url,
+                "error": str(exc),
+                "rate_limit": rate_limiter.stats(key),
+            }
+
+    @api.post("/api/tms/auto-poll")
+    async def toggle_tms_auto_poll(request: Request, payload: TMSAutoPollRequest):
+        _reject_customer_session(request, reject_brand=True)
+        cfg.auto_poll_tms = bool(payload.enabled)
+        if payload.interval_seconds is not None:
+            cfg.poll_interval_seconds = int(payload.interval_seconds)
+        if cfg.auto_poll_tms and (not poller._task or poller._task.done()):
+            poller.start()
+        if payload.persist_to_env and tms_client is None:
+            _persist_env_setting("AUTO_POLL_TMS", "true" if cfg.auto_poll_tms else "false")
+            _persist_env_setting("POLL_INTERVAL_SECONDS", str(cfg.poll_interval_seconds))
+            get_settings.cache_clear()
+        realtime.broadcast("tms_updated", {"action": "auto_poll", "enabled": cfg.auto_poll_tms})
+        return {
+            "auto_poll_tms": bool(cfg.auto_poll_tms),
+            "poll_interval_seconds": int(cfg.poll_interval_seconds),
+            "background_poller_running": bool(poller._task and not poller._task.done()),
+        }
+
+    @api.post("/api/tms/config/clear")
+    async def clear_tms_config(request: Request, payload: TMSClearConfigRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
+        state["active_tms_key"] = ""
+        client.api_key = ""
+        cfg.tms_api_key = ""
+        cfg.auto_poll_tms = False
+        if payload and payload.persist_to_env and tms_client is None:
+            _persist_env_setting("TMS_API_KEY", "")
+            _persist_env_setting("AUTO_POLL_TMS", "false")
+            get_settings.cache_clear()
+        realtime.broadcast("tms_updated", {"action": "tms_cleared"})
+        return {"has_tms_api_key": False, "tms_mode": "unconfigured"}
+
+    @api.get("/api/tms/outbox")
+    async def get_tms_outbox(request: Request, awb: str | None = None, limit: int = Query(default=20, ge=1, le=100)):
+        _reject_customer_session(request, reject_brand=True)
+        return {
+            "stats": db.get_outbox_stats(),
+            "entries": db.list_outbox(awb=awb, limit=limit),
+        }
+
+    @api.get("/api/tms/shipments/{awb}")
+    async def lookup_live_tms_shipment(request: Request, awb: str):
+        _reject_customer_session(request, reject_brand=True)
+        clean_awb = awb.strip()
+        if not clean_awb:
+            raise HTTPException(status_code=422, detail="AWB is required")
+        key = (state["active_tms_key"] or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Configure or create a TMS API key first")
+        req_client = _resolve_tms_client(key)
+        try:
+            shipment = await req_client.get_shipment(clean_awb, api_key=key)
+        except TMSError as exc:
+            status = exc.status_code if exc.status_code in (400, 401, 403, 404) else 502
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        local_conv = db.get_latest_conversation_by_awb(clean_awb)
+        return {
+            "shipment": shipment,
+            "local_conversation": _sanitize_conversation(local_conv) if local_conv else None,
+            "outbox_entries": db.list_outbox(awb=clean_awb, limit=10),
+        }
+
+    @api.post("/api/tms/webhooks/register")
+    async def register_tms_webhook_proxy(request: Request, payload: TMSWebhookRegisterRequest):
+        _reject_customer_session(request, reject_brand=True)
+        key = (payload.tms_api_key or state["active_tms_key"] or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Configure or create a TMS API key first")
+        target_url = payload.url.strip()
+        if not (target_url.startswith("http://") or target_url.startswith("https://")):
+            raise HTTPException(status_code=422, detail="Webhook URL must start with http:// or https://")
+        req_client = _resolve_tms_client(key)
+        try:
+            res = await req_client.register_webhook(target_url, api_key=key)
+            return {"registered": True, "url": target_url, "tms_response": res}
+        except TMSError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @api.post("/api/tms/webhooks/test-push")
+    async def simulate_tms_webhook_push(request: Request, payload: TMSWebhookTestRequest | None = None):
+        _reject_customer_session(request, reject_brand=True)
+        p = payload or TMSWebhookTestRequest()
+        seq = uuid.uuid4().hex[:6].upper()
+        awb = f"DLVWH{seq}"
+        ndr = {
+            "ndr_id": f"NDRWH{seq}",
+            "awb": awb,
+            "brand": p.brand or "boAt",
+            "reason_code": p.reason_code or "CUSTOMER_NOT_REACHABLE",
+            "courier_remark": f"Webhook pushed: {p.reason_code}",
+            "attempt_no": 1,
+            "attempted_at": now_utc_iso(),
+            "payment_mode": "COD",
+            "cod_amount": 849,
+            "customer": {
+                "name": p.customer_name or "Riya Sharma",
+                "phone": "9812345678",
+                "preferred_language": p.language or "hinglish",
+            },
+            "address": {"line1": "24B Indiranagar 100ft Rd", "city": "Bengaluru", "pincode": "560038"},
+            "items": [{"sku": "SKU-WH-1", "name": "Airdopes 141 ANC", "qty": 1}],
+        }
+        started = await orchestrator.start_conversation_from_ndr(
+            ndr=ndr,
+            tms_api_key=state["active_tms_key"] or "",
+            tms_base_url="local://webhook-test",
+            dedupe_by_ndr=True,
+        )
+        conv = started["conversation"]
+        realtime.broadcast("conversation_updated", {"conversation_id": conv["id"], "awb": conv["awb"], "action": "webhook"})
+        return {
+            "accepted": True,
+            "conversation": _sanitize_conversation(conv),
+            "messages": db.get_messages(conv["id"]),
+        }
+
     @api.post("/api/tms/poll")
     async def trigger_poll(request: Request, payload: PollRequest | None = None):
         _reject_customer_session(request, reject_brand=True)
@@ -2411,7 +2622,7 @@ def create_app(
         if not key:
             raise HTTPException(status_code=400, detail="No TMS API key configured")
         try:
-            res = await poller.poll_once(status=p.status, max_pages=p.max_pages, api_key=key)
+            res = await poller.poll_once(status=p.status, max_pages=p.max_pages, per_page=p.per_page, api_key=key)
             realtime.broadcast("metrics_updated", {"action": "tms_poll"})
             return res
         except TMSError as exc:

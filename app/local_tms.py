@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import date
 import json
 import logging
 from pathlib import Path
 import secrets
-from typing import Any
+from typing import Any, Callable
 import uuid
 
 import httpx
@@ -23,9 +24,10 @@ LOCAL_KEY_PREFIX = "tms_local_"
 class LocalTMSRegistry:
     """Manages local sandbox tenants (`tms_local_*`) and routes `/v1/*` requests cleanly."""
 
-    def __init__(self, *, db: Database, pilot_ndrs_path: Path) -> None:
+    def __init__(self, *, db: Database, pilot_ndrs_path: Path, today_fn: Callable[[], date] | None = None) -> None:
         self.db = db
         self.pilot_ndrs_path = pilot_ndrs_path
+        self.today_fn = today_fn or get_ist_today
         self._tenants: dict[str, dict[str, Any]] = {}
         self._sandboxes: dict[str, MockTMSSandbox] = {}
         self._load_persisted_tenants()
@@ -52,7 +54,7 @@ class LocalTMSRegistry:
         return bool(key) and (key in self._tenants or key.startswith(LOCAL_KEY_PREFIX))
 
     def _build_sandbox(self, api_key: str, *, seed_limit: int = 80) -> MockTMSSandbox:
-        sb = MockTMSSandbox(today_ist=get_ist_today())
+        sb = MockTMSSandbox(today_ist=self.today_fn())
         if self.pilot_ndrs_path.exists():
             lines = self.pilot_ndrs_path.read_text(encoding="utf-8").splitlines()
             prefix = api_key[-4:].upper()

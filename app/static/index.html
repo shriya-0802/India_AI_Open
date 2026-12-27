@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dellivery Partner · Last-Mile Delivery Recovery</title>
   <link rel="icon" type="image/jpeg" href="/static/images/dellivery-logo.jpg">
-  <link rel="stylesheet" href="/static/styles.css?v=23">
+  <link rel="stylesheet" href="/static/styles.css?v=24">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -360,8 +360,20 @@
           <div class="tms-card-top">
             <span class="tms-dot" id="tms-dot" aria-hidden="true"></span>
             <span id="health-pill" class="tms-card-status">Local Pilot Mode</span>
+            <span id="tms-card-rpm" class="tms-card-rpm mono-num" title="TMS 30 req/min rate window usage" hidden>0/29</span>
           </div>
-          <button type="button" id="btn-open-tms-modal" class="btn btn-sm btn-outline btn-block">Connect Live TMS</button>
+          <div id="tms-card-meta-row" class="tms-card-meta-row" hidden>
+            <span id="tms-card-meta" class="tms-card-meta mono-num">No active TMS key</span>
+            <span id="tms-card-outbox-chip" class="tms-sync-chip" title="Idempotent TMS outbox writes">0 synced</span>
+          </div>
+          <div id="tms-card-live-strip" class="tms-card-live-strip" hidden>
+            <button type="button" id="btn-sidebar-tms-ping" class="tms-mini-btn" title="Check live CloudFront TMS latency & pincode API">Ping TMS</button>
+            <button type="button" id="btn-sidebar-autopoll" class="tms-mini-btn" aria-pressed="false" title="Toggle real-time background TMS NDR polling">Auto-Poll: Off</button>
+          </div>
+          <div class="tms-card-actions">
+            <button type="button" id="btn-open-tms-modal" class="btn btn-xs btn-outline">Connect Live TMS</button>
+            <button type="button" id="btn-sidebar-quick-pull" class="btn btn-xs btn-orange-soft" title="Pull latest open NDRs from TMS into Inbox" hidden>Pull NDRs</button>
+          </div>
         </div>
 
         <div class="sidebar-user-box">
@@ -1092,31 +1104,123 @@
     </div>
   </div>
 
-  <!-- LIVE TMS SANDBOX DIALOG -->
-  <dialog id="tms-modal" closedby="any" aria-labelledby="tms-modal-title">
-    <h1 id="tms-modal-title" class="dialog-title">Connect Live TMS Sandbox</h1>
-    <p class="muted-xs">Create a key on the hosted TMS sandbox or fall back automatically to local <code>/v1/*</code> delivery sync.</p>
+  <!-- LIVE TMS SANDBOX & SYNC CONTROL CENTER DIALOG -->
+  <dialog id="tms-modal" class="tms-hub-dialog" closedby="any" aria-labelledby="tms-modal-title">
+    <h1 id="tms-modal-title" class="dialog-title">TMS Sync &amp; Integration Hub</h1>
+    <p class="muted-xs">Manage CloudFront/local <code>/v1/*</code> TMS credentials, live paginated polling, webhook push tests, rate-limit headroom, and idempotent outbox verification.</p>
+
+    <div id="tms-modal-telemetry" class="tms-diag-strip mt-sm">
+      <div class="tms-diag-tile">
+        <span class="tms-diag-k">Connection</span>
+        <strong id="tms-diag-latency" class="tms-diag-v">Ready</strong>
+      </div>
+      <div class="tms-diag-tile">
+        <span class="tms-diag-k">Rate Budget</span>
+        <strong id="tms-diag-rpm" class="tms-diag-v mono-num">0 / 29 rpm</strong>
+      </div>
+      <div class="tms-diag-tile">
+        <span class="tms-diag-k">Outbox Writes</span>
+        <strong id="tms-diag-outbox" class="tms-diag-v mono-num">0 synced</strong>
+      </div>
+      <div class="tms-diag-tile">
+        <span class="tms-diag-k">Last Pull</span>
+        <strong id="tms-diag-last-poll" class="tms-diag-v">Never</strong>
+      </div>
+    </div>
 
     <div class="dialog-block">
-      <h2>1. Sandbox Key &amp; Sync</h2>
-      <div class="inline-actions">
-        <button type="button" id="btn-create-tenant" class="btn btn-brand">Create Sandbox Key</button>
-        <button type="button" id="btn-poll-tms" class="btn btn-outline">Pull Open NDRs (2 pages)</button>
+      <div class="detail-block-head">
+        <h2>1. Connection, Base URL &amp; Key</h2>
+        <div class="detail-head-actions">
+          <button type="button" id="btn-tms-preset-cloudfront" class="text-btn" title="Use hosted CloudFront TMS">CloudFront Host</button>
+          <button type="button" id="btn-tms-preset-local" class="text-btn" title="Use built-in local /v1 sandbox">Local /v1 Host</button>
+        </div>
       </div>
+
+      <div class="form-field">
+        <label for="modal-tms-base-url">TMS Base URL</label>
+        <input type="url" id="modal-tms-base-url" placeholder="https://d2fx6o52qv8n2b.cloudfront.net" autocomplete="off">
+      </div>
+
       <div class="form-field mt-sm">
         <label for="modal-tms-key">Active TMS API key</label>
         <div class="tms-key-row tms-key-row-3">
-          <input type="text" id="modal-tms-key" placeholder="Paste or create tms_... key" autocomplete="off">
+          <input type="text" id="modal-tms-key" placeholder="Paste or create tms_... key" autocomplete="off" autofocus>
           <button type="button" id="btn-save-tms-key" class="btn btn-outline">Save &amp; Verify Key</button>
           <button type="button" id="btn-copy-tms-key" class="btn btn-ghost btn-sm" title="Copy key from input">Copy</button>
         </div>
         <span id="tms-key-status" class="muted-xs">Checking TMS connection status…</span>
       </div>
+
+      <div class="inline-actions mt-sm">
+        <button type="button" id="btn-create-tenant" class="btn btn-brand btn-sm">Create Sandbox Key</button>
+        <button type="button" id="btn-ping-tms" class="btn btn-outline btn-sm">Test Health &amp; Latency</button>
+        <button type="button" id="btn-clear-tms-key" class="btn btn-ghost btn-sm">Disconnect Key</button>
+      </div>
       <div id="tms-key-feedback" class="inline-alert" hidden></div>
     </div>
 
     <div class="dialog-block">
-      <h2>2. Create a Live Test Delivery</h2>
+      <h2>2. Paginated NDR Sync, Auto-Poll &amp; Webhooks</h2>
+      <div class="tms-poll-grid">
+        <div class="form-field">
+          <label for="poll-status-select">Feed status</label>
+          <select id="poll-status-select" class="branded-select">
+            <option value="open">Open NDRs</option>
+            <option value="closed">Closed NDRs</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="poll-pages-select">Max pages (50/pg)</label>
+          <select id="poll-pages-select" class="branded-select">
+            <option value="1">1 page (50)</option>
+            <option value="2" selected>2 pages (100)</option>
+            <option value="5">5 pages (250)</option>
+            <option value="10">10 pages (500)</option>
+          </select>
+        </div>
+        <div class="form-field tms-poll-btn-cell">
+          <button type="button" id="btn-poll-tms" class="btn btn-outline">Pull Open NDRs (2 pages)</button>
+        </div>
+      </div>
+
+      <label class="switch-row mt-sm">
+        <span>
+          <strong>Real-time Background Auto-Poll</strong>
+          <span>Automatically polls TMS every 25s and streams new NDRs via SSE</span>
+        </span>
+        <input type="checkbox" switch id="tms-autopoll-switch" class="toggle-switch">
+      </label>
+
+      <div class="form-field mt-sm">
+        <label for="tms-webhook-url">TMS Webhook Listener URL (<code>POST /v1/webhooks</code>)</label>
+        <div class="tms-key-row tms-key-row-3">
+          <input type="url" id="tms-webhook-url" placeholder="https://your-deployment.example/api/webhooks/tms" autocomplete="off">
+          <button type="button" id="btn-register-webhook" class="btn btn-outline btn-sm">Register Webhook</button>
+          <button type="button" id="btn-test-webhook-push" class="btn btn-orange-soft btn-sm">Simulate Webhook NDR</button>
+        </div>
+      </div>
+      <div id="tms-sync-feedback" class="inline-alert" hidden></div>
+    </div>
+
+    <div class="dialog-block">
+      <div class="detail-block-head">
+        <h2>3. Live Shipment Lookup &amp; Outbox Ledger</h2>
+        <button type="button" id="btn-refresh-outbox" class="text-btn">Refresh Ledger</button>
+      </div>
+      <form id="tms-awb-lookup-form" class="tms-key-row">
+        <label for="tms-lookup-awb" class="visually-hidden">Look up AWB in live TMS</label>
+        <input type="text" id="tms-lookup-awb" placeholder="Enter AWB (e.g. DLVSAMPLE100000 or active thread AWB)…" autocomplete="off">
+        <button type="submit" id="btn-lookup-tms-awb" class="btn btn-outline btn-sm">Inspect AWB in TMS</button>
+      </form>
+      <div id="tms-lookup-result" class="tms-lookup-box mt-sm" hidden></div>
+      <div id="tms-outbox-list" class="tms-outbox-list mt-sm">
+        <p class="muted-xs">Idempotent TMS write-back ledger will appear here once writes sync.</p>
+      </div>
+    </div>
+
+    <div class="dialog-block">
+      <h2>4. Create a Live Test Delivery</h2>
       <form id="sandbox-ndr-form" class="stack-form">
         <div class="two-col">
           <div class="form-field">
@@ -1141,7 +1245,7 @@
         </div>
         <div class="form-field">
           <label for="sb-name">Customer name</label>
-          <input type="text" id="sb-name" value="Ananya Nair" required autofocus>
+          <input type="text" id="sb-name" value="Ananya Nair" required>
         </div>
         <div class="dialog-footer">
           <button type="submit" class="btn btn-brand">Create Delivery &amp; Open Chat</button>
@@ -1220,6 +1324,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/app.js?v=27"></script>
+  <script type="module" src="/static/app.js?v=30"></script>
 </body>
 </html>

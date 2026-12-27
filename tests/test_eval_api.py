@@ -300,3 +300,85 @@ def test_local_tms_sandbox_v1_endpoints_and_ui_fallback():
             assert h["tms_key_masked"] == cfg_data["tms_key_masked"]
 
     asyncio.run(_run())
+
+
+def test_tms_hub_diagnostics_ping_autopoll_lookup_webhooks_and_clear():
+    async def _run():
+        today = date(2026, 12, 21)
+        settings = Settings(
+            tms_base_url="http://127.0.0.1:9",
+            database_path=":memory:",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, today_fn=lambda: today)
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            # Unauthorized Customer / Brand Partner accounts must be rejected
+            await client.post("/api/auth/demo", json={"email": "ananya@customer.dellivery.in"})
+            assert (await client.get("/api/tms/status")).status_code == 403
+            await client.post("/api/auth/demo", json={"email": "neha@boat.dellivery.in"})
+            assert (await client.post("/api/tms/ping")).status_code == 403
+
+            # Sign in as Fatima Khan (NDR Desk Lead)
+            r_lead = await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})
+            assert r_lead.status_code == 200
+
+            # 1. Mint local sandbox key & ping latency
+            ten = (await client.post("/api/tms/sandbox-tenant", json={"name": "hub-test"})).json()
+            key = ten["api_key"]
+
+            ping_res = (await client.post("/api/tms/ping")).json()
+            assert ping_res["ok"] is True
+            assert ping_res["tms_mode"] == "local_sandbox"
+            assert ping_res["total_open_ndrs"] > 0
+            assert ping_res["pincode_probe"]["serviceable"] is True
+
+            # 2. Toggle auto-poll at runtime
+            ap_on = (await client.post("/api/tms/auto-poll", json={"enabled": True, "interval_seconds": 30})).json()
+            assert ap_on["auto_poll_tms"] is True
+            assert ap_on["poll_interval_seconds"] == 30
+            assert ap_on["background_poller_running"] is True
+            ap_off = (await client.post("/api/tms/auto-poll", json={"enabled": False})).json()
+            assert ap_off["auto_poll_tms"] is False
+
+            # 3. Create live NDR, resolve via chat, inspect AWB in TMS + Outbox ledger
+            created = (
+                await client.post(
+                    "/api/tms/sandbox-ndr",
+                    json={"reason_code": "CUSTOMER_NOT_REACHABLE", "language": "en", "customer_name": "Kiran Rao", "tms_api_key": key},
+                )
+            ).json()
+            awb = created["sandbox_ndr"]["awb"]
+            cid = created["conversation"]["id"]
+            await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "Deliver tomorrow morning"})
+            await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "Yes, correct"})
+
+            ship_res = (await client.get(f"/api/tms/shipments/{awb}")).json()
+            assert ship_res["shipment"]["status"] == "REATTEMPT_SCHEDULED"
+            assert ship_res["local_conversation"]["id"] == cid
+            assert len(ship_res["outbox_entries"]) == 1
+            assert ship_res["outbox_entries"][0]["status"] == "succeeded"
+
+            outbox = (await client.get("/api/tms/outbox")).json()
+            assert outbox["stats"]["succeeded"] >= 1
+
+            status_diag = (await client.get("/api/tms/status")).json()
+            assert status_diag["has_tms_api_key"] is True
+            assert status_diag["outbox_stats"]["succeeded"] >= 1
+            assert status_diag["rate_limit"]["limit"] == 29
+
+            # 4. Register webhook + push simulated webhook NDR
+            wh_reg = (await client.post("/api/tms/webhooks/register", json={"url": "https://example.org/api/webhooks/tms"})).json()
+            assert wh_reg["registered"] is True
+            wh_push = (await client.post("/api/tms/webhooks/test-push", json={"brand": "Wakefit", "language": "hi", "customer_name": "Suman"})).json()
+            assert wh_push["accepted"] is True
+            assert wh_push["conversation"]["brand"] == "Wakefit"
+
+            # 5. Disconnect active TMS key cleanly
+            clr = (await client.post("/api/tms/config/clear", json={"persist_to_env": False})).json()
+            assert clr["has_tms_api_key"] is False
+            assert clr["tms_mode"] == "unconfigured"
+            assert (await client.get("/api/health")).json()["has_tms_api_key"] is False
+
+    asyncio.run(_run())

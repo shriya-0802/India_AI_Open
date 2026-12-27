@@ -206,6 +206,14 @@ function applyRoleExperience(user, animateSwitch = true) {
   if (tmsCard) tmsCard.hidden = !(isAdminLead || isBrand);
   const openTmsBtn = document.getElementById("btn-open-tms-modal");
   if (openTmsBtn) openTmsBtn.hidden = !isAdminLead;
+  const quickPullBtn = document.getElementById("btn-sidebar-quick-pull");
+  if (quickPullBtn) quickPullBtn.hidden = !isAdminLead;
+  const liveStrip = document.getElementById("tms-card-live-strip");
+  if (liveStrip) liveStrip.hidden = !isAdminLead;
+  const metaRow = document.getElementById("tms-card-meta-row");
+  if (metaRow) metaRow.hidden = !isAdminLead;
+  const cardRpm = document.getElementById("tms-card-rpm");
+  if (cardRpm) cardRpm.hidden = !isAdminLead;
   const pillStatus = document.getElementById("health-pill");
   if (isBrand && pillStatus) {
     pillStatus.textContent = `${user?.entity_brand || "D2C"} · Brand Scope`;
@@ -532,20 +540,93 @@ async function refreshHealthAndMetrics() {
     state.overviewConversations = [];
   }
 
+  const isAdminLead = ["lead", "executive"].includes(state.roleProfile?.key);
+  const tmsCard = document.getElementById("sidebar-tms-card");
   const dot = document.getElementById("tms-dot");
   const pill = document.getElementById("health-pill");
-  if (health.has_tms_api_key) {
-    dot.classList.add("is-live");
-    pill.textContent = health.tms_mode === "local_sandbox" ? "Local TMS Sandbox" : "TMS Sandbox Live";
+  const openTmsBtn = document.getElementById("btn-open-tms-modal");
+  const quickPullBtn = document.getElementById("btn-sidebar-quick-pull");
+  const cardRpm = document.getElementById("tms-card-rpm");
+  const cardMetaRow = document.getElementById("tms-card-meta-row");
+  const cardMeta = document.getElementById("tms-card-meta");
+  const cardOutboxChip = document.getElementById("tms-card-outbox-chip");
+  const liveStrip = document.getElementById("tms-card-live-strip");
+  const autoPollBtn = document.getElementById("btn-sidebar-autopoll");
+
+  const hasKey = Boolean(health.has_tms_api_key);
+  const isLocal = health.tms_mode === "local_sandbox";
+  const rl = health.rate_limit || {};
+  const ob = health.outbox_stats || {};
+
+  if (tmsCard) tmsCard.classList.toggle("is-live", hasKey && isAdminLead);
+
+  if (hasKey) {
+    dot?.classList.add("is-live");
+    if (pill) pill.textContent = isLocal ? "Local TMS" : "TMS Live";
+    if (openTmsBtn) openTmsBtn.textContent = "Manage TMS";
   } else {
-    dot.classList.remove("is-live");
-    pill.textContent = "Local Pilot Mode";
+    dot?.classList.remove("is-live");
+    if (pill) pill.textContent = "Local Pilot Mode";
+    if (openTmsBtn) openTmsBtn.textContent = "Connect Live TMS";
+  }
+
+  if (isAdminLead) {
+    if (quickPullBtn) quickPullBtn.hidden = !hasKey;
+    if (liveStrip) liveStrip.hidden = !hasKey;
+    if (cardRpm) {
+      cardRpm.hidden = !hasKey;
+      cardRpm.textContent = `${rl.used ?? 0}/${rl.limit ?? 29} rpm`;
+    }
+    if (cardMetaRow) cardMetaRow.hidden = false;
+    if (cardMeta) {
+      cardMeta.textContent = hasKey
+        ? (isLocal ? `${health.tms_key_masked || "Local"} · /v1` : (health.tms_key_masked || "Configured"))
+        : "No TMS key active";
+    }
+    if (cardOutboxChip) {
+      const failTag = ob.failed ? ` · ${ob.failed} err` : "";
+      cardOutboxChip.textContent = `${ob.succeeded ?? 0} synced${failTag}`;
+    }
+    if (autoPollBtn) {
+      const autoOn = Boolean(health.auto_poll_tms);
+      autoPollBtn.setAttribute("aria-pressed", autoOn ? "true" : "false");
+      autoPollBtn.textContent = autoOn ? `Auto-Poll: ${health.poll_interval_seconds || 25}s` : "Auto-Poll: Off";
+    }
+  } else {
+    if (quickPullBtn) quickPullBtn.hidden = true;
+    if (liveStrip) liveStrip.hidden = true;
+    if (cardRpm) cardRpm.hidden = true;
+    if (cardMetaRow) cardMetaRow.hidden = true;
+  }
+
+  const baseInput = document.getElementById("modal-tms-base-url");
+  if (baseInput && document.activeElement !== baseInput && health.tms_base_url) {
+    baseInput.value = health.tms_base_url;
+  }
+  const autoSwitch = document.getElementById("tms-autopoll-switch");
+  if (autoSwitch) autoSwitch.checked = Boolean(health.auto_poll_tms);
+
+  const diagRpm = document.getElementById("tms-diag-rpm");
+  if (diagRpm) diagRpm.textContent = `${rl.used ?? 0} / ${rl.limit ?? 29} rpm`;
+  const diagOutbox = document.getElementById("tms-diag-outbox");
+  if (diagOutbox) {
+    diagOutbox.textContent = `${ob.succeeded ?? 0} ok` + (ob.failed ? ` · ${ob.failed} fail` : ob.pending ? ` · ${ob.pending} pending` : "");
+  }
+  const diagLastPoll = document.getElementById("tms-diag-last-poll");
+  if (diagLastPoll) {
+    diagLastPoll.textContent = health.last_poll_at
+      ? `${formatTime(health.last_poll_at)}${health.last_poll_summary ? ` (${health.last_poll_summary.created ?? 0} new)` : ""}`
+      : "Never";
+  }
+  const diagLat = document.getElementById("tms-diag-latency");
+  if (diagLat && !diagLat.dataset.measured) {
+    diagLat.textContent = hasKey ? (isLocal ? "Local Sandbox" : "CloudFront Ready") : "Disconnected";
   }
 
   const tmsStat = document.getElementById("tms-key-status");
   if (tmsStat) {
-    if (health.has_tms_api_key) {
-      const modeLabel = health.tms_mode === "local_sandbox" ? "Local TMS Sandbox" : "Hosted CloudFront TMS";
+    if (hasKey) {
+      const modeLabel = isLocal ? "Local TMS Sandbox" : "Hosted CloudFront TMS";
       tmsStat.textContent = `Active: ${health.tms_key_masked || "Configured"} · ${modeLabel} (${health.tms_base_url})`;
     } else {
       tmsStat.textContent = `No TMS key saved yet · Paste a tms_... key or click Create Sandbox Key`;
@@ -2183,23 +2264,167 @@ document.querySelectorAll(".pin-sample-chip").forEach((btn) => {
   });
 });
 
-// ---------- TMS SANDBOX DIALOG ----------
+// ---------- TMS SANDBOX & CONTROL CENTER DIALOG ----------
 
 const tmsModal = document.getElementById("tms-modal");
+
+async function loadTmsDiagnostics() {
+  if (!["lead", "executive"].includes(state.roleProfile?.key)) return;
+  try {
+    const diag = await apiFetch("/api/tms/status");
+    const whInput = document.getElementById("tms-webhook-url");
+    if (whInput && !whInput.value && diag.webhook_endpoint) {
+      whInput.value = diag.webhook_endpoint;
+    }
+    const lookupInput = document.getElementById("tms-lookup-awb");
+    if (lookupInput && !lookupInput.value && state.selectedDetail?.conversation?.awb) {
+      lookupInput.value = state.selectedDetail.conversation.awb;
+    }
+    renderTmsOutboxList(diag.recent_outbox || []);
+  } catch {
+    // Non-blocking diagnostics load
+  }
+}
+
+function renderTmsOutboxList(entries) {
+  const listEl = document.getElementById("tms-outbox-list");
+  if (!listEl) return;
+  if (!entries || entries.length === 0) {
+    listEl.innerHTML = '<p class="muted-xs">No TMS outbox writes recorded yet. Resolve an order on a live TMS key to audit idempotent writes.</p>';
+    return;
+  }
+  listEl.innerHTML = entries
+    .map((row) => {
+      const stClass = row.status === "succeeded" ? "badge-resolved" : row.status === "failed" ? "badge-rto" : "badge-awaiting";
+      return `
+        <div class="tms-outbox-row">
+          <div class="tms-outbox-left">
+            <strong>${esc(row.awb)} · ${esc(row.action)}</strong>
+            <span class="tms-outbox-key mono-num">Key: ${esc(row.idempotency_key)} · ${esc(row.attempts)} try</span>
+          </div>
+          <span class="badge ${stClass}">${esc(row.status)}</span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function runQuickTmsPoll({ triggerBtn = null, silentFeedback = false } = {}) {
+  const prev = triggerBtn ? triggerBtn.textContent : "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "Pulling…";
+  }
+  const key = document.getElementById("modal-tms-key")?.value.trim() || undefined;
+  const maxPages = Number(document.getElementById("poll-pages-select")?.value || 2);
+  const statusVal = document.getElementById("poll-status-select")?.value || "open";
+  const syncFb = document.getElementById("tms-sync-feedback");
+  try {
+    const res = await apiFetch("/api/tms/poll", {
+      method: "POST",
+      body: JSON.stringify({ tms_api_key: key, max_pages: maxPages, per_page: 50, status: statusVal }),
+    });
+    state.lastLocalMutationAt = Date.now();
+    await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
+    const msg = `Pulled ${res.fetched} ${statusVal} NDRs (${res.created} new, ${res.skipped_existing || 0} existing)`;
+    if (!silentFeedback && syncFb) {
+      syncFb.hidden = false;
+      syncFb.className = "inline-alert badge-resolved";
+      syncFb.textContent = msg;
+    }
+    showToast(msg);
+  } catch (err) {
+    if (!silentFeedback && syncFb) {
+      syncFb.hidden = false;
+      syncFb.className = "inline-alert inline-alert-error";
+      syncFb.textContent = err.message;
+    }
+    showToast(err.message);
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = prev;
+    }
+  }
+}
+
+async function runTmsLatencyPing(triggerBtn = null) {
+  const prev = triggerBtn ? triggerBtn.textContent : "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "Pinging…";
+  }
+  const fb = document.getElementById("tms-key-feedback");
+  const diagLat = document.getElementById("tms-diag-latency");
+  try {
+    const res = await apiFetch("/api/tms/ping", { method: "POST" });
+    await refreshHealthAndMetrics();
+    if (diagLat) {
+      diagLat.dataset.measured = "1";
+      diagLat.textContent = res.ok ? `${res.latency_ms} ms ✓` : "Error";
+    }
+    if (fb) {
+      fb.hidden = false;
+      fb.className = res.ok ? "inline-alert badge-resolved" : "inline-alert inline-alert-error";
+      fb.textContent = res.ok
+        ? `TMS reachable in ${res.latency_ms} ms · ${res.total_open_ndrs ?? 0} open NDRs · Rate ${res.rate_limit?.used ?? 0}/${res.rate_limit?.limit ?? 29} rpm`
+        : `TMS ping failed (${res.latency_ms} ms): ${res.error || "Unavailable"}`;
+    }
+    showToast(res.ok ? `TMS online (${res.latency_ms} ms · ${res.total_open_ndrs} open NDRs)` : (res.error || "TMS ping failed"));
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = prev;
+    }
+  }
+}
+
+async function toggleTmsAutoPoll(nextEnabled, triggerBtn = null) {
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await apiFetch("/api/tms/auto-poll", {
+      method: "POST",
+      body: JSON.stringify({ enabled: Boolean(nextEnabled) }),
+    });
+    await refreshHealthAndMetrics();
+    showToast(
+      res.auto_poll_tms
+        ? `Background Auto-Poll enabled (every ${res.poll_interval_seconds}s via SSE)`
+        : "Background Auto-Poll paused"
+    );
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
 document.getElementById("btn-open-tms-modal").addEventListener("click", async () => {
   const fb = document.getElementById("tms-key-feedback");
+  const syncFb = document.getElementById("tms-sync-feedback");
+  const lookupRes = document.getElementById("tms-lookup-result");
   if (fb) fb.hidden = true;
-  await refreshHealthAndMetrics().catch(() => {});
+  if (syncFb) syncFb.hidden = true;
+  if (lookupRes) lookupRes.hidden = true;
+  await Promise.all([refreshHealthAndMetrics().catch(() => {}), loadTmsDiagnostics()]);
   tmsModal.showModal();
 });
 document.getElementById("btn-sidebar-new-ndr")?.addEventListener("click", async () => {
   const fb = document.getElementById("tms-key-feedback");
   if (fb) fb.hidden = true;
-  await refreshHealthAndMetrics().catch(() => {});
+  await Promise.all([refreshHealthAndMetrics().catch(() => {}), loadTmsDiagnostics()]);
   tmsModal.showModal();
   document.getElementById("sb-name")?.focus();
 });
 document.getElementById("btn-close-modal").addEventListener("click", () => tmsModal.close());
+document.getElementById("btn-sidebar-quick-pull")?.addEventListener("click", (e) => runQuickTmsPoll({ triggerBtn: e.currentTarget, silentFeedback: true }));
+document.getElementById("btn-sidebar-tms-ping")?.addEventListener("click", (e) => runTmsLatencyPing(e.currentTarget));
+document.getElementById("btn-sidebar-autopoll")?.addEventListener("click", (e) => {
+  const isOn = e.currentTarget.getAttribute("aria-pressed") === "true";
+  toggleTmsAutoPoll(!isOn, e.currentTarget);
+});
 document.getElementById("btn-copy-tms-key")?.addEventListener("click", async () => {
   const raw = document.getElementById("modal-tms-key")?.value.trim();
   if (!raw) {
@@ -2332,13 +2557,50 @@ document.getElementById("ops-delete-account-form")?.addEventListener("submit", a
   }
 });
 
+document.getElementById("btn-tms-preset-cloudfront")?.addEventListener("click", () => {
+  const baseEl = document.getElementById("modal-tms-base-url");
+  if (baseEl) baseEl.value = "https://d2fx6o52qv8n2b.cloudfront.net";
+  showToast("Selected CloudFront TMS endpoint — click Save & Verify or Create Sandbox Key");
+});
+
+document.getElementById("btn-tms-preset-local")?.addEventListener("click", () => {
+  const baseEl = document.getElementById("modal-tms-base-url");
+  if (baseEl) baseEl.value = window.location.origin;
+  showToast("Selected built-in /v1/* sandbox URL");
+});
+
+document.getElementById("btn-ping-tms")?.addEventListener("click", (e) => runTmsLatencyPing(e.currentTarget));
+
+document.getElementById("btn-clear-tms-key")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/tms/config/clear", { method: "POST", body: JSON.stringify({ persist_to_env: false }) });
+    const keyInput = document.getElementById("modal-tms-key");
+    if (keyInput) keyInput.value = "";
+    const fb = document.getElementById("tms-key-feedback");
+    if (fb) fb.hidden = true;
+    const diagLat = document.getElementById("tms-diag-latency");
+    if (diagLat) {
+      delete diagLat.dataset.measured;
+      diagLat.textContent = "Disconnected";
+    }
+    await refreshHealthAndMetrics();
+    showToast("Disconnected active TMS key (Local Pilot Mode)");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 document.getElementById("btn-create-tenant").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;
   try {
     const data = await apiFetch("/api/tms/sandbox-tenant", { method: "POST", body: JSON.stringify({ name: "dellivery-ops-ui" }) });
     if (data.api_key) document.getElementById("modal-tms-key").value = data.api_key;
-    await refreshHealthAndMetrics();
+    await Promise.all([refreshHealthAndMetrics(), loadTmsDiagnostics()]);
     showToast(
       data.mode === "local_sandbox"
         ? `Local TMS key activated (${data.api_key})`
@@ -2354,8 +2616,10 @@ document.getElementById("btn-create-tenant").addEventListener("click", async (e)
 document.getElementById("btn-save-tms-key")?.addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   const keyInput = document.getElementById("modal-tms-key");
+  const baseInput = document.getElementById("modal-tms-base-url");
   const fb = document.getElementById("tms-key-feedback");
   const rawKey = keyInput?.value.trim() || "";
+  const baseUrl = baseInput?.value.trim() || null;
   if (!rawKey) {
     showToast("Paste a TMS API key first or click Create Sandbox Key");
     keyInput?.focus();
@@ -2366,9 +2630,9 @@ document.getElementById("btn-save-tms-key")?.addEventListener("click", async (e)
   try {
     const res = await apiFetch("/api/tms/config", {
       method: "POST",
-      body: JSON.stringify({ tms_api_key: rawKey, persist_to_env: true, verify: true }),
+      body: JSON.stringify({ tms_api_key: rawKey, tms_base_url: baseUrl, persist_to_env: true, verify: true }),
     });
-    await refreshHealthAndMetrics();
+    await Promise.all([refreshHealthAndMetrics(), loadTmsDiagnostics()]);
     if (fb) {
       fb.hidden = false;
       if (res.verified) {
@@ -2392,21 +2656,135 @@ document.getElementById("btn-save-tms-key")?.addEventListener("click", async (e)
   }
 });
 
-document.getElementById("btn-poll-tms").addEventListener("click", async (e) => {
+function syncPollButtonLabel() {
+  const statusEl = document.getElementById("poll-status-select");
+  const pagesEl = document.getElementById("poll-pages-select");
+  const pollBtn = document.getElementById("btn-poll-tms");
+  if (!pollBtn || !statusEl || !pagesEl) return;
+  const stLabel = statusEl.value === "closed" ? "Closed" : "Open";
+  const pg = Number(pagesEl.value || 2);
+  pollBtn.textContent = `Pull ${stLabel} NDRs (${pg} ${pg === 1 ? "page" : "pages"})`;
+}
+
+document.getElementById("poll-status-select")?.addEventListener("change", syncPollButtonLabel);
+document.getElementById("poll-pages-select")?.addEventListener("change", syncPollButtonLabel);
+
+document.getElementById("btn-poll-tms").addEventListener("click", (e) => runQuickTmsPoll({ triggerBtn: e.currentTarget }));
+
+document.getElementById("tms-autopoll-switch")?.addEventListener("change", (e) => {
+  toggleTmsAutoPoll(e.currentTarget.checked, e.currentTarget);
+});
+
+document.getElementById("btn-register-webhook")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const url = document.getElementById("tms-webhook-url")?.value.trim() || "";
+  const syncFb = document.getElementById("tms-sync-feedback");
+  if (!url) {
+    showToast("Enter a webhook URL first");
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const res = await apiFetch("/api/tms/webhooks/register", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+    if (syncFb) {
+      syncFb.hidden = false;
+      syncFb.className = "inline-alert badge-resolved";
+      syncFb.textContent = `Registered webhook in TMS: ${res.url}`;
+    }
+    showToast("Registered webhook listener with TMS");
+  } catch (err) {
+    if (syncFb) {
+      syncFb.hidden = false;
+      syncFb.className = "inline-alert inline-alert-error";
+      syncFb.textContent = err.message;
+    }
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("btn-test-webhook-push")?.addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   const prev = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "Pulling…";
-  const key = document.getElementById("modal-tms-key").value.trim() || undefined;
+  btn.textContent = "Pushing…";
+  const syncFb = document.getElementById("tms-sync-feedback");
   try {
-    const res = await apiFetch("/api/tms/poll", { method: "POST", body: JSON.stringify({ tms_api_key: key, max_pages: 2 }) });
+    const res = await apiFetch("/api/tms/webhooks/test-push", {
+      method: "POST",
+      body: JSON.stringify({
+        reason_code: document.getElementById("sb-reason")?.value || "CUSTOMER_NOT_REACHABLE",
+        language: document.getElementById("sb-lang")?.value || "hinglish",
+        customer_name: document.getElementById("sb-name")?.value.trim() || "Riya Sharma",
+      }),
+    });
+    state.lastLocalMutationAt = Date.now();
     await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
-    showToast(`Pulled ${res.fetched} NDRs (${res.created} new)`);
+    if (syncFb) {
+      syncFb.hidden = false;
+      syncFb.className = "inline-alert badge-resolved";
+      syncFb.textContent = `Webhook NDR received live: ${res.conversation.awb} (${res.conversation.language})`;
+    }
+    await selectConversation(res.conversation.id);
+    showToast(`Webhook pushed NDR ${res.conversation.awb} live`);
   } catch (err) {
     showToast(err.message);
   } finally {
     btn.disabled = false;
     btn.textContent = prev;
+  }
+});
+
+document.getElementById("btn-refresh-outbox")?.addEventListener("click", async () => {
+  try {
+    const data = await apiFetch("/api/tms/outbox");
+    renderTmsOutboxList(data.entries || []);
+    showToast(`Outbox: ${data.stats?.succeeded ?? 0} synced, ${data.stats?.failed ?? 0} failed`);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("tms-awb-lookup-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const awb = document.getElementById("tms-lookup-awb")?.value.trim() || "";
+  const box = document.getElementById("tms-lookup-result");
+  const btn = document.getElementById("btn-lookup-tms-awb");
+  if (!awb) {
+    showToast("Enter an AWB to look up in TMS");
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch(`/api/tms/shipments/${encodeURIComponent(awb)}`);
+    const s = res.shipment || {};
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = `
+        <div class="ops-note-head">
+          <strong>${esc(s.awb || awb)} · ${esc(s.brand || "Dellivery")}</strong>
+          <span class="badge badge-resolved">${esc(s.status || "UNKNOWN")}</span>
+        </div>
+        <div class="muted-xs mt-sm">
+          Payment: <strong>${esc(s.payment_mode || "COD")}</strong> · Address: ${esc(s.address?.line1 || "—")}, ${esc(s.address?.pincode || "—")}
+          ${s.next_attempt ? ` · Next slot: <strong>${esc(s.next_attempt.date)} (${esc(s.next_attempt.slot)})</strong>` : ""}
+          ${s.opted_out ? " · <strong>OPTED OUT</strong>" : ""}
+        </div>
+      `;
+    }
+    if (res.outbox_entries?.length) renderTmsOutboxList(res.outbox_entries);
+  } catch (err) {
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+    }
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 
@@ -2527,6 +2905,9 @@ function connectRealtimeStream() {
             state.selectedDetail = null;
           }
           await Promise.all([refreshHealthAndMetrics(), loadQueue({ fromFilter: payload.type === "database_reset" })]);
+          if (tmsModal?.open) {
+            await loadTmsDiagnostics();
+          }
           if (
             state.selectedId &&
             state.conversations.some((c) => c.id === state.selectedId) &&
