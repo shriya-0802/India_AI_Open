@@ -155,4 +155,4 @@ docs/           Discovery note, walkthrough notes
 tests/          41 pytest tests
 ```
 
-Commit history: see [docs/commit_map.md](docs/commit_map.md) for what each `commitN` message contains.
+
