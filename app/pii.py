@@ -14,7 +14,8 @@ BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE)
 
 # Address heuristic for stripping free-form street details before sending to 3P LLMs
 STREET_ADDRESS_RE = re.compile(
-    r"\b(?:Flat|House|Plot|Door|Room|Apt|Apartment|H\.?\s*No\.?)\s*[A-Za-z0-9\-/]+[^.\n]{0,80}",
+    r"(?:\b(?:Flat|House|Plot|Door|Room|Apt|Apartment|Bldg|Building|Tower|Block|Wing|Sector|Lane|Cross|Stage|Phase|H\.?\s*No\.?)\s+(?:No\.?\s*)?[A-Za-z0-9\-/]+[^.\n]{0,60}|"
+    r"\b(?:[A-Z]-?\d{1,4}|\d{1,4})\s*,\s*(?!(?:or|and)\b)[A-Za-z0-9\-]+(?:\s+(?!(?:or|and)\b)[A-Za-z0-9\-]+){0,5})",
     re.IGNORECASE,
 )
 
@@ -36,16 +37,17 @@ SENSITIVE_DICT_KEYS = {
 # Patterns that must NEVER appear as a promise in agent replies
 PROMISE_VIOLATION_PATTERNS = [
     re.compile(r"\b\d{1,2}\s*%\s*(?:off|discount)\b", re.IGNORECASE),
+    re.compile(r"\b(?:rs\.?|inr|₹)\s*\d+\s*(?:off|discount|cashback|refund)\b", re.IGNORECASE),
     re.compile(
-        r"\b(?:we\s+(?:will|can|'ll)|i\s+(?:will|can|'ll)|happy\s+to|here\s+is|offering|approved?)\b[^.?!]{0,60}\b(?:discount|refund|cashback|coupon|free\s+delivery|waiver)\b",
+        r"\b(?:we\s+(?:will|can|'ll)|i\s+(?:will|can|'ll)|you\s+(?:will|'ll)\s+(?:get|receive)|happy\s+to|here\s+is|offering|approved?|waiving)\b[^.?!]{0,70}\b(?:discount|refund|cashback|coupon|free\s+delivery|waive|waiver)\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:discount|refund|cashback)\s+(?:granted|approved|applied|issued|promised)\b",
+        r"\b(?:discount|refund|cashback|waiver|coupon)\s+(?:granted|approved|applied|issued|promised|credited)\b",
         re.IGNORECASE,
     ),
-    re.compile(r"(?:छूट|रिफंड)\s*(?:देंगे|दिया|मिलेगा|दे\s*सकते)", re.IGNORECASE),
-    re.compile(r"(?:தள்ளுபடி|பணம்\s*திரும்ப)\s*(?:தருகிறோம்|வழங்கப்படும்)", re.IGNORECASE),
+    re.compile(r"(?:छूट|रिफंड|कैशबैक)\s*(?:देंगे|दिया|मिलेगा|दे\s*सकते)", re.IGNORECASE),
+    re.compile(r"(?:தள்ளுபடி|பணம்\s*திரும்ப|கேஷ்பேக்)\s*(?:தருகிறோம்|வழங்கப்படும்)", re.IGNORECASE),
 ]
 
 PROMISE_NEGATION_RE = re.compile(
@@ -132,8 +134,11 @@ class PIIMaskingLogFilter(logging.Filter):
     """Logging filter that strips phone numbers, emails, and API tokens from log records."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
+        if isinstance(record.msg, str) and not record.args:
             record.msg = mask_pii(record.msg, mask_street_heuristics=True)
+        elif isinstance(record.msg, str):
+            # Preserve %-formatting placeholders while redacting raw PII in msg and string args
+            record.msg = mask_pii(record.msg, mask_street_heuristics=False)
         if record.args:
             if isinstance(record.args, tuple):
                 record.args = tuple(
@@ -157,3 +162,8 @@ def configure_safe_logging(level: int = logging.INFO) -> None:
     root.addFilter(pii_filter)
     for handler in root.handlers:
         handler.addFilter(pii_filter)
+    for log_name in ("uvicorn", "uvicorn.error", "uvicorn.access", "httpx"):
+        lg = logging.getLogger(log_name)
+        lg.addFilter(pii_filter)
+        for handler in lg.handlers:
+            handler.addFilter(pii_filter)

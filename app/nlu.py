@@ -32,38 +32,39 @@ ABUSE_PATTERNS = [
     re.compile(r"(?:பயனற்ற|தொல்லை\s*செய்யாத|முட்டாள்|பைத்தியம்|மோசடி)", re.IGNORECASE),
 ]
 
-EXACT_OPT_OUT_TOKENS = {"stop", "unsubscribe", "optout", "opt-out", "stop!", "stop."}
+EXACT_OPT_OUT_TOKENS = {"stop", "unsubscribe", "optout", "opt-out", "stop!", "stop.", "please stop", "stop please"}
 OPT_OUT_PHRASE_PATTERNS = [
-    re.compile(r"^\s*stop\s*[.!?,]*\s*$", re.IGNORECASE),
-    re.compile(r"\bstop\b[^.\n]{0,30}\b(?:message|messages|messaging|sms|whatsapp|text|texts|sending|bhejna|bhejo|band)\b", re.IGNORECASE),
-    re.compile(r"\b(?:bhejna|message|messages|sms|whatsapp)\s*(?:band\s*karo|mat\s*bhejo|stop)\b", re.IGNORECASE),
-    re.compile(r"\b(?:unsubscribe|opt\s*-?\s*out|do\s+not\s+message|don't\s+message)\b", re.IGNORECASE),
-    re.compile(r"(?:मैसेज|संदेश)\s*(?:बंद|मत\s*भेज)", re.IGNORECASE),
-    re.compile(r"(?:செய்தி|மெசேஜ்)\s*(?:நிறுத்து|அனுப்பாதீர்கள்)|^(?:\s*நிறுத்துங்கள்\s*)$", re.IGNORECASE),
+    re.compile(r"^\s*(?:please\s+)?stop(?:\s+please)?\s*[.!?,]*\s*$", re.IGNORECASE),
+    re.compile(r"\bstop\b[^.\n]{0,35}\b(?:message|messages|messaging|sms|whatsapp|text|texts|sending|contacting|calling|notifications|reminders|updating|bhejna|bhejo|band)\b", re.IGNORECASE),
+    re.compile(r"\b(?:bhejna|message|messages|sms|whatsapp|contacting|calling)\s*(?:band\s*karo|mat\s*bhejo|stop|karna\s+band)\b", re.IGNORECASE),
+    re.compile(r"\b(?:unsubscribe|opt\s*-?\s*out|do\s+not\s+(?:message|contact|call)|don't\s+(?:message|contact|call)|stop\s+it\s*-\s*opt\s*out)\b", re.IGNORECASE),
+    re.compile(r"(?:मैसेज|संदेश|कॉल)\s*(?:बंद|मत\s*भेज|नहीं\s*चाहिए)", re.IGNORECASE),
+    re.compile(r"(?:செய்தி|மெசேஜ்|அழைப்பு)\s*(?:நிறுத்து|அனுப்பாதீர்கள்|வேண்டாம்)|^(?:\s*நிறுத்துங்கள்\s*)$", re.IGNORECASE),
 ]
 
 DISCOUNT_REFUND_PATTERNS = [
     re.compile(r"\b\d{1,2}\s*%\s*(?:off|discount)\b", re.IGNORECASE),
-    re.compile(r"\b(?:discount|cashback|coupon|promo\s*code|free\s+delivery|waive|waiver|cheaper|reduce\s+price)\b", re.IGNORECASE),
-    re.compile(r"\b(?:pehle\s+refund|refund\s+(?:do|first|de)|give\s+(?:me\s+)?(?:a\s+)?refund|refund\s+chahiye|discount\s+do|chhoot|choot)\b", re.IGNORECASE),
-    re.compile(r"(?:छूट|डिस्काउंट|रिफंड|कम\s*कर|कैशबैक)", re.IGNORECASE),
-    re.compile(r"(?:தள்ளுபடி|டிஸ்கவுண்ட்|பணம்\s*திரும்ப|குறை)", re.IGNORECASE),
+    re.compile(r"\b(?:rs\.?|inr|₹)?\s*\d+\s*(?:off|kam|less)\b", re.IGNORECASE),
+    re.compile(r"\b(?:discount|cashback|coupon|promo\s*code|free\s+delivery|waive|waiver|cheaper|reduce\s+price|compensation|voucher)\b", re.IGNORECASE),
+    re.compile(r"\b(?:pehle\s+refund|refund\s+(?:do|first|de|milega|chahiye)|give\s+(?:me\s+)?(?:a\s+)?refund|discount\s+(?:do|milega|chahiye)|chhoot|choot)\b", re.IGNORECASE),
+    re.compile(r"(?:छूट|डिस्काउंट|रिफंड|कम\s*कर|पैसे\s*कम|कैशबैक)", re.IGNORECASE),
+    re.compile(r"(?:தள்ளுபடி|டிஸ்கவுண்ட்|பணம்\s*திரும்ப|குறை|கேஷ்பேக்)", re.IGNORECASE),
 ]
 
 CONFIRM_PATTERNS = [
     re.compile(
-        r"^\s*(?:yes(?:\s*,?\s*(?:correct|confirm(?:ed)?|ok(?:ay)?|sure|go\s+ahead))?|correct|confirm(?:ed)?|ok(?:ay)?|sure|yep|yeah|yup|go\s+ahead|please\s+do|do\s+it|looks\s+good|that'?s\s+right|right|done)(?:\s+(?:please|pls|confirm|do\s+it|proceed))?\s*[.!?,]*\s*$",
+        r"^\s*(?:yes(?:\s*,?\s*(?:correct|confirm(?:ed)?|ok(?:ay)?|sure|go\s+ahead|please|that\s+works|sounds\s+good|book\s+it|schedule\s+it))?|correct|confirm(?:ed)?|ok(?:ay)?|sure|yep|yeah|yup|go\s+ahead|please\s+do|do\s+it|looks\s+good|sounds\s+good|that\s+works|works\s+for\s+me|book\s+it|schedule\s+it|that'?s\s+right|right|done)(?:\s*[,.]?\s*(?:please|pls|confirm|do\s+it|proceed|thank\s*you|thanks))*\s*[.!?,]*\s*$",
         re.IGNORECASE,
     ),
     re.compile(
-        r"^\s*(?:(?:haan|han|ji)(?:\s*,?\s*(?:sahi\s+hai|theek\s+hai|thik\s+hai|ji|kar\s+do|kardo|bhej\s+do|ok\s+hai))?|sahi\s+hai|theek\s+hai|thik\s+hai|kar\s+do|kardo|kar\s+dijiye|bhej\s+do|ok\s+hai)(?:\s+(?:likhein|likho|likh\s*do|please|pls|bhaiya|bhai|ji|kar\s*do|kardo|confirm))?\s*[.!?,]*\s*$",
+        r"^\s*(?:(?:haan|han|ji|bilkul)(?:\s*,?\s*(?:sahi\s+hai|theek\s+hai|thik\s+hai|ji|kar\s+do|kardo|bhej\s+do|ok\s+hai))?|sahi\s+hai|theek\s+hai|thik\s+hai|chalo\s+theek\s+hai|kar\s+do|kardo|kar\s+dijiye|bhej\s+do|ok\s+hai|bilkul)(?:\s*[,.]?\s*(?:likhein|likho|likh\s*do|please|pls|bhaiya|bhai|ji|kar\s*do|kardo|bhej\s*do|confirm|thanks|thank\s*you|shukriya))*\s*[.!?,]*\s*$",
         re.IGNORECASE,
     ),
     re.compile(
-        r"^\s*(?:(?:हाँ|हां|जी\s*(?:हाँ|हां))(?:\s*,?\s*(?:सही\s*है|ठीक\s*है|कर\s*दीजिए|भेज\s*दीजिए))?|सही\s*है|ठीक\s*है|जी|कर\s*दीजिए|भेज\s*दीजिए)(?:\s+(?:लिखें|लिखो|लिखिए|जी|करो|कर\s*दो|प्लीज़|कृपया))?\s*[।.!?,]*\s*$"
+        r"^\s*(?:(?:हाँ|हां|बिल्कुल|जी\s*(?:हाँ|हां))(?:\s*,?\s*(?:सही\s*है|ठीक\s*है|कर\s*दीजिए|भेज\s*दीजिए|कर\s*दो))?|सही\s*है|ठीक\s*है|जी|कर\s*दीजिए|भेज\s*दीजिए)(?:\s*[,.]?\s*(?:लिखें|लिखो|लिखिए|जी|करो|कर\s*दो|प्लीज़|कृपया|धन्यवाद))*\s*[।.!?,]*\s*$"
     ),
     re.compile(
-        r"^\s*(?:(?:ஆம்|சரி)(?:\s*,?\s*(?:சரி|சரிங்க|ஓகே))?|சரிங்க|ஓகே)(?:\s+(?:செய்ங்க|பண்ணுங்க|என்று|பதிலளிக்கவும்))?\s*[.!?,]*\s*$"
+        r"^\s*(?:(?:ஆம்|ஆமாம்|சரி|நிச்சயமாக)(?:\s*,?\s*(?:சரி|சரிங்க|ஓகே|செய்யுங்கள்))?|சரிங்க|ஓகே)(?:\s*[,.]?\s*(?:செய்ங்க|செய்யுங்கள்|பண்ணுங்க|அனுப்புங்கள்|என்று|பதிலளிக்கவும்|நன்றி))*\s*[.!?,]*\s*$"
     ),
 ]
 
@@ -73,16 +74,16 @@ _CONFIRM_NEGATION_RE = re.compile(
 )
 
 DENY_PATTERNS = [
-    re.compile(r"^\s*(?:no|nope|wrong|incorrect|not\s+correct|change|cancel\s+that)\s*[.!?,]*\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(?:nahi|nhi|galat|galat\s+hai|nahi\s+sahi|badlo)\s*[.!?,]*\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(?:नहीं|गलत|गलत\s*है)\s*[।.!?,]*\s*$"),
-    re.compile(r"^\s*(?:இல்லை|தவறு)\s*[.!?,]*\s*$"),
+    re.compile(r"^\s*(?:no|nope|no\s+thanks|wrong|incorrect|not\s+correct|actually\s+no|change\s+it|change|cancel\s+that)\s*[.!?,]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(?:nahi|nhi|nahi\s+bhai|galat|galat\s+hai|nahi\s+sahi|badlo)\s*[.!?,]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(?:नहीं|गलत|गलत\s*है|बदलो|बदलें)\s*[।.!?,]*\s*$"),
+    re.compile(r"^\s*(?:இல்லை|தவறு|மாற்றுங்கள்)\s*[.!?,]*\s*$"),
 ]
 
 PREPAID_PATTERNS = [
-    re.compile(r"\b(?:pay\s+online|online\s+pay|online\s+payment|prepaid|upi|payment\s+link|upi\s+link|pay\s+now|gpay|google\s*pay|phonepe|paytm|card\s+se|online\s+de)\b", re.IGNORECASE),
-    re.compile(r"(?:ऑनलाइन\s*(?:भुगतान|पेमेंट|पे|दे)|यूपीआई|UPI\s*लिंक|पेमेंट\s*लिंक)", re.IGNORECASE),
-    re.compile(r"(?:ஆன்லைனில்\s*செலுத்த|ஆன்லைன்\s*(?:பேமெண்ட்|கட்டணம்)|யுபிஐ|இப்போது\s*செலுத்த)", re.IGNORECASE),
+    re.compile(r"\b(?:pay\s+online|online\s+pay|online\s+payment|prepaid|upi|payment\s+link|upi\s+link|pay\s+now|gpay|google\s*pay|phonepe|paytm|bhim|card\s+se|online\s+de)\b", re.IGNORECASE),
+    re.compile(r"(?:ऑनलाइन\s*(?:भुगतान|पेमेंट|पे|देना?|पैसे|से|कर)|यूपीआई|गूगल\s*पे|फोनपे|पेटीएम|प्रीपेड|पेमेंट\s*लिंक)", re.IGNORECASE),
+    re.compile(r"(?:ஆன்லைனில்\s*செலுத்த|ஆன்லைன்\s*(?:பேமெண்ட்|கட்டணம்|செலுத்த)|யுபிஐ|ஜிபே|ஃபோன்பே|பேடிஎம்|ப்ரீபெய்ட்|இப்போது\s*செலுத்த)", re.IGNORECASE),
 ]
 
 RTO_PATTERNS = [
@@ -188,10 +189,10 @@ def _extract_address_fields(text: str) -> tuple[str | None, str | None, str | No
     for pat in ADDRESS_PREAMBLE_PATTERNS:
         work = pat.sub("", work).strip()
 
-    # Strip trailing pincode phrase
+    # Strip pincode phrase anywhere cleanly (trailing or embedded before landmark)
     work = re.sub(
-        r"[,.\s]*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)?\s*[:\-]?\s*\b\d{4,7}\b[,.\s]*$",
-        "",
+        r"[,.\s]*(?:pincode|pin\s*code|pin|पिनकोड|पिन\s*कोड|பின்கோடு)?\s*[:\-]?\s*\b\d{4,7}\b[,.\s]*",
+        ", ",
         work,
         flags=re.IGNORECASE,
     ).strip(" ,.।")
@@ -202,9 +203,16 @@ def _extract_address_fields(text: str) -> tuple[str | None, str | None, str | No
     landmark: str | None = None
     line1: str | None = None
 
+    standalone_landmark = [
+        re.compile(r"^(?:landmark\s*(?:is|:|-)?|near|opp\.?|opposite|behind|beside|next\s+to)\s+(.+?)\s*$", re.IGNORECASE),
+        re.compile(r"^(.+?)\s+(?:ke\s+paas|ke\s+pass|ke\s+samne|ke\s+saamne|ke\s+peeche|ke\s+bagal)\s*$", re.IGNORECASE),
+        re.compile(r"^(.+?)\s+(?:के\s+पास|के\s+सामने|के\s+पीछे)\s*$"),
+        re.compile(r"^(.+?)\s+(?:அருகில்|பக்கத்தில்|எதிரில்)\s*$"),
+    ]
+
     landmark_splitters = [
         # "near X", "opposite X", "behind X", "beside X", "landmark X"
-        re.compile(r"^(.*)(?:,\s*|\s+)(?:landmark\s*[:\-]?|near|opp\.?|opposite|behind|beside|next\s+to)\s+([^,]+?)\s*$", re.IGNORECASE),
+        re.compile(r"^(.*)(?:,\s*|\s+)(?:landmark\s*(?:is|:|-)?|near|opp\.?|opposite|behind|beside|next\s+to)\s+([^,]+?)\s*$", re.IGNORECASE),
         # Hinglish: "<line1>, <landmark> ke paas/samne/peeche"
         re.compile(r"^(.*),\s*([^,]+?)\s+(?:ke\s+paas|ke\s+pass|ke\s+samne|ke\s+saamne|ke\s+peeche|ke\s+bagal)\s*$", re.IGNORECASE),
         # Hindi: "<line1>, <landmark> के पास/सामने"
@@ -223,7 +231,14 @@ def _extract_address_fields(text: str) -> tuple[str | None, str | None, str | No
                 landmark = cand_landmark
                 break
 
-    if line1 is None:
+    if line1 is None and landmark is None:
+        for st_pat in standalone_landmark:
+            m = st_pat.match(work)
+            if m and m.group(1).strip(" ,.।"):
+                landmark = m.group(1).strip(" ,.।")
+                break
+
+    if line1 is None and landmark is None:
         line1 = work.strip(" ,.।") or None
 
     return line1, landmark, pincode
@@ -233,9 +248,9 @@ def _extract_slot(text: str) -> str | None:
     low = text.lower()
     if any(w in low for w in ("morning", "subah", "subeh", "सुबह", "காலை")):
         return "morning"
-    if any(w in low for w in ("afternoon", "dopahar", "dopaher", "दोपहर", "மதியம்")):
+    if any(w in low for w in ("afternoon", "dopahar", "dopaher", "दोपहर", "மதிய")):
         return "afternoon"
-    if any(w in low for w in ("evening", "shaam", "sham", "night", "raat", "शाम", "रात", "மாலை")):
+    if any(w in low for w in ("evening", "shaam", "sham", "night", "tonight", "raat", "शाम", "रात", "மாலை", "இரவு")):
         return "evening"
     # Time-of-day numeric heuristic (e.g., "10 am", "2 pm", "6 pm")
     m_time = re.search(r"\b(\d{1,2})\s*(am|pm)\b", low)
@@ -294,17 +309,15 @@ def _extract_day_and_date(text: str, today_ist: date) -> tuple[int | None, str |
         return offset, d.isoformat(), (d.weekday() == 6)
 
     if (
-        re.search(r"\b(?:tomorrow|tmrw|tommorow|kal)\b", low)
-        or "कल" in text
-        or "நாளை" in text
+        re.search(r"\b(?:tomorrow|tmrw|tommorow|kal|next\s+day|following\s+day|agla\s+din)\b", low)
+        or any(w in text for w in ("कल", "अगले दिन", "நாளை", "அடுத்த நாள்"))
     ):
         d = today_ist + timedelta(days=1)
         return 1, d.isoformat(), (d.weekday() == 6)
 
     if (
-        re.search(r"\b(?:today|aaj)\b", low)
-        or "आज" in text
-        or "இன்று" in text
+        re.search(r"\b(?:today|aaj|tonight)\b", low)
+        or any(w in text for w in ("आज", "இன்று"))
     ):
         return 0, today_ist.isoformat(), (today_ist.weekday() == 6)
 
@@ -422,6 +435,19 @@ def parse_customer_turn(
     # 9. Refusal / RTO intent
     if any(p.search(stripped) for p in RTO_PATTERNS):
         return ParsedTurn(intent="rto", language=lang, confidence=0.95)
+
+    # 9b. Multi-turn missing address/landmark/pincode completion
+    if (draft.get("line1") or draft.get("pincode")) and not draft.get("pending_confirmation"):
+        pin_cand = _extract_pincode_candidate(stripped)
+        l1, lm, pin = _extract_address_fields(stripped)
+        if not draft.get("pincode") and pin_cand and (not l1 or re.fullmatch(r"[\d\s,.-]+|^(?:pin|pincode|sorry|it\s+is|hai).*$", stripped, re.IGNORECASE)):
+            return ParsedTurn(intent="address_update", language=lang, pincode=pin_cand, confidence=0.93)
+        if not draft.get("landmark"):
+            lm_val = lm or (l1 if l1 and len(l1.split()) <= 8 and "?" not in stripped else None)
+            if lm_val:
+                return ParsedTurn(intent="address_update", language=lang, landmark=lm_val, pincode=pin, confidence=0.9)
+        if not draft.get("line1") and (l1 or lm or pin):
+            return ParsedTurn(intent="address_update", language=lang, line1=l1, landmark=lm, pincode=pin, confidence=0.9)
 
     # 10. Positive acceptance without date/slot yet (e.g. "Yes I want it", "Haan chahiye")
     if re.search(

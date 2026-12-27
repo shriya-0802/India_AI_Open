@@ -6,7 +6,7 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from app.agent import ConversationOrchestrator
 from app.config import Settings, now_utc_iso
@@ -35,11 +35,13 @@ class NDRPoller:
         settings: Settings,
         tms_client: TMSClient,
         orchestrator: ConversationOrchestrator,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self.db = db
         self.settings = settings
         self.tms_client = tms_client
         self.orchestrator = orchestrator
+        self.on_event = on_event
         self._stop_event = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
@@ -83,13 +85,18 @@ class NDRPoller:
                 skipped_existing += 1
                 continue
             try:
-                await self.orchestrator.start_conversation_from_ndr(
+                started = await self.orchestrator.start_conversation_from_ndr(
                     ndr=ndr,
                     tms_api_key=key,
                     tms_base_url=self.tms_client.base_url,
                     dedupe_by_ndr=True,
                 )
                 created += 1
+                if self.on_event:
+                    self.on_event(
+                        "conversation_updated",
+                        {"conversation_id": started["conversation"]["id"], "awb": awb, "action": "polled_ndr"},
+                    )
             except Exception as exc:
                 errors += 1
                 logger.warning("Failed to start NDR conversation for AWB=%s: %s", awb, exc)
@@ -133,6 +140,11 @@ class NDRPoller:
                     msg = self.orchestrator.send_single_reminder(conv["id"])
                     if msg:
                         reminders_sent += 1
+                        if self.on_event:
+                            self.on_event(
+                                "conversation_updated",
+                                {"conversation_id": conv["id"], "awb": conv["awb"], "action": "auto_reminder"},
+                            )
                 continue
 
             # Reminder already sent; escalate + voice fallback if customer stayed silent
@@ -144,6 +156,11 @@ class NDRPoller:
                 res = self.orchestrator.escalate_no_reply(conv["id"], trigger_voice=True)
                 if res:
                     escalated += 1
+                    if self.on_event:
+                        self.on_event(
+                            "conversation_updated",
+                            {"conversation_id": conv["id"], "awb": conv["awb"], "action": "auto_voice_escalation"},
+                        )
 
         return {
             "checked": checked,
@@ -174,7 +191,7 @@ class NDRPoller:
         interval = max(10, int(self.settings.poll_interval_seconds))
         while not self._stop_event.is_set():
             try:
-                if self.settings.tms_api_key:
+                if self.settings.auto_poll_tms and self.settings.tms_api_key:
                     await self.poll_once(max_pages=2)
                 self.sweep_due_reminders()
             except Exception as exc:

@@ -5,7 +5,7 @@ import {
   esc,
   formatTime,
   getInitials,
-} from "/static/js/api.js?v=18";
+} from "/static/js/api.js?v=21";
 
 const state = {
   user: null,

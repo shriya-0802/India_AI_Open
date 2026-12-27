@@ -77,10 +77,10 @@ class TMSClient:
         *,
         db: Database | None = None,
         rate_limiter: PerKeyRateLimiter | None = None,
-        max_retries: int = 7,
+        max_retries: int = 6,
         base_backoff: float = 0.25,
-        max_backoff: float = 8.0,
-        timeout_seconds: float = 10.0,
+        max_backoff: float = 3.5,
+        timeout_seconds: float = 6.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -325,11 +325,15 @@ class TMSClient:
         idempotency_key: str,
         api_key: str | None = None,
     ) -> dict[str, Any]:
-        """Persist outbox intent before calling TMS; deduplicate and reconcile lost write responses."""
+        """Persist outbox intent before calling TMS; deduplicate identical writes and reconcile lost responses."""
         if self.db is not None:
+            by_key = self.db.get_outbox_by_key(idempotency_key)
+            if by_key and by_key.get("status") == "succeeded" and by_key.get("response"):
+                logger.info("Skipping duplicate TMS %s write for AWB %s (key=%s)", action, awb, idempotency_key)
+                return by_key["response"]
             existing = self.db.get_succeeded_outbox(conversation_id, action)
-            if existing and existing.get("response"):
-                logger.info("Skipping duplicate TMS %s write for AWB %s (already succeeded)", action, awb)
+            if existing and existing.get("response") and existing.get("payload") == payload:
+                logger.info("Skipping duplicate TMS %s write for AWB %s (identical payload)", action, awb)
                 return existing["response"]
             self.db.upsert_outbox_pending(
                 idempotency_key=idempotency_key,
@@ -410,7 +414,12 @@ class TMSClient:
                     return ship
         elif action == "address_update":
             addr = ship.get("address") or {}
-            if addr.get("pincode") == payload.get("pincode") and addr.get("line1") == payload.get("line1"):
+            req_pin = str(payload.get("pincode") or "").strip()
+            req_line1 = str(payload.get("line1") or "").strip().lower()
+            ship_line1 = str(addr.get("line1") or "").strip().lower()
+            if str(addr.get("pincode") or "").strip() == req_pin and (
+                ship_line1 == req_line1 or (req_line1 and req_line1 in ship_line1)
+            ):
                 return ship
         elif action == "prepaid":
             if ship.get("payment_mode") == "PREPAID_PENDING":

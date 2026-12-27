@@ -175,12 +175,18 @@ class PIISafeLLMClient:
             "2. NEVER promise discounts, cashback, coupons, free delivery, or refunds.\n"
             "3. Never invent or repeat raw phone numbers or personal street addresses.\n"
             "4. Keep replies concise (1-3 natural sentences) and guide smoothly toward re-attempt slot, corrected address + 6-digit pincode, UPI prepaid payment, or return confirmation.\n"
-            'Return strict JSON: {"intent":"reattempt|address_update|prepaid|rto|opt_out|abuse|discount_refund|redirect","day_offset":null|0|1|2|3,"slot":null|"morning"|"afternoon"|"evening","line1":null|string,"landmark":null|string,"pincode":null|string,"reply":string}'
+            'Return strict JSON: {"intent":"confirm|deny|reattempt|address_update|prepaid|rto|opt_out|abuse|discount_refund|redirect","day_offset":null|0|1|2|3,"slot":null|"morning"|"afternoon"|"evening","line1":null|string,"landmark":null|string,"pincode":null|string,"reply":string}'
+        )
+        pending_note = (
+            f"\nPending confirmation action: {conversation.get('draft', {}).get('pending_confirmation')}"
+            if (conversation.get("draft") or {}).get("pending_confirmation")
+            else ""
         )
 
         user_prompt = (
             f"City: {conversation.get('city', 'Unknown')}\n"
-            f"Status: {conversation.get('status', 'open')} | COD Amount: INR {conversation.get('cod_amount', 0)}\n"
+            f"Status: {conversation.get('status', 'open')} | COD Amount: INR {conversation.get('cod_amount', 0)}"
+            f"{pending_note}\n"
             f"History:\n" + "\n".join(safe_history_lines) + f"\nLatest customer message: {safe_latest}"
         )
         return system_prompt, user_prompt

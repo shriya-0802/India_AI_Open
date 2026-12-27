@@ -295,15 +295,17 @@ class ConversationOrchestrator:
                     llm_tokens_out=conv["llm_tokens_out"] + llm_res.tokens_out,
                     cost_inr=round(conv["cost_inr"] + llm_res.cost_inr, 4),
                 )
-                if llm_res.intent in {"opt_out", "abuse", "discount_refund", "prepaid", "rto"}:
+                if llm_res.intent in {"opt_out", "abuse", "discount_refund", "prepaid", "rto", "confirm", "deny"}:
                     parsed.intent = llm_res.intent
-                elif llm_res.intent == "reattempt" and llm_res.day_offset is not None and llm_res.slot in {"morning", "afternoon", "evening"}:
+                elif llm_res.intent == "reattempt" and (llm_res.day_offset is not None or llm_res.slot in {"morning", "afternoon", "evening"}):
                     parsed.intent = "reattempt"
-                    parsed.day_offset = int(llm_res.day_offset)
-                    d = today_ist + timedelta(days=parsed.day_offset)
-                    parsed.target_date = d.isoformat()
-                    parsed.is_sunday_requested = d.weekday() == 6
-                    parsed.slot = llm_res.slot
+                    if llm_res.day_offset is not None:
+                        parsed.day_offset = int(llm_res.day_offset)
+                        d = today_ist + timedelta(days=parsed.day_offset)
+                        parsed.target_date = d.isoformat()
+                        parsed.is_sunday_requested = d.weekday() == 6
+                    if llm_res.slot in {"morning", "afternoon", "evening"}:
+                        parsed.slot = llm_res.slot
                 elif llm_res.intent == "address_update" and (llm_res.line1 or llm_res.landmark or llm_res.pincode):
                     parsed.intent = "address_update"
                     if llm_res.line1:
@@ -1035,6 +1037,11 @@ class ConversationOrchestrator:
                 f"Would you like a prepaid online payment link, or should we schedule a re-attempt (today to 3 days, excluding Sunday)? (Reply STOP to opt out)"
             )
         if reason == "CUSTOMER_REFUSED":
+            if "not ordered" in remark or "never ordered" in remark:
+                return (
+                    f"{salutation} delivery for your {brand} COD order ({items}, ₹{cod}, AWB {awb}) was refused as 'not ordered' "
+                    f"(someone at home may have placed it). Would you like us to re-attempt delivery, or confirm cancellation (RTO)? (Reply STOP to opt out)"
+                )
             return (
                 f"{salutation} delivery for your {brand} COD order ({items}, ₹{cod}, AWB {awb}) was refused at the door. "
                 f"Would you like to reschedule delivery, or confirm if you'd like us to cancel and return it? (Reply STOP to opt out)"

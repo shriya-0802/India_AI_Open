@@ -532,3 +532,116 @@ def test_delete_account_revokes_session_cleans_data_and_blocks_relogin():
             assert (await client.get("/api/auth/me")).json()["authenticated"] is False
 
     asyncio.run(_run())
+
+
+def test_hidden_multilingual_turns_landmark_completion_and_poller_realtime():
+    async def _run():
+        today = date(2026, 12, 21)  # Monday
+        from app.nlu import parse_customer_turn
+        from app.poller import NDRPoller
+
+        # 1. Polite / variant STOP opt-out vs Tamil inflected slots & confirmations
+        assert parse_customer_turn("Please stop", reason_code="CUSTOMER_NOT_REACHABLE", today_ist=today).intent == "opt_out"
+        assert parse_customer_turn("Stop contacting me", reason_code="CUSTOMER_NOT_REACHABLE", today_ist=today).intent == "opt_out"
+
+        ta_aft = parse_customer_turn("நாளை மதியத்தில் அனுப்புங்கள்", reason_code="CUSTOMER_NOT_REACHABLE", today_ist=today)
+        assert ta_aft.intent == "reattempt"
+        assert ta_aft.day_offset == 1
+        assert ta_aft.slot == "afternoon"
+
+        ta_conf = parse_customer_turn("ஆமாம், நன்றி", reason_code="CUSTOMER_NOT_REACHABLE", today_ist=today, draft={"pending_confirmation": {"action": "reattempt"}})
+        assert ta_conf.intent == "confirm"
+
+        en_conf = parse_customer_turn("That works, thank you!", reason_code="CUSTOMER_NOT_REACHABLE", today_ist=today, draft={"pending_confirmation": {"action": "reattempt"}})
+        assert en_conf.intent == "confirm"
+
+        # 2. Multi-turn standalone landmark completion & deliberate second reschedule update
+        sandbox = MockTMSSandbox(today_ist=today)
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDR_MT_1",
+                "awb": "DLVMT001",
+                "brand": "Wakefit",
+                "reason_code": "ADDRESS_ISSUE",
+                "cod_amount": 999,
+                "customer": {"name": "Aarav Verma", "phone": "9810011223", "preferred_language": "en"},
+                "address": {"line1": "Old Rd", "city": "Bengaluru", "pincode": "560001"},
+            }
+        )
+        sandbox.seed_ndr(
+            {
+                "ndr_id": "NDR_RT_2",
+                "awb": "DLVRT002",
+                "brand": "boAt",
+                "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "cod_amount": 799,
+                "customer": {"name": "Divya Nair", "phone": "9820011223", "preferred_language": "hi"},
+                "address": {"line1": "22 MG Road", "city": "Delhi", "pincode": "110001"},
+            }
+        )
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), max_retries=4, base_backoff=0.005, http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+            reminder_delay_seconds=60,
+            voice_fallback_delay_seconds=60,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                c1 = (await client.post("/api/eval/conversations", json={"awb": "DLVMT001", "tms_api_key": "k"})).json()["conversation_id"]
+                # Turn 1: line1 + pincode without landmark
+                r1 = (await client.post(f"/api/eval/conversations/{c1}/messages", json={"text": "House 42, Indiranagar 12th Main, 560038"})).json()
+                assert "landmark" in r1["messages"][0]["text"].lower()
+                # Turn 2: standalone "Opposite Metro Station"
+                r2 = (await client.post(f"/api/eval/conversations/{c1}/messages", json={"text": "Opposite Metro Station"})).json()
+                assert "Metro Station" in r2["messages"][0]["text"]
+                # Turn 3: confirm
+                r3 = (await client.post(f"/api/eval/conversations/{c1}/messages", json={"text": "Sounds good"})).json()
+                assert "560038" in r3["messages"][0]["text"]
+                assert sandbox.shipments["DLVMT001"]["address"]["landmark"] == "Metro Station"
+                assert sandbox.shipments["DLVMT001"]["address"]["pincode"] == "560038"
+
+                # Deliberate second reschedule override from Customer Portal updates TMS cleanly with distinct date/slot
+                c2 = (await client.post("/api/eval/conversations", json={"awb": "DLVRT002", "tms_api_key": "k"})).json()["conversation_id"]
+                await client.post("/api/auth/demo", json={"email": "fatima@dellivery.in"})
+                r_first = await client.post(f"/api/conversations/{c2}/ops-action", json={"action": "reattempt", "date": "2026-12-22", "slot": "morning"})
+                assert r_first.status_code == 200
+                assert sandbox.shipments["DLVRT002"]["next_attempt"] == {"date": "2026-12-22", "slot": "morning"}
+
+                r_second = await client.post(f"/api/conversations/{c2}/ops-action", json={"action": "reattempt", "date": "2026-12-23", "slot": "evening"})
+                assert r_second.status_code == 200
+                assert sandbox.shipments["DLVRT002"]["next_attempt"] == {"date": "2026-12-23", "slot": "evening"}
+
+                # Poller reminder + voice fallback broadcasts realtime SSE events
+                ctx = app.state.ctx
+                events_seen: list[tuple[str, dict]] = []
+                poller = NDRPoller(
+                    db=ctx["db"],
+                    settings=settings,
+                    tms_client=ctx["tms_client"],
+                    orchestrator=ctx["orchestrator"],
+                    on_event=lambda etype, payload: events_seen.append((etype, payload)),
+                )
+                c3_resp = await client.post("/api/webhooks/tms", json={"event": "ndr.created", "ndr": {
+                    "ndr_id": "NDR_WH_1",
+                    "awb": "DLVWH001",
+                    "brand": "Snitch",
+                    "reason_code": "CUSTOMER_NOT_REACHABLE",
+                    "customer": {"name": "Kabir", "phone": "9811122233", "preferred_language": "en"},
+                    "address": {"line1": "11 Linking Rd", "city": "Mumbai", "pincode": "400050"},
+                }})
+                assert c3_resp.status_code == 200 and c3_resp.json()["accepted"] is True
+                from datetime import datetime, timedelta, timezone
+                s_rem = poller.sweep_due_reminders(now=datetime.now(timezone.utc) + timedelta(minutes=2))
+                assert s_rem["reminders_sent"] == 1
+                assert any(p.get("action") == "auto_reminder" for _, p in events_seen)
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

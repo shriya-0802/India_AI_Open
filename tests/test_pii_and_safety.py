@@ -45,6 +45,14 @@ def test_mask_pii_and_log_filter():
     assert "9876543210" not in record.getMessage()
     assert "tms_secretkey999" not in record.getMessage()
 
+    fmt_record = logging.LogRecord("uvicorn.error", logging.INFO, "", 1, "Started server process [%d] /api/events/stream", (47489,), None)
+    assert log_filter.filter(fmt_record) is True
+    assert fmt_record.getMessage() == "Started server process [47489] /api/events/stream"
+
+    addr_masked = mask_pii("Deliver to B-17, Green Park Extension or 108, Civil Lines", mask_street_heuristics=True)
+    assert "Green Park" not in addr_masked
+    assert "Civil Lines" not in addr_masked
+
 
 def test_llm_prompt_never_contains_raw_pii():
     settings = Settings(database_path=":memory:", llm_provider="openai", llm_api_key="dummy-key")

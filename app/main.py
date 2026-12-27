@@ -1004,6 +1004,7 @@ def create_app(
         settings=cfg,
         tms_client=client,
         orchestrator=orchestrator,
+        on_event=realtime.broadcast,
     )
 
     state: dict[str, Any] = {
@@ -1541,6 +1542,11 @@ def create_app(
                     next_d = next_d + timedelta(days=1)
                 target_date = next_d.isoformat()
             slot = payload.slot or "morning"
+            reattempt_key = (
+                f"{conversation_id}-reattempt-{hashlib.sha1(f'{target_date}:{slot}'.encode()).hexdigest()[:8]}"
+                if db.get_succeeded_outbox(conversation_id, "reattempt")
+                else f"{conversation_id}-reattempt"
+            )
             if api_key:
                 await _run_tms_write_safely(
                     req_client.schedule_reattempt(
@@ -1549,7 +1555,7 @@ def create_app(
                         date_str=target_date,
                         slot=slot,
                         note="Customer Self-Service Portal" if is_customer else "Manual Ops Console override",
-                        idempotency_key=f"{conversation_id}-reattempt",
+                        idempotency_key=reattempt_key,
                         api_key=api_key,
                     ),
                     req_client=req_client,
@@ -1586,8 +1592,15 @@ def create_app(
                 raise HTTPException(status_code=422, detail=f"Sorry, pincode {pin} is not currently serviceable.")
             full_line1 = payload.line1.strip()
             landmark_clean = (payload.landmark or "").strip()
+            landmark_clean = re.sub(r"^(?:near|landmark\s*[:\-]?)\s+", "", landmark_clean, flags=re.IGNORECASE).strip()
             if landmark_clean and landmark_clean.lower() not in full_line1.lower():
                 full_line1 = f"{full_line1} (Near {landmark_clean})"
+            city_val = (payload.city or conv.get("city") or "").strip()
+            addr_key = (
+                f"{conversation_id}-address_update-{hashlib.sha1(f'{full_line1}:{pin}'.encode()).hexdigest()[:8]}"
+                if db.get_succeeded_outbox(conversation_id, "address_update")
+                else f"{conversation_id}-address_update"
+            )
             if api_key:
                 await _run_tms_write_safely(
                     req_client.update_address(
@@ -1595,9 +1608,9 @@ def create_app(
                         awb=awb,
                         line1=full_line1,
                         landmark=landmark_clean,
-                        city=(payload.city or conv.get("city") or "").strip(),
+                        city=city_val,
                         pincode=pin,
-                        idempotency_key=f"{conversation_id}-address_update",
+                        idempotency_key=addr_key,
                         api_key=api_key,
                     ),
                     req_client=req_client,
@@ -2407,7 +2420,15 @@ def create_app(
     @api.post("/api/webhooks/tms")
     async def receive_tms_webhook(request: Request):
         body = await request.json()
-        ndr_payload = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+        if isinstance(body, dict):
+            if isinstance(body.get("data"), dict):
+                ndr_payload = body["data"]
+            elif isinstance(body.get("ndr"), dict):
+                ndr_payload = body["ndr"]
+            else:
+                ndr_payload = body
+        else:
+            ndr_payload = None
         if not isinstance(ndr_payload, dict) or "awb" not in ndr_payload:
             raise HTTPException(status_code=422, detail="Webhook body must contain an NDR object with awb")
         res = await orchestrator.start_conversation_from_ndr(

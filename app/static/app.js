@@ -2522,8 +2522,16 @@ function connectRealtimeStream() {
       if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
       state.realtimeTimer = setTimeout(async () => {
         try {
-          await Promise.all([refreshHealthAndMetrics(), loadQueue()]);
-          if (state.selectedId && (!payload.conversation_id || payload.conversation_id === state.selectedId)) {
+          if (payload.type === "database_reset") {
+            state.selectedId = null;
+            state.selectedDetail = null;
+          }
+          await Promise.all([refreshHealthAndMetrics(), loadQueue({ fromFilter: payload.type === "database_reset" })]);
+          if (
+            state.selectedId &&
+            state.conversations.some((c) => c.id === state.selectedId) &&
+            (!payload.conversation_id || payload.conversation_id === state.selectedId)
+          ) {
             await selectConversation(state.selectedId);
           }
           if (payload.type === "brand_updated" && state.activeView === "view-brands") {

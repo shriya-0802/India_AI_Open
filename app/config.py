@@ -23,8 +23,9 @@ class Settings(BaseSettings):
     enable_eval_hooks: bool = True
 
     database_path: str = "./dellivery_ndr.db"
-    enable_background_poller: bool = False
-    poll_interval_seconds: int = 60
+    enable_background_poller: bool = True
+    auto_poll_tms: bool = False
+    poll_interval_seconds: int = 25
     reminder_delay_seconds: int = 300
     voice_fallback_delay_seconds: int = 600
 
