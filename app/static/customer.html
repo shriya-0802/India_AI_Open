@@ -11,13 +11,13 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/customer.css?v=14">
+  <link rel="stylesheet" href="/static/customer.css?v=15">
 </head>
 
 <body>
   <a href="#cust-order-heading" class="skip-link visually-hidden">Skip to active delivery</a>
   <div id="cust-live-announcer" class="visually-hidden" aria-live="polite"></div>
-  <div id="cust-toast-region" role="region" aria-label="Notifications" class="toast-stack"></div>
+  <div id="cust-toast-region" role="region" aria-label="Notifications" class="toast-stack" popover="manual"></div>
 
   <!-- AUTH SCREEN (CLEAN CONSUMER SIGN IN / SIGN UP) -->
   <div id="cust-auth-screen" class="auth-page" hidden>
@@ -198,10 +198,11 @@
         </div>
 
         <div class="rail-user-bar">
-          <div class="profile-chip">
+          <button type="button" id="cust-btn-profile" class="profile-chip profile-chip-btn" title="Edit your profile & alert preferences">
             <span id="cust-user-initials" class="avatar-badge sm" aria-hidden="true">AN</span>
             <span id="cust-user-name">Ananya</span>
-          </div>
+            <span class="profile-edit-pill" aria-hidden="true">Edit</span>
+          </button>
           <div class="rail-user-actions">
             <button type="button" id="cust-btn-logout" class="btn btn-ghost btn-xs">Sign out</button>
             <button type="button" id="cust-btn-delete-account" class="btn btn-link-danger btn-xs" title="Delete account">Delete</button>
@@ -242,6 +243,10 @@
 
           <div class="nav-right">
             <button type="button" id="hdr-btn-addresses" class="hdr-chip-btn" title="Manage saved addresses">📍 Addresses</button>
+            <button type="button" id="hdr-btn-wishlist" class="hdr-chip-btn" title="View saved wishlist items">
+              <span>♥ <span id="ui-wishlist-btn-label">Saved</span></span>
+              <span id="wishlist-count-badge" class="bag-count-badge mono-num">0</span>
+            </button>
             <button type="button" id="hdr-btn-bag" class="hdr-bag-btn" aria-controls="bag-drawer-dialog" aria-expanded="false">
               <span>🛍️ <span id="ui-bag-btn-label">Bag</span></span>
               <span id="bag-count-badge" class="bag-count-badge mono-num">0</span>
@@ -280,6 +285,10 @@
                 placeholder="Search products, category, or brand…">
             </div>
             <div class="shop-controls-right">
+              <label for="shop-brand-select" class="visually-hidden">Filter by brand</label>
+              <select id="shop-brand-select" class="shop-sort-select">
+                <option value="all">All Brands</option>
+              </select>
               <label for="shop-sort-select" class="visually-hidden">Sort products</label>
               <select id="shop-sort-select" class="shop-sort-select">
                 <option value="featured">Recommended</option>
@@ -290,6 +299,7 @@
               </select>
               <button type="button" id="shop-deal-under600" class="shop-cat-pill" aria-pressed="false">Under ₹600</button>
               <button type="button" id="shop-deal-40off" class="shop-cat-pill" aria-pressed="false">40%+ Off</button>
+              <button type="button" id="shop-deal-wishlist" class="shop-cat-pill" aria-pressed="false">♥ Saved</button>
             </div>
           </div>
           <div id="shop-category-bar" class="shop-category-bar" role="group" aria-label="Filter products by category">
@@ -297,7 +307,10 @@
           </div>
 
           <ul id="shop-products-grid" class="shop-products-grid" role="list"></ul>
-          <p id="shop-empty-note" class="empty-note" hidden>No matching items found. Try clearing your search or price filters.</p>
+          <div id="shop-empty-note" class="empty-note shop-empty-flex" hidden>
+            <span>No matching items found. Try clearing your search, brand, or price filters.</span>
+            <button type="button" id="shop-clear-filters-btn" class="btn btn-outline btn-xs">Reset Filters</button>
+          </div>
         </section>
 
         <!-- Empty state -->
@@ -1001,13 +1014,26 @@
         <span>Save this address to my address book</span>
       </label>
 
+      <div class="shop-form-grid">
+        <div class="field">
+          <label for="shop-date-select">Delivery date</label>
+          <select id="shop-date-select">
+            <option value="">Next working day</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="shop-slot-select">Preferred delivery time</label>
+          <select id="shop-slot-select">
+            <option value="morning">Morning (9 AM – 1 PM)</option>
+            <option value="afternoon">Afternoon (1 PM – 5 PM)</option>
+            <option value="evening">Evening (5 PM – 9 PM)</option>
+          </select>
+        </div>
+      </div>
+
       <div class="field">
-        <label for="shop-slot-select">Preferred delivery time</label>
-        <select id="shop-slot-select">
-          <option value="morning">Morning (9 AM – 1 PM)</option>
-          <option value="afternoon">Afternoon (1 PM – 5 PM)</option>
-          <option value="evening">Evening (5 PM – 9 PM)</option>
-        </select>
+        <label for="shop-delivery-note">Delivery note for rider (optional)</label>
+        <input type="text" id="shop-delivery-note" maxlength="160" placeholder="e.g. Call when near gate / Leave with guard">
       </div>
 
       <fieldset class="shop-pay-fieldset">
@@ -1128,6 +1154,12 @@
 
             <div class="two-col">
               <div class="field">
+                <label for="bag-date-select">Delivery date</label>
+                <select id="bag-date-select">
+                  <option value="">Next working day</option>
+                </select>
+              </div>
+              <div class="field">
                 <label for="bag-slot-select">Preferred delivery time</label>
                 <select id="bag-slot-select">
                   <option value="morning">Morning (9 AM – 1 PM)</option>
@@ -1135,6 +1167,9 @@
                   <option value="evening">Evening (5 PM – 9 PM)</option>
                 </select>
               </div>
+            </div>
+
+            <div class="two-col">
               <div class="field">
                 <label for="bag-lang-select">Alerts language</label>
                 <select id="bag-lang-select">
@@ -1143,6 +1178,10 @@
                   <option value="hi">Hindi (हिन्दी)</option>
                   <option value="ta">Tamil (தமிழ்)</option>
                 </select>
+              </div>
+              <div class="field">
+                <label for="bag-delivery-note">Rider note (optional)</label>
+                <input type="text" id="bag-delivery-note" maxlength="160" placeholder="e.g. Call on arrival">
               </div>
             </div>
 
@@ -1197,6 +1236,7 @@
             <span id="pd-badge" class="pd-highlight-pill">Fast Delivery</span>
           </div>
           <p id="pd-desc" class="pd-desc-copy"></p>
+          <div id="pd-highlights" class="prod-tags"></div>
           <div class="pd-price-block">
             <strong id="pd-price" class="pd-price-main mono-num">₹0</strong>
             <span id="pd-mrp" class="prod-mrp mono-num">₹0</span>
@@ -1214,7 +1254,8 @@
         </div>
       </div>
 
-      <div class="modal-actions-row">
+      <div class="modal-actions-row pd-actions-3col">
+        <button type="button" id="pd-wishlist-btn" class="btn btn-outline" aria-pressed="false">♡ Save</button>
         <button type="button" id="pd-add-bag-btn" class="btn btn-outline">Add to Bag</button>
         <button type="button" id="pd-buy-now-btn" class="btn btn-primary">Buy Now</button>
       </div>
@@ -1319,7 +1360,136 @@
     </form>
   </dialog>
 
-  <script type="module" src="/static/customer.js?v=15"></script>
+  <!-- SAVED WISHLIST MODAL -->
+  <dialog id="wishlist-dialog" class="checkout-dialog" closedby="any" aria-labelledby="wishlist-dialog-title">
+    <div class="dialog-inner checkout-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow-tag">SAVED FOR LATER</p>
+          <h1 id="wishlist-dialog-title" class="dialog-h1">Your Saved Products</h1>
+        </div>
+        <button type="button" class="dialog-close-btn" data-close-dialog="wishlist-dialog" autofocus aria-label="Close saved items">✕</button>
+      </header>
+      <p class="dialog-sub">Heart products while browsing to compare prices or move them into your Shopping Bag anytime.</p>
+
+      <div id="wishlist-empty-state" class="bag-empty-box">
+        <p class="bag-empty-icon" aria-hidden="true">♥</p>
+        <h2>No saved items yet</h2>
+        <p class="muted-sm">Tap the heart icon on any product in <strong>Shop Products</strong> to save it here.</p>
+      </div>
+
+      <ul id="wishlist-modal-list" class="wishlist-modal-list" role="list"></ul>
+
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-outline" data-close-dialog="wishlist-dialog">Done</button>
+        <button type="button" id="wishlist-move-all-btn" class="btn btn-primary" hidden>Move All to Bag</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- SHOPPER PROFILE & DEFAULT ALERT SETTINGS MODAL -->
+  <dialog id="profile-dialog" class="checkout-dialog" closedby="any" aria-labelledby="profile-dialog-title">
+    <form id="profile-form" class="dialog-inner checkout-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow-tag">YOUR ACCOUNT</p>
+          <h1 id="profile-dialog-title" class="dialog-h1">Shopper Profile &amp; Preferences</h1>
+        </div>
+        <button type="button" class="dialog-close-btn" data-close-dialog="profile-dialog" aria-label="Close profile">✕</button>
+      </header>
+      <p class="dialog-sub">Update how we greet you, your default city hub, and default delivery alert toggles.</p>
+
+      <div class="profile-stats-row">
+        <div class="prof-stat-card">
+          <strong id="prof-stat-orders" class="mono-num">0</strong>
+          <span>Active Orders</span>
+        </div>
+        <div class="prof-stat-card">
+          <strong id="prof-stat-addrs" class="mono-num">0</strong>
+          <span>Saved Places</span>
+        </div>
+        <div class="prof-stat-card">
+          <strong id="prof-stat-wish" class="mono-num">0</strong>
+          <span>Saved Items</span>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="field">
+          <label for="prof-name">Your full name</label>
+          <input type="text" id="prof-name" required minlength="2" maxlength="120" autofocus>
+        </div>
+        <div class="field">
+          <label for="prof-hub">Default city</label>
+          <input type="text" id="prof-hub" required minlength="2" maxlength="80">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="prof-lang">Default portal &amp; delivery updates language</label>
+        <select id="prof-lang">
+          <option value="en">English</option>
+          <option value="hinglish">Hinglish</option>
+          <option value="hi">Hindi (हिन्दी)</option>
+          <option value="ta">Tamil (தமிழ்)</option>
+        </select>
+      </div>
+
+      <div class="switch-list">
+        <label class="switch-row">
+          <span>
+            <strong>Order status &amp; delivery alerts</strong>
+            <small>Receive real-time slot updates and reminder alerts</small>
+          </span>
+          <input id="prof-sms-alerts" type="checkbox" switch checked>
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>Call before arrival by default</strong>
+            <small>Ask the rider to ring before stepping up to your door</small>
+          </span>
+          <input id="prof-call-first" type="checkbox" switch checked>
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>Prefer society gate handover by default</strong>
+            <small>Useful when you are away during daytime slots</small>
+          </span>
+          <input id="prof-leave-gate" type="checkbox" switch>
+        </label>
+      </div>
+
+      <p id="prof-err" class="form-error-note" role="alert" hidden></p>
+      <p id="prof-saved-note" class="field-hint is-ok" hidden></p>
+
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-outline" data-close-dialog="profile-dialog">Close</button>
+        <button type="submit" id="prof-save-btn" class="btn btn-primary">Save Preferences</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ORDER TAX RECEIPT / SUMMARY MODAL -->
+  <dialog id="receipt-dialog" class="checkout-dialog" closedby="any" aria-labelledby="receipt-dialog-title">
+    <div class="dialog-inner checkout-card">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow-tag">ORDER BILL SUMMARY</p>
+          <h1 id="receipt-dialog-title" class="dialog-h1">Tax Receipt &amp; Item Summary</h1>
+        </div>
+        <button type="button" class="dialog-close-btn" data-close-dialog="receipt-dialog" autofocus aria-label="Close receipt">✕</button>
+      </header>
+
+      <div id="receipt-body" class="receipt-doc-box"></div>
+
+      <div class="modal-actions-row">
+        <button type="button" id="receipt-copy-btn" class="btn btn-outline">Copy Summary</button>
+        <button type="button" id="receipt-print-btn" class="btn btn-primary">Print / Save PDF</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/static/customer.js?v=16"></script>
 </body>
 
 </html>

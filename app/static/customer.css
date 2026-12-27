@@ -1681,26 +1681,87 @@ dialog.checkout-dialog::backdrop {
   gap: 10px;
 }
 
-/* ---------- Toasts ---------- */
+/* ---------- Toasts (Top-Layer Non-Blocking Popover Stack per Modern Web Guidance) ---------- */
 
 .toast-stack {
   position: fixed;
+  inset: auto;
   inset-block-end: 20px;
   inset-inline-end: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-inline-size: min(390px, calc(100vw - 28px));
   z-index: 90;
-  display: flex;
   flex-direction: column;
   gap: 8px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.toast-stack:is(:popover-open, .\:popover-open),
+.toast-stack.is-visible {
+  display: flex;
+}
+
+@supports not selector(:popover-open) {
+  .toast-stack:not(.\:popover-open):not(.is-visible) {
+    display: none;
+  }
 }
 
 .toast-item {
-  padding: 11px 16px;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 10px 15px;
   border-radius: 12px;
   background: #1c1c1c;
   color: #ffffff;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 600;
+  line-height: 1.35;
   box-shadow: 0 10px 26px rgba(2, 6, 12, 0.25);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition-behavior: allow-discrete;
+}
+
+.toast-item-text {
+  min-inline-size: 0;
+  word-break: break-word;
+}
+
+.toast-close-btn {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast-close-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.toast-close-btn:focus-visible {
+  outline: 2px solid #fc8019;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-item {
+    transition: none;
+  }
 }
 
 /* ---------- Responsive ---------- */
@@ -4106,6 +4167,258 @@ dialog::backdrop {
   .pd-hero-layout {
     grid-template-columns: 1fr;
   }
+
+  .pd-actions-3col {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pd-actions-3col #pd-buy-now-btn {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Wishlist, Profile Switch Controls & Receipt ---------- */
+
+.profile-chip-btn {
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.profile-chip-btn:hover {
+  border-color: #fc8019;
+  background: #fff8f2;
+}
+
+.profile-edit-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #d95d00;
+  background: #fff1e6;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.prod-wish-btn {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  z-index: 2;
+  inline-size: 32px;
+  block-size: 32px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(2, 6, 12, 0.12);
+  background: rgba(255, 255, 255, 0.94);
+  color: #686b78;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(2, 6, 12, 0.08);
+  transition: transform 0.15s ease, color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.prod-wish-btn:hover {
+  transform: scale(1.06);
+  border-color: #fb7185;
+  color: #e11d48;
+}
+
+.prod-wish-btn.is-saved {
+  background: #fff1f2;
+  border-color: #fda4af;
+  color: #e11d48;
+}
+
+.prod-wish-btn:focus-visible {
+  outline: 2px solid #fc8019;
+  outline-offset: 2px;
+}
+
+.shop-empty-flex {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.pd-actions-3col {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 8px;
+}
+
+#pd-wishlist-btn.is-saved {
+  background: #fff1f2;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+.wishlist-modal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  max-block-size: 52vh;
+  overflow-y: auto;
+}
+
+.wish-item-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e7e9f0;
+  background: #ffffff;
+}
+
+.wish-item-thumb {
+  inline-size: 64px;
+  block-size: 50px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid #eceef4;
+}
+
+.wish-item-copy strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #1c1c1c;
+}
+
+.wish-item-copy span {
+  font-size: 0.78rem;
+  color: #686b78;
+}
+
+.wish-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.prof-stat-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e7e9f0;
+  background: #f8f9fc;
+  text-align: center;
+}
+
+.prof-stat-card strong {
+  display: block;
+  font-size: 1.12rem;
+  color: #1c1c1c;
+}
+
+.prof-stat-card span {
+  font-size: 0.74rem;
+  color: #686b78;
+  font-weight: 600;
+}
+
+.switch-list {
+  display: grid;
+  gap: 8px;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e7e9f0;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.switch-row span {
+  min-inline-size: 0;
+}
+
+.switch-row strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #1c1c1c;
+}
+
+.switch-row small {
+  display: block;
+  font-size: 0.76rem;
+  color: #686b78;
+}
+
+input[type="checkbox"][switch] {
+  accent-color: #fc8019;
+  inline-size: 22px;
+  block-size: 22px;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+input[type="checkbox"][switch]:focus-visible {
+  outline: 3px solid #d95d00;
+  outline-offset: 4px;
+}
+
+.receipt-doc-box {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid #e7e9f0;
+  background: #fafbfe;
+}
+
+.receipt-head-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  font-size: 0.82rem;
+}
+
+.receipt-head-grid div span {
+  display: block;
+  font-size: 0.72rem;
+  color: #686b78;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.receipt-head-grid div strong {
+  color: #1c1c1c;
+}
+
+.receipt-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.receipt-items-table th,
+.receipt-items-table td {
+  padding: 7px 6px;
+  border-block-end: 1px solid #e7e9f0;
+  text-align: left;
+}
+
+.receipt-items-table th:last-child,
+.receipt-items-table td:last-child {
+  text-align: right;
 }
 
 @media print {

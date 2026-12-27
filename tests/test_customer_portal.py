@@ -455,3 +455,103 @@ def test_customer_saved_addresses_cart_order_issue_report_and_alerts():
             await mock_http.aclose()
 
     asyncio.run(_run())
+
+
+def test_customer_wishlist_profile_and_scheduled_checkout():
+    async def _run():
+        today = date(2026, 12, 26)
+        sandbox = MockTMSSandbox(today_ist=today)
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(sandbox.handler), base_url="http://mock-tms.local")
+        tms = TMSClient("http://mock-tms.local", rate_limiter=PerKeyRateLimiter(max_rpm=0), http_client=mock_http)
+        settings = Settings(
+            tms_base_url="http://mock-tms.local",
+            database_path=":memory:",
+            llm_provider="none",
+            enable_eval_hooks=True,
+            enable_background_poller=False,
+        )
+        app = create_app(settings=settings, tms_client=tms, today_fn=lambda: today)
+
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+                r_su = await client.post(
+                    "/api/auth/signup",
+                    json={
+                        "full_name": "Kavya Menon",
+                        "email": "kavya@customer.example",
+                        "password": "Password@123",
+                        "hub": "Bengaluru",
+                        "role": "Customer",
+                    },
+                )
+                assert r_su.status_code == 201
+
+                # Wishlist toggle on & off + verify persistence
+                r_cat = await client.get("/api/customer/catalog")
+                assert r_cat.status_code == 200
+                cat_data = r_cat.json()
+                assert len(cat_data["working_dates"]) >= 3
+                picked_date = cat_data["working_dates"][1]["date"]
+                target_pid = next(p["id"] for p in cat_data["products"] if "kajal" in p["name"].lower())
+
+                r_w1 = await client.post(f"/api/customer/wishlist/{target_pid}")
+                assert r_w1.status_code == 200
+                assert r_w1.json()["saved"] is True
+                assert target_pid in r_w1.json()["product_ids"]
+
+                r_w_list = await client.get("/api/customer/wishlist")
+                assert r_w_list.status_code == 200
+                assert [p["id"] for p in r_w_list.json()["products"]] == [target_pid]
+
+                # Profile & alert switches update
+                r_prof = await client.patch(
+                    "/api/customer/profile",
+                    json={
+                        "full_name": "Kavya M.",
+                        "hub": "Hyderabad",
+                        "preferred_language": "hi",
+                        "sms_alerts": True,
+                        "call_before_delivery": False,
+                        "leave_at_gate": True,
+                    },
+                )
+                assert r_prof.status_code == 200
+                prof_data = r_prof.json()
+                assert prof_data["user"]["full_name"] == "Kavya M."
+                assert prof_data["preferences"]["preferred_language"] == "hi"
+                assert prof_data["preferences"]["leave_at_gate"] is True
+                assert prof_data["preferences"]["call_before_delivery"] is False
+
+                # Place order using chosen working date + note; default gate pref inherits cleanly
+                r_ord = await client.post(
+                    "/api/customer/shop/orders",
+                    json={
+                        "product_id": target_pid,
+                        "quantity": 1,
+                        "payment_mode": "COD",
+                        "address_line1": "Flat 401, Banjara Greens",
+                        "landmark": "Near Jubilee Checkpost",
+                        "pincode": "500034",
+                        "delivery_slot": "evening",
+                        "delivery_date": picked_date,
+                        "delivery_note": "Call security intercom 401",
+                        "language": "hi",
+                    },
+                )
+                assert r_ord.status_code == 201
+                order_dto = r_ord.json()["order"]
+                assert FORBIDDEN_OPS_FIELDS.isdisjoint(order_dto.keys())
+                assert order_dto["preferences"]["leave_at_gate"] is True
+                assert order_dto["preferences"]["call_before_arrival"] is False
+                assert order_dto["preferences"]["delivery_note"] == "Call security intercom 401"
+                assert "Evening" in (order_dto["scheduled_summary"] or "")
+
+                # Remove wishlist item cleanly
+                r_w2 = await client.post(f"/api/customer/wishlist/{target_pid}")
+                assert r_w2.status_code == 200
+                assert r_w2.json()["saved"] is False
+                assert r_w2.json()["product_ids"] == []
+        finally:
+            await mock_http.aclose()
+
+    asyncio.run(_run())

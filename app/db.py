@@ -173,6 +173,24 @@ CREATE TABLE IF NOT EXISTS customer_addresses (
 );
 
 CREATE INDEX IF NOT EXISTS idx_cust_addr_user ON customer_addresses(user_id);
+
+CREATE TABLE IF NOT EXISTS customer_wishlist (
+    user_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, product_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS customer_preferences (
+    user_id TEXT PRIMARY KEY,
+    preferred_language TEXT DEFAULT 'en',
+    sms_alerts INTEGER DEFAULT 1,
+    call_before_delivery INTEGER DEFAULT 1,
+    leave_at_gate INTEGER DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 
@@ -755,6 +773,8 @@ class Database:
             ).fetchone()
             sessions_revoked = int(sess_row[0]) if sess_row else 0
             conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM customer_wishlist WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM customer_preferences WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM customer_addresses WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM customer_parcel_claims WHERE user_id = ?", (user_id,))
             cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
@@ -884,6 +904,102 @@ class Database:
                 return True
             return False
 
+    # --- Customer Wishlist & Profile Preferences ---
+
+    def list_customer_wishlist(self, user_id: str) -> list[str]:
+        with self.session() as conn:
+            rows = conn.execute(
+                "SELECT product_id FROM customer_wishlist WHERE user_id = ? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+            return [str(r["product_id"]) for r in rows]
+
+    def toggle_customer_wishlist(self, *, user_id: str, product_id: str) -> tuple[bool, list[str]]:
+        now = now_utc_iso()
+        with self.session() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM customer_wishlist WHERE user_id = ? AND product_id = ?",
+                (user_id, product_id),
+            ).fetchone()
+            if exists:
+                conn.execute(
+                    "DELETE FROM customer_wishlist WHERE user_id = ? AND product_id = ?",
+                    (user_id, product_id),
+                )
+                saved = False
+            else:
+                conn.execute(
+                    "INSERT INTO customer_wishlist (user_id, product_id, created_at) VALUES (?, ?, ?)",
+                    (user_id, product_id, now),
+                )
+                saved = True
+        return saved, self.list_customer_wishlist(user_id)
+
+    def get_customer_preferences(self, user_id: str) -> dict[str, Any]:
+        with self.session() as conn:
+            row = conn.execute(
+                "SELECT * FROM customer_preferences WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if not row:
+                return {
+                    "preferred_language": "en",
+                    "sms_alerts": True,
+                    "call_before_delivery": True,
+                    "leave_at_gate": False,
+                }
+            return {
+                "preferred_language": str(row["preferred_language"] or "en"),
+                "sms_alerts": bool(row["sms_alerts"]),
+                "call_before_delivery": bool(row["call_before_delivery"]),
+                "leave_at_gate": bool(row["leave_at_gate"]),
+            }
+
+    def update_customer_profile_and_preferences(
+        self,
+        *,
+        user_id: str,
+        full_name: str,
+        hub: str,
+        preferred_language: str,
+        sms_alerts: bool,
+        call_before_delivery: bool,
+        leave_at_gate: bool,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        now = now_utc_iso()
+        clean_name = full_name.strip()
+        clean_hub = hub.strip()
+        with self.session() as conn:
+            if clean_name or clean_hub:
+                cur_user = conn.execute("SELECT full_name, hub FROM users WHERE id = ?", (user_id,)).fetchone()
+                if cur_user:
+                    conn.execute(
+                        "UPDATE users SET full_name = ?, hub = ? WHERE id = ?",
+                        (clean_name or cur_user["full_name"], clean_hub or cur_user["hub"], user_id),
+                    )
+            conn.execute(
+                """
+                INSERT INTO customer_preferences
+                    (user_id, preferred_language, sms_alerts, call_before_delivery, leave_at_gate, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    preferred_language = excluded.preferred_language,
+                    sms_alerts = excluded.sms_alerts,
+                    call_before_delivery = excluded.call_before_delivery,
+                    leave_at_gate = excluded.leave_at_gate,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    user_id,
+                    preferred_language,
+                    1 if sms_alerts else 0,
+                    1 if call_before_delivery else 0,
+                    1 if leave_at_gate else 0,
+                    now,
+                ),
+            )
+        return self.get_user_by_id(user_id), self.get_customer_preferences(user_id)
+
     # --- Customer-Scoped Parcel Access ---
 
     def claim_customer_parcel(self, user_id: str, conversation_id: str) -> None:
@@ -997,10 +1113,14 @@ class Database:
 
             if keep_ids:
                 placeholders = ",".join("?" for _ in keep_ids)
+                conn.execute(f"DELETE FROM customer_wishlist WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
+                conn.execute(f"DELETE FROM customer_preferences WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
                 conn.execute(f"DELETE FROM customer_addresses WHERE user_id NOT IN ({placeholders})", tuple(keep_ids))
                 users_removed = _count("users", f"WHERE id NOT IN ({placeholders})", tuple(keep_ids))
                 conn.execute(f"DELETE FROM users WHERE id NOT IN ({placeholders})", tuple(keep_ids))
             else:
+                conn.execute("DELETE FROM customer_wishlist")
+                conn.execute("DELETE FROM customer_preferences")
                 conn.execute("DELETE FROM customer_addresses")
                 users_removed = _count("users")
                 conn.execute("DELETE FROM users")

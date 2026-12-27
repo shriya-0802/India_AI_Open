@@ -192,6 +192,8 @@ class CustomerPlaceOrderRequest(BaseModel):
     landmark: str = Field(default="", max_length=120)
     pincode: str = Field(..., pattern="^\\d{6}$")
     delivery_slot: str = Field(default="morning", pattern="^(morning|afternoon|evening)$")
+    delivery_date: str | None = Field(default=None, max_length=20)
+    delivery_note: str = Field(default="", max_length=160)
     language: str = Field(default="en", pattern="^(en|hinglish|hi|ta)$")
     save_address: bool = False
     address_label: str = Field(default="Home", max_length=30)
@@ -209,9 +211,20 @@ class CustomerCartOrderRequest(BaseModel):
     landmark: str = Field(default="", max_length=120)
     pincode: str = Field(..., pattern="^\\d{6}$")
     delivery_slot: str = Field(default="morning", pattern="^(morning|afternoon|evening)$")
+    delivery_date: str | None = Field(default=None, max_length=20)
+    delivery_note: str = Field(default="", max_length=160)
     language: str = Field(default="en", pattern="^(en|hinglish|hi|ta)$")
     save_address: bool = False
     address_label: str = Field(default="Home", max_length=30)
+
+
+class CustomerProfileUpdateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    hub: str = Field(default="Bengaluru", min_length=2, max_length=80)
+    preferred_language: str = Field(default="en", pattern="^(en|hinglish|hi|ta)$")
+    sms_alerts: bool = True
+    call_before_delivery: bool = True
+    leave_at_gate: bool = False
 
 
 class CustomerSaveAddressRequest(BaseModel):
@@ -2351,6 +2364,7 @@ def create_app(
         return {
             "products": list_catalog(category=category, query=q),
             "categories": list_categories(),
+            "working_dates": _next_working_dates(orchestrator._today_ist(), count=5),
         }
 
     async def _create_customer_storefront_order(
@@ -2363,6 +2377,8 @@ def create_app(
         pincode: str,
         delivery_slot: str,
         language: str,
+        delivery_date: str | None = None,
+        delivery_note: str = "",
         save_address: bool = False,
         address_label: str = "Home",
     ) -> dict[str, Any]:
@@ -2373,16 +2389,33 @@ def create_app(
         city = str(pin_check.get("city") or user.get("hub") or "Bengaluru")
         total_inr = round(sum(float(prod["price_inr"]) * qty for prod, qty in item_inputs), 2)
         working = _next_working_dates(orchestrator._today_ist(), count=5)
-        target_date = working[0]["date"] if working else orchestrator._today_ist().isoformat()
+        valid_dates = {str(w.get("date") or "") for w in working}
+        target_date = (
+            delivery_date.strip()
+            if delivery_date and delivery_date.strip() in valid_dates
+            else (working[0]["date"] if working else orchestrator._today_ist().isoformat())
+        )
         conv_id = f"CONV-SHOP-{uuid.uuid4().hex[:10]}"
         awb = f"DLVSHOP{uuid.uuid4().hex[:6].upper()}"
         now = now_utc_iso()
 
+        user_prefs = db.get_customer_preferences(user["id"])
+        clean_note = (delivery_note or "").strip()
         is_prepaid = payment_mode == "PREPAID"
         txn_id = f"TXN{uuid.uuid4().hex[:10].upper()}" if is_prepaid else None
         draft: dict[str, Any] = {
             "landmark": landmark.strip(),
             "order_origin": "customer_storefront",
+            "delivery_preferences": {
+                "leave_at_gate": bool(user_prefs.get("leave_at_gate", False)),
+                "call_before_arrival": bool(user_prefs.get("call_before_delivery", True)),
+                "no_doorbell": False,
+                "safe_drop_otp": False,
+                "drop_mode": "security_gate" if user_prefs.get("leave_at_gate") else "doorstep",
+                "pickup_point": "",
+                "alternate_contact": "",
+                "delivery_note": clean_note,
+            },
         }
         if is_prepaid and txn_id:
             draft["payment_receipt"] = {
@@ -2491,6 +2524,8 @@ def create_app(
             pincode=payload.pincode,
             delivery_slot=payload.delivery_slot,
             language=payload.language,
+            delivery_date=payload.delivery_date,
+            delivery_note=payload.delivery_note,
             save_address=payload.save_address,
             address_label=payload.address_label,
         )
@@ -2514,10 +2549,53 @@ def create_app(
             pincode=payload.pincode,
             delivery_slot=payload.delivery_slot,
             language=payload.language,
+            delivery_date=payload.delivery_date,
+            delivery_note=payload.delivery_note,
             save_address=payload.save_address,
             address_label=payload.address_label,
         )
         return {"order": order}
+
+    @api.get("/api/customer/wishlist")
+    async def customer_list_wishlist(request: Request):
+        user = _require_session_user(request)
+        ids = [pid for pid in db.list_customer_wishlist(user["id"]) if pid in CATALOG_BY_ID]
+        products = [CATALOG_BY_ID[pid] for pid in ids]
+        return {"product_ids": ids, "products": products}
+
+    @api.post("/api/customer/wishlist/{product_id}")
+    async def customer_toggle_wishlist(request: Request, product_id: str):
+        user = _require_session_user(request)
+        if product_id not in CATALOG_BY_ID:
+            raise HTTPException(status_code=404, detail="Selected product does not exist.")
+        saved, raw_ids = db.toggle_customer_wishlist(user_id=user["id"], product_id=product_id)
+        ids = [pid for pid in raw_ids if pid in CATALOG_BY_ID]
+        return {
+            "saved": saved,
+            "product_id": product_id,
+            "product_ids": ids,
+            "products": [CATALOG_BY_ID[pid] for pid in ids],
+        }
+
+    @api.get("/api/customer/profile")
+    async def customer_get_profile(request: Request):
+        user = _require_session_user(request)
+        prefs = db.get_customer_preferences(user["id"])
+        return {"user": _sanitize_user(user), "preferences": prefs}
+
+    @api.patch("/api/customer/profile")
+    async def customer_update_profile(request: Request, payload: CustomerProfileUpdateRequest):
+        user = _require_session_user(request)
+        updated_user, prefs = db.update_customer_profile_and_preferences(
+            user_id=user["id"],
+            full_name=payload.full_name,
+            hub=payload.hub,
+            preferred_language=payload.preferred_language,
+            sms_alerts=payload.sms_alerts,
+            call_before_delivery=payload.call_before_delivery,
+            leave_at_gate=payload.leave_at_gate,
+        )
+        return {"user": _sanitize_user(updated_user or user), "preferences": prefs}
 
     @api.get("/api/customer/addresses")
     async def customer_list_addresses(request: Request):
